@@ -6,8 +6,9 @@ validation. Use a disposable project name and synthetic-only data.
 
 ## Preparation
 
-1. Confirm the host can use the pinned `linux/amd64` images and record exact
-   Docker Engine and Compose v2 versions.
+1. Use the pinned Docker Engine `29.10.1` and Docker Compose `5.8.1` versions
+   recorded in [DEV-STACK.md](DEV-STACK.md). Confirm the host can use the
+   pinned `linux/amd64` images; do not substitute a floating toolchain.
 2. Copy `.env.example` to `.env`; create a local `.secrets/` directory and a
    synthetic development password file with owner-only permissions. Never put
    the password in `.env`, a command argument, this repository, logs, or issue

@@ -25,11 +25,16 @@ starts from the existing FastAPI application. The lock is resolved from
 `uv.lock`. No operating-system packages are installed during the image build.
 
 The host Docker Engine and Compose CLI are external prerequisites, not
-container image inputs. Compose v2 is required for `depends_on.condition` and
-health-conditioned startup. Their exact versions were not inspected or
-validated for this delivery; record those versions before an authorized smoke
-run. `linux/amd64` on another host architecture may require emulation and has
-not been exercised.
+container image inputs. The smoke-test toolchain is pinned to Docker Engine
+`29.10.1` (official Moby release
+[`docker-v29.10.1`](https://github.com/moby/moby/releases/tag/docker-v29.10.1))
+and Docker Compose `5.8.1` (official Compose release
+[`v5.8.1`](https://github.com/docker/compose/releases/tag/v5.8.1)), observed
+on 2026-12-04. The release references identify exact versions; this task did
+not install or validate either binary. Use those exact versions for the
+authorized smoke specification rather than substituting a floating channel.
+`linux/amd64` on another host architecture may require emulation and has not
+been exercised.
 
 ## Configuration and secret boundary
 
