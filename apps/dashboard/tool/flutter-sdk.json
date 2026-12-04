@@ -1,0 +1,18 @@
+{
+  "flutterVersion": "3.50.1",
+  "flutterRevision": "ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+  "dartVersion": "3.14.0",
+  "channel": "stable",
+  "platform": "linux",
+  "architecture": "x64",
+  "metadataCheckedAtUtc": "2026-12-04",
+  "provisioningStatus": "blocked",
+  "officialSources": [
+    "https://docs.flutter.dev/install/archive",
+    "https://github.com/flutter/flutter/blob/master/CHANGELOG.md",
+    "https://github.com/flutter/flutter/issues/196743",
+    "https://github.com/flutter/flutter/tree/ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+    "https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json"
+  ],
+  "blocker": "Flutter is not installed. The official Linux release metadata endpoint returned HTTP 403; no SDK archive was installed, and pubspec.lock could not be generated."
+}
