@@ -12,7 +12,12 @@ revision: <40-character commit SHA>
 
 Use the requested suite name and exact revision in those lines. Each run must be separately approved in the `owner-test-authorization` GitHub environment. The owner must configure that environment's required reviewer to the repository owner before using the workflow; do not add other reviewers who are not authorized to grant test execution. The protected-environment approval is a second per-run gate and is required even when a matching issue comment exists.
 
-The workflow checks out the authorized revision and invokes only the fixed commands shown in the workflow. A missing test tree/toolchain causes the run to fail; it is not a reason to dispatch against another revision or to broaden scope. Current workflow assumes backend tests at `backend/tests` and Flutter tests at `frontend/test`; update the fixed paths in a reviewed workflow change if the accepted implementation layout differs. It accepts no arbitrary command input. Workflow, environment, or checkout failures do not authorize a retry; obtain a new owner grant for a new run.
+After authorization, the workflow checks out the exact dispatched revision and invokes only these fixed commands:
+
+- Backend: `python -m pytest tests`
+- Flutter: `flutter test apps/dashboard/test`
+
+The backend test tree is at repository-root `tests/`; the Flutter app test tree is `apps/dashboard/test/`. The workflow has no toolchain or dependency setup/install steps. Its `ubuntu-latest` runner must already provide Python, pytest and the project dependencies for the backend suite, plus Flutter/Dart at the approved pinned baseline and the Flutter app dependencies for the Flutter suite. If those prerequisites are unavailable, the selected job fails; this does not authorize changing revision/scope or broadening the run. Any toolchain setup change requires a reviewed workflow update that preserves the manual authorization gates. The workflow accepts no arbitrary command input. Workflow, environment, or checkout failures do not authorize a retry; obtain a new owner grant for a new run.
 
 The workflow definition cannot verify which people are configured as environment reviewers. If the environment is missing or is not restricted to the owner, the owner must configure it in repository Settings → Environments → `owner-test-authorization` before dispatching. This repository configuration has not been changed by this task.
 
