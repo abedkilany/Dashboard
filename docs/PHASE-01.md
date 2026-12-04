@@ -26,3 +26,6 @@ T01 is current assignment. Manager coordinates three actual workers within autho
 
 ## Model governance (rule 12)
 T01 records the owner-designated `Luna 6` model policy and any actual model-selection capability or limitation. Manager and worker reports identify the actual model where verifiable; T08 displays it or an explicit unavailable status. No substitution without the owner's personal explicit authorization.
+
+## Preflight and SDK baseline
+Before T01, complete P01-PRE (GitHub issue #2): real cloud/GitHub manager and worker capability probes, no app tests. Resolve any essential capability or model limitation before dependent development. T03 provisions latest official stable Flutter and bundled Dart pinned per [SDK policy](SDK-POLICY.md); T08 automatically shows SDK release metadata and upgrade status without installing or testing anything.
