@@ -100,7 +100,7 @@ export function activityFromComments(comments){
  const url=c.html_url||c.url;
  if(/manager assignment checkpoint/i.test(head))assignment={at,url};
  if(/consolidated manager checkpoint/i.test(head)&&/DELIVERED/i.test(head))delivery={at,url};
- const active=body.match(/\bManager active:\s*`?(P\d{2}-T\d{2}-L\d{2})`?/i);if(active){currentTaskId=active[1].toUpperCase();managerCheckpoint={task_id:currentTaskId,at,url};}
+ const active=body.match(/\bManager active:\*{0,2}\s*`?(P\d{2}-T\d{2}-L\d{2})`?/i);if(active){currentTaskId=active[1].toUpperCase();managerCheckpoint={task_id:currentTaskId,at,url};}
  const id=(head.match(/P\d{2}-T\d{2}-(?:[ABC]|R[123]|W[123])\b/i)||[])[0];
  if(id&&/worker delivery|worker.*review report|review report|governance consistency review|manager delivery review/i.test(head)){
  const reviewed=/manager delivery review/i.test(head),old=workers.get(id);if(!old||reviewed||!old.reviewed)workers.set(id,{id,at:reviewed&&old?old.at:at,reviewed,url,deliveryUrl:reviewed&&old?old.deliveryUrl:url});}
@@ -129,9 +129,9 @@ export function summarizeQueue(scope,records=[],progress=null,managerTaskId=null
   let status;
   if(accepted.has(l.id))status="accepted";
   else if(implemented.has(l.id))status="implemented";
-  else if(workers.some(w=>w.status==="blocked"))status="blocked";
-  else if(workers.some(w=>w.status==="delivered"||w.status==="reviewed"))status="delivered";
   else if(workers.some(w=>w.status==="assigned"||w.status==="in_progress")||managerTaskId===l.id)status="in_progress";
+  else if(workers.some(w=>w.status==="delivered"||w.status==="reviewed"))status="delivered";
+  else if(workers.some(w=>w.status==="blocked"))status="blocked";
   else status=unmet.length?"planned":"ready";
   return {id:l.id,phase_id:l.phase_id,phase_name:l.phase_name,points:l.points,status,worker_id:worker?.worker_id||null,worker_ids:workers.map(w=>w.worker_id),worker_status:worker?.status||null,report_time:worker?.timestamp_utc||null,report_url:worker?.evidence||null,dependencies,unmet_dependencies:unmet};
  });
