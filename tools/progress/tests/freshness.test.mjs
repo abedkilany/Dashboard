@@ -191,7 +191,7 @@ test("worker assignments, blocked reports, and deliveries expire after 120 minut
   assert.equal(staleAssignment.worker_stale, false);
   assert.equal(getTask(queue, leafId).status, "planned");
   assert.equal(getTask(queue, leafId).worker_stale, true);
-  assert.equal(getTask(queue, "P01-T03-L01").status, "ready");
+  assert.equal(getTask(queue, "P01-T03-L01").status, "stale");
   assert.equal(getTask(queue, "P01-T03-L01").worker_stale, true);
 
   const withoutCurrentAssignment = summarizeQueue(
@@ -209,7 +209,7 @@ test("worker assignments, blocked reports, and deliveries expire after 120 minut
     [],
     now,
   );
-  assert.equal(getTask(withoutCurrentAssignment, "P01-T01-L01").status, "ready");
+  assert.equal(getTask(withoutCurrentAssignment, "P01-T01-L01").status, "stale");
   assert.equal(getTask(withoutCurrentAssignment, "P01-T01-L01").worker_stale, true);
 });
 
@@ -261,12 +261,16 @@ function deliveryRecord({ managerReviewUrl, accepted = false }) {
     evidence: reportUrl,
     manager_review_status: "reviewed",
     manager_review_evidence: managerReviewUrl,
+    integration_ref: "integration/w01-foundation",
     accepted,
   };
 }
 
 function verificationFetcher({ reviewAuthor = owner, reviewBody, leadBody = null }) {
   return async (url) => {
+    if (url.includes("/branches/")) {
+      return response({ commit: { sha } });
+    }
     if (url.endsWith("/pulls/22")) {
       return response({
         merged: true,
@@ -276,10 +280,20 @@ function verificationFetcher({ reviewAuthor = owner, reviewBody, leadBody = null
       });
     }
     if (url.endsWith("/issues/comments/31")) {
-      return response({ user: { login: reviewAuthor }, body: reviewBody });
+      return response({
+        user: { login: reviewAuthor },
+        html_url: `https://github.com/${repository}/issues/11#issuecomment-31`,
+        issue_url: `https://api.github.com/repos/${repository}/issues/11`,
+        body: reviewBody,
+      });
     }
     if (url.endsWith("/issues/comments/32")) {
-      return response({ user: { login: owner }, body: leadBody });
+      return response({
+        user: { login: owner },
+        html_url: `https://github.com/${repository}/issues/11#issuecomment-32`,
+        issue_url: `https://api.github.com/repos/${repository}/issues/11`,
+        body: leadBody,
+      });
     }
     throw new Error(`Unexpected verification URL: ${url}`);
   };
@@ -289,10 +303,17 @@ test("manager review is required for implementation and remains separate from le
   const reviewUrl = `https://github.com/${repository}/issues/11#issuecomment-31`;
   const reviewBody = `MANAGER REVIEW: REVIEWED\n${leafId}\n${sha}`;
   const record = deliveryRecord({ managerReviewUrl: reviewUrl });
-  const verified = await verifyDeliveries([record], verificationFetcher({ reviewBody }));
+  const review = managerReviewRecord({
+    leaf_id: leafId,
+    manager_review_evidence: reviewUrl,
+  });
+  const verified = await verifyDeliveries(
+    [record, review],
+    verificationFetcher({ reviewBody }),
+  );
 
   assert.equal(verified[0].verified, true);
-  assert.equal(verified[0].manager_reviewed, true);
+  assert.equal(verified[0].manager_review_verified, true);
   assert.equal(verified[0].accepted, false);
   const progress = computeProgress(scopeFixture(), verified);
   assert.equal(progress.implemented, 20);
@@ -303,6 +324,7 @@ test("manager review is required for implementation and remains separate from le
   const accepted = await verifyDeliveries(
     [
       record,
+      review,
       {
         type: "acceptance",
         status: "accepted",
@@ -322,6 +344,10 @@ test("manager review is required for implementation and remains separate from le
 test("untrusted or incomplete manager comments cannot make a delivery implemented", async () => {
   const reviewUrl = `https://github.com/${repository}/issues/11#issuecomment-31`;
   const record = deliveryRecord({ managerReviewUrl: reviewUrl });
+  const review = managerReviewRecord({
+    leaf_id: leafId,
+    manager_review_evidence: reviewUrl,
+  });
   const cases = [
     { reviewAuthor: "contributor", reviewBody: `MANAGER REVIEW: REVIEWED\n${leafId}\n${sha}` },
     { reviewAuthor: owner, reviewBody: `MANAGER REVIEW: REVIEWED\n${leafId}\n${"b".repeat(40)}` },
@@ -330,10 +356,10 @@ test("untrusted or incomplete manager comments cannot make a delivery implemente
 
   for (const invalidReview of cases) {
     const verified = await verifyDeliveries(
-      [record],
+      [record, review],
       verificationFetcher(invalidReview),
     );
-    assert.notEqual(verified[0]?.manager_reviewed, true);
+    assert.notEqual(verified[0]?.manager_review_verified, true);
     assert.equal(computeProgress(scopeFixture(), verified).implemented, 0);
   }
 });
@@ -359,7 +385,12 @@ function managerReviewFetcher({ author = owner, body, branchSha = sha }) {
       return response({ commit: { sha: branchSha } });
     }
     if (url.endsWith("/issues/comments/33")) {
-      return response({ user: { login: author }, body });
+      return response({
+        user: { login: author },
+        html_url: `https://github.com/${repository}/issues/11#issuecomment-33`,
+        issue_url: `https://api.github.com/repos/${repository}/issues/11`,
+        body,
+      });
     }
     throw new Error(`Unexpected manager review URL: ${url}`);
   };
@@ -368,12 +399,15 @@ function managerReviewFetcher({ author = owner, body, branchSha = sha }) {
 test("verified manager review clears dependencies without implementation or acceptance credit", async () => {
   const review = managerReviewRecord();
   const reviewBody = `MANAGER REVIEW: REVIEWED\n${review.leaf_id}\n${sha}`;
-  const verifiedReviews = await verifyManagerReviews(
+  const reviewCheck = await verifyManagerReviews(
     [review],
     managerReviewFetcher({ body: reviewBody }),
   );
+  const verifiedReviews = reviewCheck.reviews;
 
   assert.equal(verifiedReviews[0].verified, true);
+  assert.deepEqual(reviewCheck.errors, []);
+  assert.deepEqual(reviewCheck.warnings, []);
   const queue = summarizeQueue(
     scopeFixture(),
     [review],
@@ -404,10 +438,11 @@ test("manager review requires owner evidence, exact leaf and SHA, and current in
   ];
 
   for (const invalid of cases) {
-    const verifiedReviews = await verifyManagerReviews(
+    const reviewCheck = await verifyManagerReviews(
       [review],
       managerReviewFetcher(invalid),
     );
+    const verifiedReviews = reviewCheck.reviews;
     assert.notEqual(verifiedReviews[0]?.verified, true);
     const queue = summarizeQueue(
       scopeFixture(),
