@@ -21,7 +21,7 @@ export function computeProgress(scope,records=[]){
 export function parseRecords(comments){
  const map=new Map();
  for(const c of comments){if(c.user?.login!==account||!safeEvidence(c.html_url||c.url))continue;
- for(const m of String(c.body||"").matchAll(/~~~dashboard-report\s*\n([\s\S]*?)\n~~~/g)){try{const r=JSON.parse(m[1]);if(r.schema_version!=="1.0"||typeof r.report_id!=="string"||r.report_id.length>180||!["delivery","worker","test_run","sdk","debt","incident"].includes(r.type)||!Number.isFinite(Date.parse(r.timestamp_utc)))continue;const k=r.type+":"+r.report_id;const old=map.get(k);if(!old||Date.parse(r.timestamp_utc)>=Date.parse(old.timestamp_utc))map.set(k,{...r,evidence:c.html_url||c.url});}catch{}}
+ for(const m of String(c.body||"").matchAll(/~~~dashboard-report\s*\n([\s\S]*?)\n~~~/g)){try{const r=JSON.parse(m[1]);if(r.schema_version!=="1.0"||typeof r.report_id!=="string"||r.report_id.length>180||!["delivery","acceptance","worker","test_run","sdk","debt","incident"].includes(r.type)||!Number.isFinite(Date.parse(r.timestamp_utc)))continue;const k=r.type+":"+r.report_id;const old=map.get(k);if(!old||Date.parse(r.timestamp_utc)>=Date.parse(old.timestamp_utc))map.set(k,{...r,evidence:c.html_url||c.url});}catch{}}
  }return [...map.values()];
 }
 export async function verifyDeliveries(records,fetcher=fetch){
@@ -30,8 +30,19 @@ export async function verifyDeliveries(records,fetcher=fetch){
   if(!Number.isInteger(r.pr_number)||r.pr_number<1||!fullSha.test(r.integration_sha||"")||!fullSha.test(r.head_sha||""))continue;
   try{if(!cache.has(r.pr_number))cache.set(r.pr_number,(await getJson(API+"/pulls/"+r.pr_number,fetcher)).data);const pr=cache.get(r.pr_number);
   // Merged PRs are the preview's conservative integration proof. Reviewed unmerged branches require a separate trusted integration ledger.
-  const verified=pr.merged===true&&pr.merge_commit_sha===r.integration_sha&&pr.head?.sha===r.head_sha&&pr.base?.ref==="main";
-  if(verified)out.push({...r,verified:true,accepted:false});
+  let verified=pr.merged===true&&pr.merge_commit_sha===r.integration_sha&&pr.head?.sha===r.head_sha&&pr.base?.ref==="main";
+  if(!verified&&pr.state==="open"&&pr.head?.sha===r.head_sha&&r.integration_sha===r.head_sha&&typeof r.integration_ref==="string"&&/^integration\/[A-Za-z0-9._/-]+$/.test(r.integration_ref)&&pr.head?.ref===r.integration_ref&&pr.head?.repo?.full_name===REPO&&pr.base?.ref==="main"){
+   const branch=(await getJson(API+"/branches/"+encodeURIComponent(r.integration_ref),fetcher)).data;verified=branch.commit?.sha===r.integration_sha;
+  }
+  if(verified){
+   let accepted=false;
+   for(const a of records.filter(a=>a.type==="acceptance"&&a.leaf_id===r.leaf_id&&a.integration_sha===r.integration_sha&&a.scope_id===r.scope_id&&a.status==="accepted")){
+    const match=String(a.lead_evidence||"").match(/^https:\/\/github\.com\/abedkilany\/Dashboard\/issues\/\d+#issuecomment-(\d+)$/);
+    if(!match)continue;
+    try{const note=(await getJson(API+"/issues/comments/"+match[1],fetcher)).data;const body=String(note.body||"");if(note.user?.login===account&&/LEAD ACCEPTANCE/i.test(body)&&body.includes(r.leaf_id)&&body.includes(r.integration_sha))accepted=true;}catch{}
+   }
+   out.push({...r,verified:true,accepted});
+  }
   }catch{}
  }return out;
 }
@@ -110,6 +121,6 @@ export async function collectTelemetry(sha,previous={},fetcher=fetch,rawFetcher=
  attempt("records",async()=>parseRecords(await getPages(API+"/issues/10/comments?per_page=100",fetcher))),
  attempt("activity",async()=>activityFromComments(await getPages(API+"/issues/6/comments?per_page=100",fetcher)))
  ]);
- if(result.scope){const verified=await verifyDeliveries(result.records||[],fetcher);result.progress=computeProgress(result.scope,verified);}
+ if(result.scope&&result.scopeObservedSha===sha){const verified=await verifyDeliveries(result.records||[],fetcher);result.progress=computeProgress(result.scope,verified);}else if(result.progress){result.errors.push("Progress refers to previous verified scope snapshot");}
  result.registry=summarizeRegistry(result.records||[]);result.observedAt=Date.now();return result;
 }
