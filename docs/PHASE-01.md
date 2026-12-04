@@ -23,3 +23,6 @@ T01 is current assignment. Manager coordinates three actual workers within autho
 - T07: preserve owner-only authorization for all test and benchmark execution.
 - T08: derive checkpoint freshness, dependency blockers, actual worker state, technical-debt status and available authorized performance evidence from GitHub; mark unavailable measurements explicitly.
 - T09: report implementation completion separately from final acceptance and unresolved technical debt; execute nothing without owner authorization.
+
+## Model governance (rule 12)
+T01 records the owner-designated `Luna 6` model policy and any actual model-selection capability or limitation. Manager and worker reports identify the actual model where verifiable; T08 displays it or an explicit unavailable status. No substitution without the owner's personal explicit authorization.
