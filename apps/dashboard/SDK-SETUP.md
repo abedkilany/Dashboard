@@ -20,6 +20,6 @@ to an isolated SDK directory, and add that pinned SDK's `bin` directory to
 not claim that the baseline has been provisioned or validated.
 
 No build, tests, generator, package resolution, doctor, lint, typecheck, or
-other validation has been run. The generated localization source is checked in
-with its ARB template and is intended to be regenerated using
-`flutter gen-l10n` after provisioning.
+other validation has been run. A localization accessor source is checked in
+with its ARB template; the Flutter localization generator has not been run.
+Regenerate and inspect the output using `flutter gen-l10n` after provisioning.

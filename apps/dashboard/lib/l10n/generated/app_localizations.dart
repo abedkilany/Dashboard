@@ -1,5 +1,5 @@
-// Generated from lib/l10n/app_en.arb. Do not edit by hand.
-// Regenerate with: flutter gen-l10n
+// Localization accessor source derived from lib/l10n/app_en.arb.
+// Regenerate with flutter gen-l10n after the pinned SDK is provisioned.
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
