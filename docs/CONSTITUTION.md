@@ -19,3 +19,6 @@ Document material changes as ADRs and await appropriate owner/lead decision. No 
 
 ## Engineering governance extensions
 Owner approved five additional binding rules in Operating Rules §§7–11: durable manager/worker checkpoints, explicit dependency graph and independent scheduling, frozen task-specific Definition of Done separating implementation and acceptance, measurable performance budgets with synthetic workloads, and maintainable engineering quality with tracked technical debt. These apply from Phase 01 onward. Performance targets must be defined before relevant implementation and reviewed; no benchmark or automated validation execution without personal explicit owner authorization.
+
+## Model selection
+The owner designates `Luna 6` as the default development model for the manager and workers. Only the owner personally may authorize an alternative. Follow Operating Rules §12; report any availability or configuration limitation rather than silently substituting a model.
