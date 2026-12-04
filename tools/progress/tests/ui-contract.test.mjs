@@ -47,6 +47,6 @@ test("shows a manager task only for an active matching checkpoint", () => {
   );
   assert.match(
     ui,
-    /else byId\("current-task"\)\.replaceChildren\(element\("span","No current manager task reported"\)\)/,
+    /else byId\("current-task"\)\.replaceChildren\(element\("span","No current manager task reported","muted"\)\)/,
   );
 });
