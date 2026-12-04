@@ -1,0 +1,843 @@
+{
+  "schema_version": "1.0",
+  "scope_id": "DASHBOARD-DEV-v1",
+  "status": "approved",
+  "human_source": "docs/ROADMAP.md",
+  "human_source_sha": "9584070aca7204aaad46e9437a359e2807ec8a5d",
+  "approval": {
+    "state": "approved",
+    "evidence_url": "https://github.com/abedkilany/Dashboard/issues/6#issuecomment-7425002943",
+    "effective_cutover_sha": "9584070aca7204aaad46e9437a359e2807ec8a5d",
+    "approved_at_utc": "2026-12-04T21:41:11.272Z"
+  },
+  "denominator_points": 1000,
+  "phases": [
+    {
+      "id": "P01",
+      "name": "Foundation",
+      "points": 100,
+      "leaves": [
+        {
+          "id": "P01-T01-L01",
+          "points": 10,
+          "result": "Repository and governance baseline, safe public-repository rules, durable task checkpoints and owner-controlled execution policy",
+          "dependency_text": "P01-PRE",
+          "depends_on": [],
+          "external_gates": [
+            "P01-PRE"
+          ],
+          "criteria": "Repository and governance baseline, safe public-repository rules, durable task checkpoints and owner-controlled execution policy",
+          "tests_required": false
+        },
+        {
+          "id": "P01-T02-L01",
+          "points": 15,
+          "result": "Reviewed architecture contracts, dependency graph, ADRs, threat/performance strategy and proposed weighted roadmap",
+          "dependency_text": "P01-T01-L01",
+          "depends_on": [
+            "P01-T01-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Reviewed architecture contracts, dependency graph, ADRs, threat/performance strategy and proposed weighted roadmap",
+          "tests_required": false
+        },
+        {
+          "id": "P01-T03-L01",
+          "points": 12,
+          "result": "Minimal accessible Flutter shell, generated ARB localization contract, stable keys, RTL/LTR and locale-formatting readiness; relevant tests authored",
+          "dependency_text": "P01-T02-L01",
+          "depends_on": [
+            "P01-T02-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Minimal accessible Flutter shell, generated ARB localization contract, stable keys, RTL/LTR and locale-formatting readiness; relevant tests authored",
+          "tests_required": null
+        },
+        {
+          "id": "P01-T04-L01",
+          "points": 12,
+          "result": "Minimal typed FastAPI service, stable error codes, configuration boundary and relevant tests authored",
+          "dependency_text": "P01-T02-L01",
+          "depends_on": [
+            "P01-T02-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Minimal typed FastAPI service, stable error codes, configuration boundary and relevant tests authored",
+          "tests_required": null
+        },
+        {
+          "id": "P01-T05-L01",
+          "points": 10,
+          "result": "PostgreSQL metadata schema/migrations, least-privilege roles, isolated test-data strategy and migration tests authored",
+          "dependency_text": "P01-T02-L01, P01-T04-L01",
+          "depends_on": [
+            "P01-T02-L01",
+            "P01-T04-L01"
+          ],
+          "external_gates": [],
+          "criteria": "PostgreSQL metadata schema/migrations, least-privilege roles, isolated test-data strategy and migration tests authored",
+          "tests_required": null
+        },
+        {
+          "id": "P01-T06-L01",
+          "points": 10,
+          "result": "Reproducible container baseline, health/readiness boundaries, synthetic configuration and smoke-test specification authored",
+          "dependency_text": "P01-T03-L01, P01-T04-L01, P01-T05-L01",
+          "depends_on": [
+            "P01-T03-L01",
+            "P01-T04-L01",
+            "P01-T05-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Reproducible container baseline, health/readiness boundaries, synthetic configuration and smoke-test specification authored",
+          "tests_required": null
+        },
+        {
+          "id": "P01-T07-L01",
+          "points": 10,
+          "result": "Manual-only CI test capability and documented protection/gating status; no automated execution",
+          "dependency_text": "P01-T01-L01",
+          "depends_on": [
+            "P01-T01-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Manual-only CI test capability and documented protection/gating status; no automated execution",
+          "tests_required": null
+        },
+        {
+          "id": "P01-T08-L01",
+          "points": 11,
+          "result": "Smallest viable GitHub-derived reporting baseline, versioned scope and freshness/reconciliation contract",
+          "dependency_text": "P01-T01-L01, P01-T02-L01; begin design here",
+          "depends_on": [
+            "P01-T01-L01",
+            "P01-T02-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Smallest viable GitHub-derived reporting baseline, versioned scope and freshness/reconciliation contract",
+          "tests_required": null
+        },
+        {
+          "id": "P01-T09-L01",
+          "points": 10,
+          "result": "Phase integration and final evidence plan; acceptance recorded separately from implementation",
+          "dependency_text": "P01-T03-L01–P01-T08-L01",
+          "depends_on": [
+            "P01-T03-L01",
+            "P01-T04-L01",
+            "P01-T05-L01",
+            "P01-T06-L01",
+            "P01-T07-L01",
+            "P01-T08-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Phase integration and final evidence plan; acceptance recorded separately from implementation",
+          "tests_required": null
+        }
+      ]
+    },
+    {
+      "id": "P02",
+      "name": "Database connectors",
+      "points": 130,
+      "leaves": [
+        {
+          "id": "P02-T01-L01",
+          "points": 25,
+          "result": "Versioned connector contract, capability declaration, read-only identity, bounded operations, cancellation and stable error mapping",
+          "dependency_text": "P01-T02-L01, P01-T04-L01, P01-T05-L01",
+          "depends_on": [
+            "P01-T02-L01",
+            "P01-T04-L01",
+            "P01-T05-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Versioned connector contract, capability declaration, read-only identity, bounded operations, cancellation and stable error mapping",
+          "tests_required": null
+        },
+        {
+          "id": "P02-T02-L01",
+          "points": 20,
+          "result": "Connection lifecycle, secret reference handling, tenant-scoped configuration and audit events",
+          "dependency_text": "P02-T01-L01, P07-T01-L01",
+          "depends_on": [
+            "P02-T01-L01",
+            "P07-T01-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Connection lifecycle, secret reference handling, tenant-scoped configuration and audit events",
+          "tests_required": null
+        },
+        {
+          "id": "P02-T03-L01",
+          "points": 25,
+          "result": "First explicitly named relational source adapter and safe metadata/query behavior",
+          "dependency_text": "P02-T01-L01, P02-T02-L01",
+          "depends_on": [
+            "P02-T01-L01",
+            "P02-T02-L01"
+          ],
+          "external_gates": [],
+          "criteria": "First explicitly named relational source adapter and safe metadata/query behavior",
+          "tests_required": null
+        },
+        {
+          "id": "P02-T04-L01",
+          "points": 20,
+          "result": "Second explicitly named relational source adapter, if prioritized by lead-approved requirements",
+          "dependency_text": "P02-T01-L01, P02-T02-L01",
+          "depends_on": [
+            "P02-T01-L01",
+            "P02-T02-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Second explicitly named relational source adapter, if prioritized by lead-approved requirements",
+          "tests_required": null
+        },
+        {
+          "id": "P02-T05-L01",
+          "points": 20,
+          "result": "Synthetic connector fixtures, compatibility matrix, negative/security cases and test authoring",
+          "dependency_text": "P02-T03-L01, P02-T04-L01",
+          "depends_on": [
+            "P02-T03-L01",
+            "P02-T04-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Synthetic connector fixtures, compatibility matrix, negative/security cases and test authoring",
+          "tests_required": null
+        },
+        {
+          "id": "P02-T06-L01",
+          "points": 20,
+          "result": "Connector support/limitation documentation and extension review",
+          "dependency_text": "P02-T03-L01, P02-T04-L01, P02-T05-L01",
+          "depends_on": [
+            "P02-T03-L01",
+            "P02-T04-L01",
+            "P02-T05-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Connector support/limitation documentation and extension review",
+          "tests_required": null
+        }
+      ]
+    },
+    {
+      "id": "P03",
+      "name": "Discovery & mapping",
+      "points": 105,
+      "leaves": [
+        {
+          "id": "P03-T01-L01",
+          "points": 20,
+          "result": "Bounded schema/object discovery, pagination, filtering and safe metadata representation",
+          "dependency_text": "P02-T03-L01",
+          "depends_on": [
+            "P02-T03-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Bounded schema/object discovery, pagination, filtering and safe metadata representation",
+          "tests_required": null
+        },
+        {
+          "id": "P03-T02-L01",
+          "points": 20,
+          "result": "Versioned source-to-platform mapping model with explicit user/owner approval state",
+          "dependency_text": "P03-T01-L01, P01-T05-L01",
+          "depends_on": [
+            "P03-T01-L01",
+            "P01-T05-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Versioned source-to-platform mapping model with explicit user/owner approval state; AI-assisted suggestions and manual mapping supported; no automatic approval",
+          "tests_required": null
+        },
+        {
+          "id": "P03-T03-L01",
+          "points": 20,
+          "result": "Reconciliation for missing, changed, ambiguous and unavailable fields; missing values remain distinct from zero",
+          "dependency_text": "P03-T02-L01",
+          "depends_on": [
+            "P03-T02-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Reconciliation for missing, changed, ambiguous and unavailable fields; missing values remain distinct from zero",
+          "tests_required": null
+        },
+        {
+          "id": "P03-T04-L01",
+          "points": 20,
+          "result": "Column/table lineage, provenance and source schema-change impact records",
+          "dependency_text": "P03-T02-L01",
+          "depends_on": [
+            "P03-T02-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Column/table lineage, provenance and source schema-change impact records",
+          "tests_required": null
+        },
+        {
+          "id": "P03-T05-L01",
+          "points": 25,
+          "result": "Synthetic discovery/mapping workflows, access-boundary cases, behavioral test specifications and review",
+          "dependency_text": "P03-T01-L01–P03-T04-L01",
+          "depends_on": [
+            "P03-T01-L01",
+            "P03-T02-L01",
+            "P03-T03-L01",
+            "P03-T04-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Synthetic discovery/mapping workflows, access-boundary cases, behavioral test specifications and review",
+          "tests_required": null
+        }
+      ]
+    },
+    {
+      "id": "P04",
+      "name": "Sync & analytics",
+      "points": 130,
+      "leaves": [
+        {
+          "id": "P04-T01-L01",
+          "points": 15,
+          "result": "Requirements and decision record for analytical storage/query engine; choice stays open until approved",
+          "dependency_text": "P03-T02-L01, P03-T04-L01, P07-T04-L01",
+          "depends_on": [
+            "P03-T02-L01",
+            "P03-T04-L01",
+            "P07-T04-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Requirements and decision record for analytical storage/query engine; choice stays open until approved",
+          "tests_required": null
+        },
+        {
+          "id": "P04-T02-L01",
+          "points": 25,
+          "result": "Engine-neutral analytical storage and query interfaces with tenant boundaries",
+          "dependency_text": "P04-T01-L01, P01-T05-L01; meaningful interface/behavior tests authored and reviewable",
+          "depends_on": [
+            "P04-T01-L01",
+            "P01-T05-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Engine-neutral analytical storage and query interfaces with tenant boundaries",
+          "tests_required": null
+        },
+        {
+          "id": "P04-T03-L01",
+          "points": 25,
+          "result": "Incremental synchronization checkpoints, retry/idempotency semantics, freshness and schema evolution",
+          "dependency_text": "P03-T03-L01, P03-T04-L01, P04-T02-L01",
+          "depends_on": [
+            "P03-T03-L01",
+            "P03-T04-L01",
+            "P04-T02-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Incremental synchronization checkpoints, retry/idempotency semantics, freshness and schema evolution",
+          "tests_required": null
+        },
+        {
+          "id": "P04-T04-L01",
+          "points": 20,
+          "result": "Bounded query execution, pagination, cancellation, source-load limits and safe failure behavior",
+          "dependency_text": "P02-T01-L01, P04-T02-L01, P07-T02-L01",
+          "depends_on": [
+            "P02-T01-L01",
+            "P04-T02-L01",
+            "P07-T02-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Bounded query execution, pagination, cancellation, source-load limits and safe failure behavior",
+          "tests_required": null
+        },
+        {
+          "id": "P04-T05-L01",
+          "points": 20,
+          "result": "Synthetic sync/query tests authored for duplicates, gaps, stale data, permission failures and schema drift",
+          "dependency_text": "P04-T03-L01, P04-T04-L01",
+          "depends_on": [
+            "P04-T03-L01",
+            "P04-T04-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Synthetic sync/query tests authored for duplicates, gaps, stale data, permission failures and schema drift",
+          "tests_required": null
+        },
+        {
+          "id": "P04-T06-L01",
+          "points": 25,
+          "result": "Measurement/evidence plan for sync, source load, query percentiles, concurrency and resource use against targets set before implementation",
+          "dependency_text": "P04-T01-L01, P04-T03-L01–P04-T05-L01",
+          "depends_on": [
+            "P04-T01-L01",
+            "P04-T03-L01",
+            "P04-T04-L01",
+            "P04-T05-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Measurement/evidence plan for sync, source load, query percentiles, concurrency and resource use against targets set before implementation",
+          "tests_required": null
+        }
+      ]
+    },
+    {
+      "id": "P05",
+      "name": "Semantic model & KPIs",
+      "points": 100,
+      "leaves": [
+        {
+          "id": "P05-T01-L01",
+          "points": 20,
+          "result": "Semantic dimensions, measures, relationships and typed definitions independent of source column labels",
+          "dependency_text": "P03-T02-L01, P04-T02-L01",
+          "depends_on": [
+            "P03-T02-L01",
+            "P04-T02-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Semantic dimensions, measures, relationships and typed definitions independent of source column labels",
+          "tests_required": null
+        },
+        {
+          "id": "P05-T02-L01",
+          "points": 25,
+          "result": "Dynamic KPI definition and versioning contract, including unit, aggregation, filters and ownership",
+          "dependency_text": "P05-T01-L01",
+          "depends_on": [
+            "P05-T01-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Dynamic KPI definition and versioning contract, including unit, aggregation, filters and ownership",
+          "tests_required": null
+        },
+        {
+          "id": "P05-T03-L01",
+          "points": 20,
+          "result": "Missing, null, invalid, stale and zero-value semantics with provenance",
+          "dependency_text": "P03-T03-L01, P03-T04-L01, P05-T01-L01",
+          "depends_on": [
+            "P03-T03-L01",
+            "P03-T04-L01",
+            "P05-T01-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Missing, null, invalid, stale and zero-value semantics with provenance",
+          "tests_required": null
+        },
+        {
+          "id": "P05-T04-L01",
+          "points": 20,
+          "result": "Stable semantic API/error contract, tenant authorization and localization-ready labels",
+          "dependency_text": "P05-T01-L01, P05-T02-L01, P07-T01-L01",
+          "depends_on": [
+            "P05-T01-L01",
+            "P05-T02-L01",
+            "P07-T01-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Stable semantic API/error contract, tenant authorization and localization-ready labels",
+          "tests_required": null
+        },
+        {
+          "id": "P05-T05-L01",
+          "points": 15,
+          "result": "Synthetic semantic/KPI behavior and permission test specifications, reviewed against requirements",
+          "dependency_text": "P05-T01-L01–P05-T04-L01",
+          "depends_on": [
+            "P05-T01-L01",
+            "P05-T02-L01",
+            "P05-T03-L01",
+            "P05-T04-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Synthetic semantic/KPI behavior and permission test specifications, reviewed against requirements",
+          "tests_required": null
+        }
+      ]
+    },
+    {
+      "id": "P06",
+      "name": "Dashboard builder",
+      "points": 125,
+      "leaves": [
+        {
+          "id": "P06-T01-L01",
+          "points": 20,
+          "result": "Dashboard composition, persistence and versioned layout contract",
+          "dependency_text": "P01-T03-L01, P05-T04-L01",
+          "depends_on": [
+            "P01-T03-L01",
+            "P05-T04-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Dashboard composition, persistence and versioned layout contract",
+          "tests_required": null
+        },
+        {
+          "id": "P06-T02-L01",
+          "points": 25,
+          "result": "Visualization registry and chart/table rendering for supported semantic result types",
+          "dependency_text": "P06-T01-L01, P05-T01-L01",
+          "depends_on": [
+            "P06-T01-L01",
+            "P05-T01-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Visualization registry and chart/table rendering for supported semantic result types",
+          "tests_required": null
+        },
+        {
+          "id": "P06-T03-L01",
+          "points": 20,
+          "result": "Filters, drill-down and bounded interaction request contract",
+          "dependency_text": "P06-T02-L01, P04-T04-L01",
+          "depends_on": [
+            "P06-T02-L01",
+            "P04-T04-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Filters, drill-down and bounded interaction request contract",
+          "tests_required": null
+        },
+        {
+          "id": "P06-T04-L01",
+          "points": 20,
+          "result": "Accessible English-first labels, generated localization resources, RTL/LTR and locale formatting",
+          "dependency_text": "P01-T03-L01, P05-T04-L01, P06-T02-L01",
+          "depends_on": [
+            "P01-T03-L01",
+            "P05-T04-L01",
+            "P06-T02-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Accessible English-first labels, generated localization resources, RTL/LTR and locale formatting",
+          "tests_required": null
+        },
+        {
+          "id": "P06-T05-L01",
+          "points": 20,
+          "result": "Export behavior and safe metadata/provenance display",
+          "dependency_text": "P06-T02-L01, P05-T03-L01, P07-T03-L01",
+          "depends_on": [
+            "P06-T02-L01",
+            "P05-T03-L01",
+            "P07-T03-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Export behavior and safe metadata/provenance display",
+          "tests_required": null
+        },
+        {
+          "id": "P06-T06-L01",
+          "points": 20,
+          "result": "Synthetic UI/API behavior test specifications, keyboard/accessibility cases and source review",
+          "dependency_text": "P06-T01-L01–P06-T05-L01",
+          "depends_on": [
+            "P06-T01-L01",
+            "P06-T02-L01",
+            "P06-T03-L01",
+            "P06-T04-L01",
+            "P06-T05-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Synthetic UI/API behavior test specifications, keyboard/accessibility cases and source review",
+          "tests_required": null
+        }
+      ]
+    },
+    {
+      "id": "P07",
+      "name": "Security & quality",
+      "points": 100,
+      "leaves": [
+        {
+          "id": "P07-T01-L01",
+          "points": 25,
+          "result": "Tenant isolation, authorization model, least privilege and deny-by-default checks across service boundaries",
+          "dependency_text": "P01-T02-L01, P01-T04-L01, P01-T05-L01",
+          "depends_on": [
+            "P01-T02-L01",
+            "P01-T04-L01",
+            "P01-T05-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Tenant isolation, authorization model, least privilege and deny-by-default checks across service boundaries",
+          "tests_required": null
+        },
+        {
+          "id": "P07-T02-L01",
+          "points": 20,
+          "result": "Source query safety, read-only enforcement, resource limits and abuse/failure handling contracts",
+          "dependency_text": "P02-T01-L01, P01-T02-L01",
+          "depends_on": [
+            "P02-T01-L01",
+            "P01-T02-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Source query safety, read-only enforcement, resource limits and abuse/failure handling contracts",
+          "tests_required": null
+        },
+        {
+          "id": "P07-T03-L01",
+          "points": 20,
+          "result": "Secrets references, auditability, safe logs/errors and public-repository/input threat review",
+          "dependency_text": "P02-T02-L01, P01-T07-L01",
+          "depends_on": [
+            "P02-T02-L01",
+            "P01-T07-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Secrets references, auditability, safe logs/errors and public-repository/input threat review",
+          "tests_required": null
+        },
+        {
+          "id": "P07-T04-L01",
+          "points": 20,
+          "result": "Quality criteria, synthetic risk-based test plans, performance budget review and evidence gaps established before affected implementation",
+          "dependency_text": "P01-T02-L01",
+          "depends_on": [
+            "P01-T02-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Quality criteria, synthetic risk-based test plans, performance budget review and evidence gaps established before affected implementation",
+          "tests_required": null
+        },
+        {
+          "id": "P07-T05-L01",
+          "points": 15,
+          "result": "Security/quality review closure or explicitly owned residual-debt records",
+          "dependency_text": "P07-T01-L01–P07-T04-L01, P08-T01-L01",
+          "depends_on": [
+            "P07-T01-L01",
+            "P07-T02-L01",
+            "P07-T03-L01",
+            "P07-T04-L01",
+            "P08-T01-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Security/quality review closure or explicitly owned residual-debt records",
+          "tests_required": null
+        }
+      ]
+    },
+    {
+      "id": "P08",
+      "name": "Integration & deployment",
+      "points": 110,
+      "leaves": [
+        {
+          "id": "P08-T01-L01",
+          "points": 25,
+          "result": "Integrated service, UI, metadata, connector and reporting contracts with traceable dependency closure",
+          "dependency_text": "P02–P06, P07-T01-L01–P07-T04-L01",
+          "depends_on": [
+            "P02-T01-L01",
+            "P02-T02-L01",
+            "P02-T03-L01",
+            "P02-T04-L01",
+            "P02-T05-L01",
+            "P02-T06-L01",
+            "P03-T01-L01",
+            "P03-T02-L01",
+            "P03-T03-L01",
+            "P03-T04-L01",
+            "P03-T05-L01",
+            "P04-T01-L01",
+            "P04-T02-L01",
+            "P04-T03-L01",
+            "P04-T04-L01",
+            "P04-T05-L01",
+            "P04-T06-L01",
+            "P05-T01-L01",
+            "P05-T02-L01",
+            "P05-T03-L01",
+            "P05-T04-L01",
+            "P05-T05-L01",
+            "P06-T01-L01",
+            "P06-T02-L01",
+            "P06-T03-L01",
+            "P06-T04-L01",
+            "P06-T05-L01",
+            "P06-T06-L01",
+            "P07-T01-L01",
+            "P07-T02-L01",
+            "P07-T03-L01",
+            "P07-T04-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Integrated service, UI, metadata, connector and reporting contracts with traceable dependency closure",
+          "tests_required": null
+        },
+        {
+          "id": "P08-T02-L01",
+          "points": 20,
+          "result": "Reproducible packaging/build definition and dependency/license inventory",
+          "dependency_text": "P08-T01-L01, P01-T06-L01",
+          "depends_on": [
+            "P08-T01-L01",
+            "P01-T06-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Reproducible packaging/build definition and dependency/license inventory",
+          "tests_required": null
+        },
+        {
+          "id": "P08-T03-L01",
+          "points": 25,
+          "result": "Documented deployment architecture and supported/unsupported boundaries for on-premises, cloud and hybrid",
+          "dependency_text": "P08-T01-L01, P08-T02-L01, P07-T05-L01",
+          "depends_on": [
+            "P08-T01-L01",
+            "P08-T02-L01",
+            "P07-T05-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Documented deployment architecture and supported/unsupported boundaries for on-premises, cloud and hybrid",
+          "tests_required": null
+        },
+        {
+          "id": "P08-T04-L01",
+          "points": 20,
+          "result": "Operations, backup/restore, upgrade/rollback, monitoring and incident evidence plan",
+          "dependency_text": "P08-T03-L01, P07-T05-L01",
+          "depends_on": [
+            "P08-T03-L01",
+            "P07-T05-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Operations, backup/restore, upgrade/rollback, monitoring and incident evidence plan",
+          "tests_required": null
+        },
+        {
+          "id": "P08-T05-L01",
+          "points": 20,
+          "result": "Final integration test specifications and evidence review plan; manual-only owner-authorized execution boundary",
+          "dependency_text": "P08-T01-L01–P08-T04-L01",
+          "depends_on": [
+            "P08-T01-L01",
+            "P08-T02-L01",
+            "P08-T03-L01",
+            "P08-T04-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Final integration test specifications and evidence review plan; manual-only owner-authorized execution boundary",
+          "tests_required": null
+        }
+      ]
+    },
+    {
+      "id": "P09",
+      "name": "Final readiness",
+      "points": 100,
+      "leaves": [
+        {
+          "id": "P09-T01-L01",
+          "points": 25,
+          "result": "Traceable completion matrix against the approved scope version, including delivered, deferred and blocked leaves",
+          "dependency_text": "P08-T01-L01–P08-T05-L01",
+          "depends_on": [
+            "P08-T01-L01",
+            "P08-T02-L01",
+            "P08-T03-L01",
+            "P08-T04-L01",
+            "P08-T05-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Traceable completion matrix against the approved scope version, including delivered, deferred and blocked leaves",
+          "tests_required": null
+        },
+        {
+          "id": "P09-T02-L01",
+          "points": 20,
+          "result": "Final application build artifact and source/configuration provenance; build is not acceptance evidence unless separately authorized as validation",
+          "dependency_text": "P08-T02-L01, P08-T03-L01",
+          "depends_on": [
+            "P08-T02-L01",
+            "P08-T03-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Final application build artifact and source/configuration provenance; build is not acceptance evidence unless separately authorized as validation",
+          "tests_required": null
+        },
+        {
+          "id": "P09-T03-L01",
+          "points": 25,
+          "result": "Authorized evidence review, unresolved risk/technical debt disposition and lead acceptance recommendation",
+          "dependency_text": "P09-T01-L01, P09-T02-L01, applicable owner-authorized evidence",
+          "depends_on": [
+            "P09-T01-L01",
+            "P09-T02-L01"
+          ],
+          "external_gates": [
+            "applicable owner-authorized evidence"
+          ],
+          "criteria": "Authorized evidence review, unresolved risk/technical debt disposition and lead acceptance recommendation",
+          "tests_required": null
+        },
+        {
+          "id": "P09-T04-L01",
+          "points": 15,
+          "result": "Owner readiness decision for any separate real-data trial; only after completed development and final build",
+          "dependency_text": "P09-T01-L01–P09-T03-L01",
+          "depends_on": [
+            "P09-T01-L01",
+            "P09-T02-L01",
+            "P09-T03-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Owner readiness decision for any separate real-data trial; only after completed development and final build",
+          "tests_required": null
+        },
+        {
+          "id": "P09-T05-L01",
+          "points": 15,
+          "result": "Final acceptance record and next-scope boundary; no acceptance inferred from development percentage",
+          "dependency_text": "P09-T03-L01, P09-T04-L01",
+          "depends_on": [
+            "P09-T03-L01",
+            "P09-T04-L01"
+          ],
+          "external_gates": [],
+          "criteria": "Final acceptance record and next-scope boundary; no acceptance inferred from development percentage",
+          "tests_required": null
+        }
+      ]
+    }
+  ],
+  "tests_required_note": "null means per-leaf functional applicability remains to be frozen before assignment; not zero and not N/A.",
+  "exclusions": [
+    "Real-data trial after final build and owner authorization",
+    "Commercialization outside development scope"
+  ],
+  "legacy_mapping": [
+    {
+      "leaf_id": "P01-T01-L01",
+      "points": 10,
+      "reviewed_implementation": true,
+      "accepted": true,
+      "tests_applicable": false,
+      "execution": "NOT_RUN",
+      "integration_sha": "99cf3f1eceee11ade4e317b1f86467767610590a",
+      "evidence": "https://github.com/abedkilany/Dashboard/issues/1#issuecomment-7424015056"
+    },
+    {
+      "leaf_id": "P01-T02-L01",
+      "points": 15,
+      "reviewed_implementation": true,
+      "accepted": true,
+      "tests_applicable": false,
+      "execution": "NOT_RUN",
+      "integration_sha": "9584070aca7204aaad46e9437a359e2807ec8a5d",
+      "evidence": "https://github.com/abedkilany/Dashboard/issues/6#issuecomment-7425002943"
+    }
+  ],
+  "notes": [
+    "Only leaf weights count; no duplicate parent credit.",
+    "Deferred technology choices and numerical performance budgets remain proposals.",
+    "Changes require new scope version and explicit mapping."
+  ]
+}
