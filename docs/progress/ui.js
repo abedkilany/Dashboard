@@ -1,7 +1,8 @@
 import {refreshPartial,formatBytes,freshness,UNAVAILABLE} from "./core.js";
+import {collectTelemetry} from "./telemetry.js";
 const byId=id=>document.getElementById(id);
 let last=JSON.parse(byId("initial-data").textContent),busy=false;
-const cacheKey="dashboard-progress-v2";
+const cacheKey="dashboard-progress-v3";
 try{const cached=JSON.parse(localStorage.getItem(cacheKey)||"null");if(cached&&cached.fetchedAt>last.fetchedAt)last=cached;}catch{}
 function element(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
 function link(text,url){if(!url||!url.startsWith("https://github.com/abedkilany/Dashboard/"))return element("span",text);const a=element("a",text);a.href=url;return a;}
@@ -15,13 +16,44 @@ function render(s){
  byId("current-task").replaceChildren(summary.active?link(summary.active.title,summary.active.html_url):element("span","No open parent task reported"));
  const m=reports.manager;byId("manager").replaceChildren(element("strong","Manager"),m?link(m.text+" · "+when(m.time),m.url):element("span","No current checkpoint","warn"));
  byId("workers").replaceChildren(...reports.slots.map((w,i)=>row("Worker "+String(i+1).padStart(2,"0"),w?w.status+" · "+when(w.time):"No report",w?.url,w?.status==="Blocked"?"warn":w?"good":"muted")));
- const noSource=inventory?.sourceFiles===0;const values=[["Tracked files",inventory?.files],["Source files*",inventory?.sourceFiles],["Tracked text lines*",inventory?.textLines],["Tracked bytes",inventory?formatBytes(inventory.bytes):null],["Source lines",noSource?0:null],["Functions / classes",noSource?"0 / 0":null],["Test files",inventory?.testFiles],["Open issues",summary.openIssues],["Open PRs",summary.openPRs],["Tests in preview", "10 authored · not run"],["Coverage",null]];
+ const noSource=inventory?.sourceFiles===0;const values=[["Tracked files",inventory?.files],["Source files*",inventory?.sourceFiles],["Tracked text lines*",inventory?.textLines],["Tracked bytes",inventory?formatBytes(inventory.bytes):null],["Source lines",noSource?0:null],["Functions / classes",noSource?"0 / 0":null],["Test files",inventory?.testFiles],["Open issues",summary.openIssues],["Open PRs",summary.openPRs],["Tests in preview",s.telemetry?.preview?.tests!=null?String(s.telemetry.preview.tests)+" static declarations":null],["Coverage",null]];
  byId("metrics").replaceChildren(...values.map(([a,b])=>metric(a,b)));
  byId("tasks").replaceChildren(...summary.rows.map(r=>row(r.id+" · "+r.name,r.status==="Open"&&reports.delivered&&summary.active?.html_url===r.url?"Delivered · review pending":r.status,r.url,r.status==="Closed completed"?"good":r.status==="Open"?"warn":"muted")));
  byId("sha").textContent=s.sha.slice(0,12);byId("sha").href="https://github.com/abedkilany/Dashboard/commit/"+encodeURIComponent(s.sha);
  byId("group-times").textContent="Issues: "+displayTime(s.times?.issues)+" · Inventory: "+displayTime(s.times?.inventory)+" · Reports: "+displayTime(s.times?.reports);byId("types").textContent=inventory?Object.entries(inventory.byType).sort().map(([a,b])=>a+": "+b).join(" · "):UNAVAILABLE;
 }
 
+
+function fmtPercent(n,d){return Number.isFinite(n)&&Number.isFinite(d)&&d>0?(100*n/d).toFixed(1)+"%":"Not available";}
+function duration(ms){if(!Number.isFinite(ms)||ms<0)return "Not available";const m=Math.floor(ms/60000);return m>=60?Math.floor(m/60)+"h "+m%60+"m":m+"m";}
+function stat(label,value){return metric(label,value==null?null:value);}
+function inventoryPanel(id,x){
+ const root=byId(id);if(!x){root.replaceChildren(element("p","Inventory not collected","muted"));return;}
+ const complete=x.complete===true, count=(n)=>n==null?"Not available":complete?String(n):String(n)+" observed";
+ const values=[["Tracked files",x.trackedFiles],["Source files",x.classification?.source],["Test files",x.classification?.test],["Documentation",x.classification?.documentation],["Generated / vendor",(x.classification?.generated??0)+" / "+(x.classification?.vendor??0)],["Size",formatBytes(x.trackedBytes)],["Physical text lines",count(x.physical)],["Source code lines*",count(x.sourceLines)],["Function declarations*",count(x.functions)],["Class declarations*",count(x.classes)],["Python API route declarations*",count(x.endpoints)],["Test declarations*",count(x.tests)]];
+ root.replaceChildren(...values.map(([a,b])=>stat(a,b)));
+ const note=byId(id+"-note");note.replaceChildren(element("span",(complete?"Complete within supported text inventory":"Partial inventory")+" · SHA "),link(String(x.sha||"").slice(0,12),"https://github.com/abedkilany/Dashboard/commit/"+x.sha),element("span"," · "+when(x.observedAt)+(x.unsupportedSource?" · "+x.unsupportedSource+" unsupported source files":"")));
+}
+function renderTelemetry(t){
+ if(!t)return;const p=t.progress;byId("telemetry-health").textContent=(t.errors?.length?"Partial · "+t.errors.join(" / "):"Telemetry snapshot")+" · "+when(t.observedAt);
+ byId("telemetry-health").className=t.errors?.length?"warn":"muted";
+ if(p){byId("weighted-dev").textContent=fmtPercent(p.implemented,p.total);byId("weighted-accept").textContent=fmtPercent(p.accepted,p.total);
+ byId("weighted-dev-points").textContent=p.implemented+" / "+p.total+" reviewed points";byId("weighted-accept-points").textContent=p.accepted+" / "+p.total+" accepted points";
+ byId("weighted-dev-fill").style.width=100*p.implemented/p.total+"%";byId("weighted-accept-fill").style.width=100*p.accepted/p.total+"%";
+ byId("scope-label").textContent=p.scopeId+" · "+p.leafCount+" tasks · "+p.total+" points";
+ byId("test-authoring").textContent=p.testApplicabilityUnknown?"Applicability pending on "+p.testApplicabilityUnknown+" tasks":fmtPercent(p.testReviewed,p.testApplicable);
+ byId("roadmap-rows").replaceChildren(...p.phases.map(x=>row(x.id+" · "+x.name,x.implemented+"/"+x.total+" pts · "+fmtPercent(x.implemented,x.total),"https://github.com/abedkilany/Dashboard/blob/main/docs/roadmap/scope-v1.json",x.implemented===x.total?"good":"muted")));
+ }
+ inventoryPanel("main-telemetry",t.main);inventoryPanel("preview-telemetry",t.preview);
+ const reg=t.registry||{};byId("execution-stats").replaceChildren(...[["Authored declarations (main)",t.main?.tests],["Authored declarations (preview)",t.preview?.tests],["Reported test runs",reg.runReports],["Verified executed",reg.verifiedExecuted],["Verified passed",reg.verifiedPassed],["Verified failed",reg.verifiedFailed]].map(([a,b])=>stat(a,b)));
+ byId("sdk-list").replaceChildren(...(reg.sdk||[]).map(x=>row(x.tool,(x.installed||x.availability||"Unknown")+(x.latest_reported?" · latest reported "+x.latest_reported:"")+" · "+when(x.timestamp_utc),x.source||x.evidence,x.availability==="UNAVAILABLE"?"warn":"muted")));
+ byId("debt-list").replaceChildren(...(reg.debts||[]).map(x=>row(x.debt_id+" · "+x.summary,x.status,x.source||x.evidence,x.status==="open"?"warn":"good")));
+ byId("incident-list").replaceChildren(...(reg.incidents||[]).map(x=>row(x.incident_id+" · "+x.summary,x.status,x.source||x.evidence)));
+ if(!(reg.incidents||[]).length)byId("incident-list").append(element("p","No structured incident records reported","muted"));
+ const a=t.activity;byId("activity-list").replaceChildren(row("Last completed team assignment · P01-T02",duration(a?.elapsed),a?.delivery?.url),...(a?.workers||[]).map(w=>row(w.id,duration(w.elapsed)+" to delivery",w.deliveryUrl||w.url,w.reviewed?"good":"muted")));
+ byId("structured-workers").replaceChildren(...(reg.workers||[]).map(w=>row(w.worker_id+" · "+w.task_id,String(w.status)+" · "+when(w.timestamp_utc),w.evidence)));
+ if(!(reg.workers||[]).length)byId("structured-workers").append(element("p","No new structured worker assignments reported","muted"));
+}
 function showStatus(){const el=byId("status");const errors=last.errors||[];const ts=Object.values(last.times||{}).filter(Number.isFinite);const oldest=ts.length?Math.min(...ts):null;el.textContent=(last.source||"Published snapshot")+" · "+(oldest!=null?"oldest source "+when(oldest):"source time unknown")+(errors.length?" · "+errors.join(" / "):"")+(freshness(oldest)==="Stale"?" · STALE DATA":"");el.className=errors.length||last.source!=="Live GitHub"||freshness(oldest)==="Stale"?"warn":"muted";}
-async function refresh(){if(busy)return;busy=true;byId("refresh").disabled=true;try{last=await refreshPartial(last);render(last);showStatus();try{localStorage.setItem(cacheKey,JSON.stringify(last));}catch{}}catch(e){last={...last,errors:[String(e.message||e)],source:"Last known data"};showStatus();}finally{busy=false;byId("refresh").disabled=false;}}
-render(last);showStatus();byId("refresh").addEventListener("click",refresh);refresh();setInterval(()=>{if(!document.hidden)refresh();},300000);document.addEventListener("visibilitychange",()=>{if(!document.hidden&&(!last||Date.now()-last.fetchedAt>300000))refresh();});
+async function refresh(){if(busy)return;busy=true;byId("refresh").disabled=true;try{last=await refreshPartial(last);render(last);showStatus();try{last.telemetry=await collectTelemetry(last.sha,last.telemetry||{});renderTelemetry(last.telemetry);}catch(e){byId("telemetry-health").textContent="Telemetry refresh failed: "+String(e.message||e)+" · last known values retained";}try{localStorage.setItem(cacheKey,JSON.stringify(last));}catch{}}catch(e){last={...last,errors:[String(e.message||e)],source:"Last known data"};showStatus();}finally{busy=false;byId("refresh").disabled=false;}}
+render(last);renderTelemetry(last.telemetry);showStatus();byId("refresh").addEventListener("click",refresh);refresh();setInterval(()=>{if(!document.hidden)refresh();},300000);document.addEventListener("visibilitychange",()=>{if(!document.hidden&&(!last||Date.now()-last.fetchedAt>300000))refresh();});
