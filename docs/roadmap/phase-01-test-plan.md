@@ -7,7 +7,7 @@ Status: authored plan only; all execution is `NOT_RUN`.
 | Field | Frozen reference |
 |---|---|
 | Scope | `DASHBOARD-DEV-v1` |
-| Scope manifest | `docs/roadmap/scope-v1.json` |
+| Scope manifest | `docs/roadmap/scope-v1.json` (blob SHA `34acb504537b875f323396b1abf58a0566f498f4` at the frozen code snapshot) |
 | Code snapshot for this plan | `9528f3292efac2ededb7f49c53e95521042af17b` (`integration/w01-foundation`) |
 | Leaf | `P01-T09-L01` (10 points) |
 | Dependencies | Manager-reviewed integrations for `P01-T03-L01` through `P01-T08-L01` |
@@ -105,35 +105,45 @@ The evidence bundle for any later authorized execution should identify:
 
 ## Provisional workload and measurement proposal
 
-The following are design proposals, not measured or owner-approved service
-objectives. `API readiness <= 60s` and compressed Flutter artifact `<= 50MiB`
-are provisional design budgets only; neither is demonstrated by this
-snapshot. The current API route is liveness-only, so the readiness budget
+The following is a concrete workload proposal, not a measured or owner-approved
+service objective. `API readiness <= 60s` and compressed Flutter artifact
+`<= 50MiB` are provisional design budgets only; neither is demonstrated by
+this snapshot. The current API route is liveness-only, so the readiness budget
 cannot be claimed against it. There is no Flutter build/artifact in this
 delivery.
 
-- API: on a recorded host and pinned runtime, start the synthetic service
-  under a documented environment; time process start to health response, and
-  report the distribution across repeated cold and warm starts. Keep readiness
-  distinct from `/api/v1/health` liveness until a dependency-aware readiness
-  endpoint exists. No concurrency, throughput, or percentile target has been
-  approved; propose those only after owner/lead review of representative
-  workloads.
-- Flutter: once exact SDK/package resolution is reproducible and a future
-  owner authorizes building, record the compressed release artifact method,
-  artifact bytes, host/OS/architecture, SDK, and build revision. Compare with
-  the provisional 50 MiB design budget; the budget is not a pass criterion
-  until approved. No build is requested here.
-- Compose: use a fresh synthetic database and project, record API/DB startup
-  observations and each C1–C6 result. C3 measures only process liveness;
-  dependency readiness requires a separate reviewed design. No latency or
-  load target is set by the smoke specification.
+- API/Compose synthetic fixture: create one disposable local PostgreSQL
+  database with two fabricated tenants and ten fabricated audit-event rows per
+  tenant. Use the documented separate migration/app principals and fresh
+  `dashboard_test_<name>` guard for the DB test path. For Compose smoke, use a
+  fresh project/volume, the documented synthetic password file, and the same
+  fixed two-tenant/20-event fixture only if a later reviewed setup explicitly
+  connects the API to metadata; current Compose does not seed or connect this
+  data. Keep C1–C6 configuration/startup observations distinct from API
+  database-readiness evidence.
+- API timing proposal: on one recorded host and pinned runtime, collect ten
+  cold starts from a stopped process/container to its first successful
+  `/api/v1/health` response, then thirty warm health requests against the same
+  live process, recording request start to complete response. For Compose,
+  separately record `docker compose up` start to DB healthy and API process
+  start to first health response. Label these as startup/liveness observations;
+  the present API has no dependency-aware readiness endpoint, so it cannot
+  produce a true API-readiness measurement. A future readiness probe must be
+  specified before using the provisional 60-second budget as an API criterion.
+- Flutter artifact proposal: after official SDK/package resolution and a
+  future owner authorization for a build, use the current English-only sample
+  shell with no customer data, record the release output and its compressed
+  archive size (tar.gz), host/OS/architecture, exact SDK/Dart, and source SHA.
+  Compare the resulting archive bytes with the provisional 50 MiB design
+  budget; it is not a pass/fail threshold until reviewed and approved.
 
-For all measurements, record hardware/OS, tool versions, cold/warm definition,
-workload size, sample count, timing boundary, aggregation method and raw
-synthetic results. The representative workload and any numerical acceptance
-threshold require review before benchmark execution. No benchmark or
-performance test was run.
+These sample counts and fixture sizes define a reproducible proposal only;
+they are not performance limits or acceptance criteria. For any later
+measurement, record hardware/OS, tool versions, cold/warm definition, workload
+size, sample count, timing boundary, aggregation method and raw synthetic
+results. Review representative workloads and numerical thresholds before
+benchmark execution. No benchmark, test, build, or performance measurement
+was run.
 
 ## Risk and debt register
 
