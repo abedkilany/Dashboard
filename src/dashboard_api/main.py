@@ -78,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 message_key="errors.internal",
                 request_id=request_id,
             ),
+            headers={"X-Request-ID": request_id},
         )
 
     return application
