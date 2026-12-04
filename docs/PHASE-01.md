@@ -1,17 +1,17 @@
 # Phase 01 — Project Foundation
 
-Goal: reproducible development foundation; no business feature implementation or real data trials. Status: in progress. Nine planned tasks; none accepted at initialization.
+Goal: reproducible foundation; no business feature implementation or real-data trial. Nine planned parent tasks; none accepted at initialization. Binding policy: [Operating Rules](OPERATING-RULES.md).
 
 | ID | Deliverable | Acceptance criteria |
 |---|---|---|
-| P01-T01 | Repository/governance | README, constitution, AGENTS, phase plan, safe ignore rules; documentation check and lead approval |
-| P01-T02 | Architecture | ADRs, module boundaries, API contract outline, threat model, test strategy; unresolved choices explicitly deferred |
-| P01-T03 | Flutter foundation | Minimal accessible shell; pinned SDK; format/analyze/widget smoke test |
-| P01-T04 | FastAPI foundation | Minimal app, health endpoint, typed configuration, safe error responses, pinned dependencies, pytest |
-| P01-T05 | PostgreSQL metadata | Versioned migrations, test DB isolation, least privilege; migration and rollback tests |
-| P01-T06 | Docker baseline | Reproducible local stack, health checks, externalized secrets, synthetic configuration; smoke test |
-| P01-T07 | CI automation | Targeted PR checks activated with first code task; consolidate here, manual integration gate, explicit evidence, least-privilege permissions, timeouts; verify main protection or document owner action |
-| P01-T08 | Progress | Automatically generated GitHub-derived progress, separate implemented/accepted counts, blockers, test evidence; no manual drift |
-| P01-T09 | Phase gate | Verify foundation integration using synthetic fixtures, record evidence and lead acceptance |
+| P01-T01 | Repository/governance | README, constitution, AGENTS, operating rules, phase plan, safe ignore rules; review evidence |
+| P01-T02 | Architecture | ADRs, module/API boundaries, threat model, localization contract, test strategy, worker decomposition and weighted baseline; unresolved choices deferred |
+| P01-T03 | Flutter foundation | Minimal accessible English-only shell, generated ARB localization, RTL/LTR readiness, pinned SDK, meaningful tests authored |
+| P01-T04 | FastAPI foundation | Minimal app, health endpoint, typed configuration, stable error codes, pinned dependencies, tests authored |
+| P01-T05 | PostgreSQL metadata | Versioned migrations, test DB isolation, least privilege; migration/rollback tests authored |
+| P01-T06 | Docker baseline | Reproducible stack, health checks, externalized secrets, synthetic configuration; smoke tests authored |
+| P01-T07 | CI automation | Prepare manual-only scoped test workflows; no push/PR/scheduled testing; owner authorization evidence/gating, least privilege, timeouts; verify protection or document owner action |
+| P01-T08 | Automatic progress and telemetry | Begin design early in phase; GitHub-driven structured reports, weighted development/test-writing/acceptance progress, actual worker statuses, blockers, automatic repository inventory and freshness; no manual drift; reporting automation must not run tests |
+| P01-T09 | Phase gate | Prepare integration tests and evidence plan; execute only with explicit owner authorization; record acceptance separately from development completion |
 
-Start with T01 only. Each later task is authorized by lead after dependency acceptance. CI must be available from first code-bearing PR, not postponed to T07. Full suite at T09; no real data, no customer source connections. Detailed task contracts and test commands are established before each task begins.
+T01 is current assignment. Manager coordinates three actual workers within authorized phase scope; split tasks into small weighted leaves before execution; proceed on independent tasks without requiring test execution or acceptance of unrelated tasks, respecting dependencies. Further phase scope authorization comes from lead/owner, not this plan alone. Establish automatic reporting as early as practical; interim structured reports required from first delivery. No test execution (including CI, retries or integration suite) without personal explicit owner permission. GitHub Actions manual test capability should be prepared early but never dispatched automatically. Synthetic fixtures only. Do not treat NOT_RUN as failed development or accepted work.
