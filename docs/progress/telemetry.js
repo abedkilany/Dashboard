@@ -25,8 +25,8 @@ export function parseRecords(comments){
  }return [...map.values()];
 }
 export async function verifyDeliveries(records,fetcher=fetch){
- const cache=new Map(),out=[];
- for(const r of records.filter(r=>r.type==="delivery"&&r.status==="implemented").slice(-25)){
+ const cache=new Map(),out=[],errors=[];
+ for(const r of records.filter(r=>r.type==="delivery"&&r.status==="implemented")){
   if(!Number.isInteger(r.pr_number)||r.pr_number<1||!fullSha.test(r.integration_sha||"")||!fullSha.test(r.head_sha||""))continue;
   try{if(!cache.has(r.pr_number))cache.set(r.pr_number,(await getJson(API+"/pulls/"+r.pr_number,fetcher)).data);const pr=cache.get(r.pr_number);
   // Merged PRs are the preview's conservative integration proof. Reviewed unmerged branches require a separate trusted integration ledger.
@@ -43,8 +43,8 @@ export async function verifyDeliveries(records,fetcher=fetch){
    }
    out.push({...r,verified:true,accepted});
   }
-  }catch{}
- }return out;
+  }catch(e){errors.push("Delivery verification: "+(e.message||e));}
+ }out.errors=errors;return out;
 }
 export function classifyPath(path){
  if(/(^|\/)(node_modules|vendor|third_party|\.venv)(\/|$)/i.test(path))return "vendor";
@@ -113,14 +113,24 @@ export function summarizeRegistry(records){
 }
 export async function collectTelemetry(sha,previous={},fetcher=fetch,rawFetcher=fetch){
  const result={...previous,errors:[]};
- const attempt=async(key,fn)=>{try{result[key]=await fn();}catch(e){result.errors.push(key+": "+(e.message||e));}};
+ const attempt=async(key,fn)=>{try{result[key]=await fn();result.timestamps={...result.timestamps,[key]:Date.now()};}catch(e){result.errors.push(key+": "+(e.message||e));}};
  await Promise.all([
  attempt("scope",async()=>{if(previous.scope&&previous.scopeObservedSha===sha)return previous.scope;const r=await rawFetcher(RAW+sha+"/docs/roadmap/scope-v1.json");if(!r.ok)throw Error("Scope HTTP "+r.status);const s=await r.json();if(!computeProgress(s))throw Error("Invalid approved scope");result.scopeObservedSha=sha;return s;}),
  attempt("main",async()=>previous.main?.sha===sha&&previous.main?.complete?previous.main:inventoryAt(sha,fetcher,rawFetcher)),
  attempt("preview",async()=>{const p=(await getJson(API+"/pulls/9",fetcher)).data;return previous.preview?.sha===p.head.sha&&previous.preview?.complete?previous.preview:inventoryAt(p.head.sha,fetcher,rawFetcher);}),
  attempt("records",async()=>parseRecords(await getPages(API+"/issues/10/comments?per_page=100",fetcher))),
- attempt("activity",async()=>activityFromComments(await getPages(API+"/issues/6/comments?per_page=100",fetcher)))
+ attempt("activity",async()=>activityFromComments(await getPages(API+"/issues/6/comments?per_page=100",fetcher))),
+ attempt("flutterRelease",async()=>{const r=await rawFetcher("https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json");if(!r.ok)throw Error("Release metadata HTTP "+r.status);const j=await r.json();const stable=j.releases?.find(x=>x.hash===j.current_release?.stable&&x.channel==="stable");if(!stable?.version)throw Error("Stable release unavailable");return {flutter:stable.version,dart:stable.dart_sdk_version||null,releaseDate:stable.release_date||null,source:"https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json",observedAt:Date.now()};})
  ]);
- if(result.scope&&result.scopeObservedSha===sha){const verified=await verifyDeliveries(result.records||[],fetcher);result.progress=computeProgress(result.scope,verified);}else if(result.progress){result.errors.push("Progress refers to previous verified scope snapshot");}
- result.registry=summarizeRegistry(result.records||[]);result.observedAt=Date.now();return result;
+ if(result.scope&&result.scopeObservedSha===sha){
+ const recordsFailed=result.errors.some(e=>e.startsWith("records:"));
+ if(!recordsFailed||!previous.progress){
+  const verified=await verifyDeliveries(result.records||[],fetcher);
+  if(verified.errors?.length){result.errors.push(...verified.errors);if(!previous.progress)result.progress=computeProgress(result.scope,verified);}
+  else {result.progress=computeProgress(result.scope,verified);result.timestamps={...result.timestamps,progress:Date.now()};}
+ }
+ }else if(result.progress){result.errors.push("Progress refers to previous verified scope snapshot");}
+ if(Array.isArray(result.records)&&!result.errors.some(e=>e.startsWith("records:")))result.registry=summarizeRegistry(result.records);
+ else if(!result.registry)result.registry=summarizeRegistry([]);
+ result.observedAt=Date.now();return result;
 }
