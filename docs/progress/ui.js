@@ -77,6 +77,7 @@ function renderTelemetry(t){
   const current=activeTaskId&&queue.tasks.find(x=>x.id===activeTaskId);
   if(current)byId("current-task").replaceChildren(link("Manager active · "+current.id+" — "+current.phase_name,"https://github.com/abedkilany/Dashboard/issues/11"));
   else if(checkpoint&&(checkpoint.status==="expired"||checkpoint.status==="cleared"))byId("current-task").replaceChildren(element("span","No current manager task · last checkpoint "+checkpoint.status+" · "+when(checkpoint.at),"muted"));
+  else byId("current-task").replaceChildren(element("span","No current manager task reported","muted"));
   const c=queue.counts;byId("queue-summary").textContent=`${c.in_progress} in progress · ${c.ready} ready · ${c.delivered} delivered · ${c.blocked} blocked · ${c.implemented+c.accepted} implemented/accepted · scope ${queue.scope_id}`;
   const visible=queue.tasks.filter(x=>x.phase_id==="P01"||!["planned"].includes(x.status));
   byId("task-queue").replaceChildren(...visible.map(x=>{const stale=x.worker_stale===true||reportIsStale(x.report_time,now);return row(x.id+" · "+x.points+" pts",(stale?"STALE (>120m) · ":"")+x.status+(x.unmet_dependencies.length?" · waits for "+x.unmet_dependencies.join(", "):"")+(x.worker_ids?.length?" · "+x.worker_ids.join(", "):"")+(stale&&x.report_time?" · "+when(x.report_time):""),x.report_url,stale||x.status==="blocked"?"warn":x.status==="ready"?"good":x.status==="in_progress"?"warn":"muted")}));
