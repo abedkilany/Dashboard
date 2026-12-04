@@ -266,10 +266,17 @@ function deliveryRecord({ managerReviewUrl, accepted = false }) {
   };
 }
 
-function verificationFetcher({ reviewAuthor = owner, reviewBody, leadBody = null }) {
+function verificationFetcher({
+  reviewAuthor = owner,
+  reviewBody,
+  leadBody = null,
+  branchSha = sha,
+  reviewHtmlUrl = `https://github.com/${repository}/issues/11#issuecomment-31`,
+  reviewIssueUrl = `https://api.github.com/repos/${repository}/issues/11`,
+}) {
   return async (url) => {
     if (url.includes("/branches/")) {
-      return response({ commit: { sha } });
+      return response({ commit: { sha: branchSha } });
     }
     if (url.endsWith("/pulls/22")) {
       return response({
@@ -282,8 +289,8 @@ function verificationFetcher({ reviewAuthor = owner, reviewBody, leadBody = null
     if (url.endsWith("/issues/comments/31")) {
       return response({
         user: { login: reviewAuthor },
-        html_url: `https://github.com/${repository}/issues/11#issuecomment-31`,
-        issue_url: `https://api.github.com/repos/${repository}/issues/11`,
+        html_url: reviewHtmlUrl,
+        issue_url: reviewIssueUrl,
         body: reviewBody,
       });
     }
@@ -360,6 +367,100 @@ test("untrusted or incomplete manager comments cannot make a delivery implemente
       verificationFetcher(invalidReview),
     );
     assert.notEqual(verified[0]?.manager_review_verified, true);
+    assert.equal(computeProgress(scopeFixture(), verified).implemented, 0);
+  }
+});
+
+test("a delivery without a matching standalone manager_review record earns no implementation credit", async () => {
+  const reviewUrl = `https://github.com/${repository}/issues/11#issuecomment-31`;
+  const record = deliveryRecord({ managerReviewUrl: reviewUrl });
+  const reviewBody = `MANAGER REVIEW: REVIEWED\n${leafId}\n${sha}`;
+  const verified = await verifyDeliveries(
+    [record],
+    verificationFetcher({ reviewBody }),
+  );
+
+  assert.equal(verified.length, 0);
+  assert.equal(computeProgress(scopeFixture(), verified).implemented, 0);
+});
+
+test("delivery implementation requires exact matching review scope, leaf, ref, SHA, and evidence URL", async () => {
+  const reviewUrl = `https://github.com/${repository}/issues/11#issuecomment-31`;
+  const deliveryUrl = `https://github.com/${repository}/issues/11#issuecomment-32`;
+  const record = deliveryRecord({ managerReviewUrl: reviewUrl });
+  const otherSha = "b".repeat(40);
+  const cases = [
+    { review: { scope_id: "DASHBOARD-DEV-other" }, reviewLeaf: leafId, reviewSha: sha, branchSha: sha, bodyLeaf: leafId, bodySha: sha },
+    { review: { leaf_id: "P01-T01-L01" }, reviewLeaf: "P01-T01-L01", reviewSha: sha, branchSha: sha, bodyLeaf: "P01-T01-L01", bodySha: sha },
+    { review: { integration_ref: "integration/other" }, reviewLeaf: leafId, reviewSha: sha, branchSha: sha, bodyLeaf: leafId, bodySha: sha },
+    { review: { integration_sha: otherSha }, reviewLeaf: leafId, reviewSha: otherSha, branchSha: otherSha, bodyLeaf: leafId, bodySha: otherSha },
+    { record: { manager_review_evidence: deliveryUrl }, reviewLeaf: leafId, reviewSha: sha, branchSha: sha, bodyLeaf: leafId, bodySha: sha },
+  ];
+
+  for (const item of cases) {
+    const review = managerReviewRecord({
+      leaf_id: item.reviewLeaf,
+      integration_sha: item.reviewSha,
+      manager_review_evidence: reviewUrl,
+      ...item.review,
+    });
+    const delivery = { ...record, ...item.record };
+    const verified = await verifyDeliveries(
+      [delivery, review],
+      verificationFetcher({
+        reviewBody: `MANAGER REVIEW: REVIEWED\n${item.bodyLeaf}\n${item.bodySha}`,
+        branchSha: item.branchSha,
+      }),
+    );
+
+    assert.equal(verified.length, 0);
+    assert.equal(computeProgress(scopeFixture(), verified).implemented, 0);
+  }
+});
+
+test("fetched review comment must match its exact Issue #11 comment URL and issue_url", async () => {
+  const reviewUrl = `https://github.com/${repository}/issues/11#issuecomment-31`;
+  const record = deliveryRecord({ managerReviewUrl: reviewUrl });
+  const review = managerReviewRecord({
+    leaf_id: leafId,
+    manager_review_evidence: reviewUrl,
+  });
+  const reviewBody = `MANAGER REVIEW: REVIEWED\n${leafId}\n${sha}`;
+  const cases = [
+    { reviewHtmlUrl: `https://github.com/${repository}/issues/10#issuecomment-31` },
+    { reviewIssueUrl: `https://api.github.com/repos/${repository}/issues/10` },
+  ];
+
+  for (const mismatch of cases) {
+    const verified = await verifyDeliveries(
+      [record, review],
+      verificationFetcher({ reviewBody, ...mismatch }),
+    );
+    assert.equal(verified.length, 0);
+    assert.equal(verified.warnings.length, 1);
+    assert.equal(computeProgress(scopeFixture(), verified).implemented, 0);
+  }
+});
+
+test("near-match review markers and leaf or SHA tokens are rejected", async () => {
+  const reviewUrl = `https://github.com/${repository}/issues/11#issuecomment-31`;
+  const record = deliveryRecord({ managerReviewUrl: reviewUrl });
+  const review = managerReviewRecord({
+    leaf_id: leafId,
+    manager_review_evidence: reviewUrl,
+  });
+  const cases = [
+    `MANAGER REVIEW\n${leafId}\n${sha}`,
+    `MANAGER REVIEW: REVIEWED\n${leafId}X\n${sha}`,
+    `MANAGER REVIEW: REVIEWED\n${leafId}\n${sha}b`,
+  ];
+
+  for (const reviewBody of cases) {
+    const verified = await verifyDeliveries(
+      [record, review],
+      verificationFetcher({ reviewBody }),
+    );
+    assert.equal(verified.length, 0);
     assert.equal(computeProgress(scopeFixture(), verified).implemented, 0);
   }
 });
