@@ -159,14 +159,14 @@ export function activityFromComments(comments,now=Date.now()){
  const active=ownerCheckpoint?body.match(/^\s*[-*]?\s*\*{0,2}Manager active\*{0,2}:\*{0,2}\s*`?(none|clear|P\d{2}-T\d{2}-L\d{2})`?\s*$/im):null;
  if(active&&Number.isFinite(createdAt)){
   const value=active[1].toLowerCase();
-  if(value==="none"||value==="clear"){currentTaskId=null;managerCheckpoint={task_id:"none",at:createdAt,url,cleared:true};}
-  else{currentTaskId=active[1].toUpperCase();managerCheckpoint={task_id:currentTaskId,at:createdAt,url,stale:false};}
+  if(value==="none"||value==="clear"){currentTaskId=null;managerCheckpoint={task_id:null,status:"cleared",at:createdAt,url};}
+  else{currentTaskId=active[1].toUpperCase();managerCheckpoint={task_id:currentTaskId,status:"active",at:createdAt,url};}
  }
  const id=(head.match(/P\d{2}-T\d{2}-(?:[ABC]|R[123]|W[123])\b/i)||[])[0];
  if(id&&/worker delivery|worker.*review report|review report|governance consistency review|manager delivery review/i.test(head)){
  const reviewed=/manager delivery review/i.test(head),old=workers.get(id);if(!old||reviewed||!old.reviewed)workers.set(id,{id,at:reviewed&&old?old.at:at,reviewed,url,deliveryUrl:reviewed&&old?old.deliveryUrl:url});}
  }
- if(managerCheckpoint&&managerCheckpoint.task_id!=="none"&&now-managerCheckpoint.at>staleAfterMs){currentTaskId=null;managerCheckpoint={...managerCheckpoint,task_id:"stale",stale:true};}
+ if(managerCheckpoint?.status==="active"&&now-managerCheckpoint.at>staleAfterMs){currentTaskId=null;managerCheckpoint={task_id:null,status:"expired",at:managerCheckpoint.at,url:managerCheckpoint.url};}
  return {assignment,delivery,currentTaskId,managerCheckpoint,elapsed:assignment&&delivery&&delivery.at>=assignment.at?delivery.at-assignment.at:null,workers:[...workers.values()].map(w=>({...w,elapsed:assignment&&w.at>=assignment.at?w.at-assignment.at:null}))};
 }
 export function summarizeRegistry(records){
@@ -175,7 +175,7 @@ export function summarizeRegistry(records){
  const workerEvents=records.filter(r=>r.type==="worker").sort((a,b)=>Date.parse(a.timestamp_utc)-Date.parse(b.timestamp_utc));
  return {workers:latest("worker","worker_id"),taskWorkers:latest("worker","task_id"),workerEvents,sdk:latest("sdk","tool"),debts:latest("debt","debt_id"),incidents:latest("incident","incident_id"),runReports:records.filter(r=>r.type==="test_run").length,verifiedExecuted:null,verifiedPassed:null,verifiedFailed:null};
 }
-export function summarizeQueue(scope,records=[],progress=null,managerTaskId=null,now=Date.now(),verifiedReviews=[]){
+export function summarizeQueue(scope,records=[],progress=null,managerTaskId=null,verifiedReviews=[],now=Date.now()){
  if(!scope||!Array.isArray(scope.phases))return {tasks:[],counts:{planned:0,ready:0,in_progress:0,delivered:0,blocked:0,reviewed:0,stale:0,implemented:0,accepted:0}};
  const leaves=scope.phases.flatMap(p=>p.leaves.map(l=>({...l,phase_id:p.id,phase_name:p.name})));
  const byId=new Map(leaves.map(l=>[l.id,l]));
@@ -184,25 +184,31 @@ export function summarizeQueue(scope,records=[],progress=null,managerTaskId=null
  const managerReviewed=new Set(verifiedReviews.filter(r=>r.verified===true&&r.status==="reviewed"&&r.scope_id===scope.scope_id&&byId.has(r.leaf_id)).map(r=>r.leaf_id));
  const latestByTask=new Map();
  for(const r of records.filter(x=>x.type==="worker"&&byId.has(x.task_id)).sort((a,b)=>Date.parse(a.timestamp_utc)-Date.parse(b.timestamp_utc))){
-  const at=Date.parse(r.timestamp_utc),previous=latestByTask.get(r.task_id);
-  if(Number.isFinite(at)&&(!previous||at>=previous.at))latestByTask.set(r.task_id,{record:r,at});
+  const at=Date.parse(r.timestamp_utc);if(!Number.isFinite(at)||typeof r.worker_id!=="string")continue;
+  const perWorker=latestByTask.get(r.task_id)||new Map(),previous=perWorker.get(r.worker_id);
+  if(!previous||at>=previous.at)perWorker.set(r.worker_id,{record:r,at});
+  latestByTask.set(r.task_id,perWorker);
  }
  const tasks=leaves.map(l=>{
-  const latest=latestByTask.get(l.id),worker=latest?.record||null;
-  const workerStale=!!worker&&workerStatusSet.has(worker.status)&&now-latest.at>staleAfterMs;
+  const workerReports=[...(latestByTask.get(l.id)?.values()||[])].sort((a,b)=>a.at-b.at);
+  const staleReport=report=>workerStatusSet.has(report.record.status)&&now-report.at>staleAfterMs;
+  const freshReports=workerReports.filter(report=>!staleReport(report));
+  const selected=freshReports.at(-1)||workerReports.at(-1)||null,worker=selected?.record||null;
+  const workerStale=!!selected&&staleReport(selected);
   const dependencies=l.depends_on||[];
-  const unmet=dependencies.filter(id=>!managerReviewed.has(id));
+  const unmet=dependencies.filter(id=>!managerReviewed.has(id)&&!implemented.has(id));
+  const assignmentCannotProceed=unmet.length>0&&(managerTaskId===l.id||(!workerStale&&(worker?.status==="assigned"||worker?.status==="in_progress")));
   let status;
   if(accepted.has(l.id))status="accepted";
   else if(implemented.has(l.id))status="implemented";
-  else if(unmet.length)status="blocked";
+  else if(unmet.length)status=(!workerStale&&worker?.status==="blocked")||assignmentCannotProceed?"blocked":"planned";
   else if(managerTaskId===l.id||(!workerStale&&(worker?.status==="assigned"||worker?.status==="in_progress")))status="in_progress";
   else if(!workerStale&&(worker?.status==="delivered"||worker?.status==="reviewed"))status="delivered";
   else if(!workerStale&&worker?.status==="blocked")status="blocked";
   else if(managerReviewed.has(l.id))status="reviewed";
   else if(workerStale)status="stale";
   else status="ready";
-  return {id:l.id,phase_id:l.phase_id,phase_name:l.phase_name,points:l.points,status,worker_id:worker?.worker_id||null,worker_ids:worker?.worker_id?[worker.worker_id]:[],worker_status:worker?.status||null,worker_stale:workerStale,report_time:worker?.timestamp_utc||null,report_url:worker?.evidence||null,dependencies,unmet_dependencies:unmet};
+  return {id:l.id,phase_id:l.phase_id,phase_name:l.phase_name,points:l.points,status,worker_id:worker?.worker_id||null,worker_ids:workerReports.map(report=>report.record.worker_id),worker_status:worker?.status||null,worker_stale:workerStale,report_time:worker?.timestamp_utc||null,report_url:worker?.evidence||null,dependencies,unmet_dependencies:unmet};
  });
  const counts={planned:0,ready:0,in_progress:0,delivered:0,blocked:0,reviewed:0,stale:0,implemented:0,accepted:0};
  for(const t of tasks)counts[t.status]=(counts[t.status]||0)+1;
@@ -230,6 +236,6 @@ export async function collectTelemetry(sha,previous={},fetcher=fetch,rawFetcher=
  }else if(result.progress){result.errors.push("Progress refers to previous verified scope snapshot");}
  if(Array.isArray(result.records)&&!result.errors.some(e=>e.startsWith("records:")))result.registry=summarizeRegistry(result.records);
  else if(!result.registry)result.registry=summarizeRegistry([]);
- if(result.scope)result.queue=summarizeQueue(result.scope,result.records||[],result.progress,result.activity?.currentTaskId||null,Date.now(),result.verifiedReviews||[]);
+ if(result.scope)result.queue=summarizeQueue(result.scope,result.records||[],result.progress,result.activity?.currentTaskId||null,result.verifiedReviews||[],Date.now());
  result.observedAt=Date.now();return result;
 }
