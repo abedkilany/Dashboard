@@ -1,14 +1,16 @@
 # Progress telemetry v3 — reporting contract
 
-Documentation checkpoint: 2026-12-04 23:20 UTC. This file records the approved project scope, current W01 evidence, and the limits of the preview and T08 work in progress. It is not a claim of T08 acceptance or verified Pages deployment.
+Documentation checkpoint: 2026-12-04 23:22 UTC. This file records the approved project scope, current W01 evidence, and the limits of the preview and T08 work in progress. It is not a claim of T08 acceptance or verified Pages deployment.
 
 ## Source and evidence snapshots
 
 The published preview source remains `lead/progress-preview` at `2e51b8fe81200342d1e0146bef5a9d3fea0509b1`, in open draft PR #9 against `main` `99cf3f1eceee11ade4e317b1f86467767610590a`. PR #9 is not merged. Its current page is a read-only client using public GitHub API/raw endpoints; the UI refreshes while visible every five minutes and preserves last-known snapshots when a collection fails. The preview source does not yet contain the current W01 dependency queue, separate manager-review verification, or owner-checkpoint freshness behavior described below.
 
-T08 telemetry PR #28 and UI PR #31 are merged into `task/p01-t08`. Queue tests PR #34 and records tests PR #35 are also merged to the task branch; its current head is `81aecd86d9b7817aa90f64f7412aa1671c0c3d68`. Freshness-test PR #33 remains open, and test/documentation review is pending. Draft PR #22 points at the current task-branch head and remains open against the preview branch; it is not merged. All tests remain NOT_RUN. T08 changes are not integrated into PR #9 or `integration/w01-foundation`; do not describe their queue or freshness behavior as deployed or currently visible in Pages.
+T08 telemetry PR #28, UI PR #31, queue tests PR #34, records tests PR #35, and freshness tests PR #33 are merged into `task/p01-t08`, now at `72aaf31da2fb34350a3a044cbde9652bf6e20557`. Documentation review remains pending in PR #32; all tests remain NOT_RUN. Draft PR #22 points at the current task-branch head and remains open against the preview branch; it is not merged. T08 changes are not integrated into PR #9 or `integration/w01-foundation`; do not describe their queue or freshness behavior as deployed or currently visible in Pages.
 
-The W01 integration branch is at `f8ca2e3ea995e8d3d14715b5a464cbcea019c414`, recorded in draft PR #21 against `main`. It contains manager-reviewed T03–T07 source integrations. PR #21 is not merged to `main`; its state does not imply final lead acceptance.
+Current review references: PR #9 preview head `2e51b8fe81200342d1e0146bef5a9d3fea0509b1` (open, base `main`); PR #22 T08 head `72aaf31da2fb34350a3a044cbde9652bf6e20557` (open draft, base PR #9); PR #21 W01 integration head `f8ca2e3ea995e8d3d14715b5a464cbcea019c414` (open draft, base `main`). PR #32 contains this documentation update and remains open; its base is the current T08 task branch.
+
+The W01 integration branch contains manager-reviewed T03–T07 source integrations. PR #21 is not merged to `main`; its state does not imply final lead acceptance.
 
 ## Approved scope and current W01 queue
 
@@ -25,7 +27,7 @@ Queue evidence below was reconciled from W01 Issue #11, the leaf issues #12–#1
 | P01-T05-L01 | Manager-reviewed and integrated | Six authored migration/security cases; no database or test execution. Dependency for T06 is cleared. Dependency/license inventory remains open. |
 | P01-T06-L01 | Corrected, manager-reviewed and integrated | Original PR #26 plus `.dockerignore` correction PR #27 are included at the current integration SHA. Smoke specification authored; no build, container start, or test execution. |
 | P01-T07-L01 | Manager-reviewed and integrated | Four static workflow contract cases; no workflow dispatch or test execution. Hosted toolchain/dependencies and owner environment/protection setup remain external prerequisites. |
-| P01-T08-L01 | In progress | Telemetry and UI plus queue/records test files are merged into the task branch. Freshness-test PR #33 and test/documentation review remain pending before preview/W01 integration. |
+| P01-T08-L01 | In progress | Telemetry, UI, queue/records/freshness tests are merged into the task branch. Documentation review remains pending before preview/W01 integration. |
 | P01-T09-L01 | Not started; waiting on T08 | Start after T03–T08 have manager-reviewed integration evidence and dependency closure. |
 
 T03's review satisfies other leaves' manager-review prerequisite while its own reported lockfile/localization debt still prevents weighted completion credit. A manager review, integration record, or worker delivery is not final lead acceptance.
@@ -62,7 +64,7 @@ GitHub issue pagination follows only API-host next links and stops at 20 pages (
 
 ## Authored tests and execution state
 
-The W01 delivery records report the following authored coverage: T03 has two Flutter widget cases; T04 has six API behavior cases; T05 has six migration/security cases; T06 has an authored C1–C6 smoke specification; T07 has four static workflow contract cases. T08 has the original 19 static test declarations and authored core, telemetry/record, queue, freshness, and UI contract cases. Queue and records test files are in the current task branch; freshness-test PR #33 remains open. Test review remains pending. These are inventories of authored checks, not execution evidence.
+The W01 delivery records report the following authored coverage: T03 has two Flutter widget cases; T04 has six API behavior cases; T05 has six migration/security cases; T06 has an authored C1–C6 smoke specification; T07 has four static workflow contract cases. T08 has the original 19 static test declarations and authored core, telemetry/record, queue, freshness, and UI contract cases; these test files are now in the task branch. All checks are authored only and NOT_RUN. Documentation review remains pending in PR #32. These are inventories of authored checks, not execution evidence.
 
 All application tests, T08 tests, database operations/migrations, builds, container starts, smoke checks, lint, typecheck, validation, benchmarks, and CI/workflow dispatch remain `NOT_RUN` under the owner authorization rule. Dependency lock generation (`uv lock`) is recorded for T05; it is not test execution. No Pages deployment has been independently verified.
 
