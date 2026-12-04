@@ -1,12 +1,12 @@
 # Progress board — preview and reporting notes
 
-This directory contains a static GitHub Pages preview and its reporting contract. The current v3 source is the unmerged `lead/progress-preview` snapshot `2e51b8fe81200342d1e0146bef5a9d3fea0509b1` associated with PR #9. It is not evidence of a verified deployment or completed P01-T08. See [REPORTING.md](REPORTING.md) for the approved scope, structured record contract, current W01 queue snapshot, source behavior, freshness, evidence checks and limitations.
+This directory contains a static GitHub Pages preview and its reporting contract. The owner-authorized v3 preview source is `lead/progress-preview` snapshot `2e51b8fe81200342d1e0146bef5a9d3fea0509b1`, associated with open PR #9. W01 updates are under review on `task/p01-t08`; the branch is not yet the published Pages source. This does not establish that Pages deployment was verified or P01-T08 accepted. See [REPORTING.md](REPORTING.md) for the approved scope, structured record contract, queue behavior, source freshness, evidence checks and limitations.
 
 The browser uses the public GitHub API and raw file endpoints without a token, dependencies, GitHub writes, or test/CI triggers. It loads the embedded snapshot and refreshes while visible every five minutes. It retains cached/published values and surfaces collection errors. The owner controls Pages configuration and publication.
 
 ## Current W01 status at documentation checkpoint
 
-Reconciled at 2026-12-04 22:06 UTC from main SHA `83cb2a3a4453ce9b9ecd8a3fd2145a98ffb00b51`, manager checkpoint on Issue #11 and newer task reports. T01/T02 have 25 points of explicit legacy acceptance. T03, T04 and T07 have worker deliveries pending manager review. T08 is in progress; this assignment updates reporting docs only. T05 waits for manager-reviewed T04 integration; T06 waits for manager-reviewed T03/T04/T05; T09 waits for manager-reviewed T03–T08. The browser currently does not calculate this dependency queue; the dated table in [REPORTING.md](REPORTING.md) is a manual reconciliation from GitHub task/checkpoint evidence.
+Reconciled at 2026-12-04 22:18 UTC from W01 manager checkpoint #11, structured reports #10 and task issues. T01/T02 have 25 points of explicit legacy acceptance. T04 is reviewed at integration SHA `64f160094321eab95d5d635bdd8193cf2c4fccff`; T03 is integrated with a provisioning gap; T07 is integrated with path/docs and authored contract work in progress; T05 is active. T06 waits for T03/T04/T05 integration review, and T09 waits for T03–T08. The browser now derives dependency readiness and displays structured task and worker status; its queue remains a best-effort projection bounded by source freshness and record validation limits in [REPORTING.md](REPORTING.md).
 
 ## History: early preview and behavior plan
 
