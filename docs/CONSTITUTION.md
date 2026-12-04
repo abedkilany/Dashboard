@@ -16,3 +16,6 @@ Owner explicitly chose public visibility. No real customer data or credentials, 
 
 ## Change control
 Document material changes as ADRs and await appropriate owner/lead decision. No scope expansion by Codex. Record blockers and evidence on GitHub; continue independent authorized scope. Project name Dashboard is provisional.
+
+## Engineering governance extensions
+Owner approved five additional binding rules in Operating Rules §§7–11: durable manager/worker checkpoints, explicit dependency graph and independent scheduling, frozen task-specific Definition of Done separating implementation and acceptance, measurable performance budgets with synthetic workloads, and maintainable engineering quality with tracked technical debt. These apply from Phase 01 onward. Performance targets must be defined before relevant implementation and reviewed; no benchmark or automated validation execution without personal explicit owner authorization.
