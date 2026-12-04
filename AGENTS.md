@@ -15,3 +15,6 @@ Apply Operating Rules 7–11. Before dispatch, record bounded task contract, dep
 
 ## Model policy
 Use the owner-designated `Luna 6` model for manager and workers, subject to verifiable platform availability. No model change or fallback without the owner's personal explicit instruction. If unavailable or unverifiable, report a decision request on GitHub and do not misrepresent the actual model. Follow Operating Rules §12.
+
+## Flutter SDK policy
+Follow docs/SDK-POLICY.md: latest stable at provisioning, exact shared Flutter/Dart baseline, automatic release metadata monitoring only, controlled isolated upgrades and rollback; owner-only validation authorization.
