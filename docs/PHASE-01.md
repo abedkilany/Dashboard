@@ -15,3 +15,11 @@ Goal: reproducible foundation; no business feature implementation or real-data t
 | P01-T09 | Phase gate | Prepare integration tests and evidence plan; execute only with explicit owner authorization; record acceptance separately from development completion |
 
 T01 is current assignment. Manager coordinates three actual workers within authorized phase scope; split tasks into small weighted leaves before execution; proceed on independent tasks without requiring test execution or acceptance of unrelated tasks, respecting dependencies. Further phase scope authorization comes from lead/owner, not this plan alone. Establish automatic reporting as early as practical; interim structured reports required from first delivery. No test execution (including CI, retries or integration suite) without personal explicit owner permission. GitHub Actions manual test capability should be prepared early but never dispatched automatically. Synthetic fixtures only. Do not treat NOT_RUN as failed development or accepted work.
+
+## Mandatory foundation extensions (owner-approved)
+- T01: review governance rules 7–11 and checkpoint/DoD requirements by source inspection; record initial manager and worker checkpoint format.
+- T02: define versioned dependency graph, task contract and weighted baseline, checkpoint schema, Definition of Done, engineering quality criteria, and initial performance-budget methodology and relevant targets (reviewed before affected implementation).
+- T03–T06: apply task contracts, checkpoints, module boundaries and quality review; author relevant tests and benchmarks without executing.
+- T07: preserve owner-only authorization for all test and benchmark execution.
+- T08: derive checkpoint freshness, dependency blockers, actual worker state, technical-debt status and available authorized performance evidence from GitHub; mark unavailable measurements explicitly.
+- T09: report implementation completion separately from final acceptance and unresolved technical debt; execute nothing without owner authorization.
