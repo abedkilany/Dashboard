@@ -81,7 +81,7 @@ jobs:
       - name: Run backend tests
         if: inputs.suite == 'backend' || inputs.suite == 'all'
         shell: bash
-        run: python -m pytest backend/tests
+        run: python -m pytest tests
 
       - name: Run Flutter tests
         if: inputs.suite == 'flutter' || inputs.suite == 'all'
