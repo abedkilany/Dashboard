@@ -213,6 +213,31 @@ test("worker assignments, blocked reports, and deliveries expire after 120 minut
   assert.equal(getTask(withoutCurrentAssignment, "P01-T01-L01").worker_stale, true);
 });
 
+test("approved grandfathered legacy evidence unlocks dependencies and grants only mapped credit", () => {
+  const scope = scopeFixture();
+  scope.legacy_mapping = [
+    {
+      leaf_id: "P01-T01-L01",
+      points: 10,
+      reviewed_implementation: true,
+      accepted: true,
+      tests_applicable: false,
+      integration_sha: sha,
+      evidence: `https://github.com/${repository}/issues/6#issuecomment-legacy`,
+    },
+  ];
+  const progress = computeProgress(scope, []);
+
+  assert.equal(progress.implemented, 10);
+  assert.equal(progress.accepted, 10);
+  assert.deepEqual(progress.evidence.map((item) => item.leaf_id), ["P01-T01-L01"]);
+
+  const queue = summarizeQueue(scope, [], progress, null, [], now);
+  assert.equal(getTask(queue, leafId).status, "ready");
+  assert.equal(progress.implemented, 10);
+  assert.equal(progress.accepted, 10);
+});
+
 function response(data) {
   return {
     ok: true,
