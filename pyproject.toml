@@ -9,6 +9,7 @@ dependencies = [
   "pydantic-settings==2.8.1",
   "psycopg[binary]>=3.2,<4",
   "sqlalchemy>=2.0,<2.1",
+  "uvicorn==0.34.0",
 ]
 
 [project.optional-dependencies]

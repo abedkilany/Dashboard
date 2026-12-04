@@ -4,6 +4,7 @@
 !.env.example
 *.env
 .envrc
+.secrets/
 *.pem
 *.key
 *.p12

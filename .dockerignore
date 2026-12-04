@@ -1,0 +1,14 @@
+.git/
+.env
+.env.*
+!.env.example
+.secrets/
+secrets/
+local-data/
+customer-data/
+**/__pycache__/
+**/.pytest_cache/
+**/.venv/
+**/.dart_tool/
+**/build/
+**/*.py[cod]
