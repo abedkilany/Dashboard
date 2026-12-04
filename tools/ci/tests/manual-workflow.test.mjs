@@ -39,7 +39,12 @@ test("manual inputs constrain suite choices and require one full revision", () =
   const inputNames = [...dispatch.matchAll(/^      ([a-z_]+):/gm)].map(
     ([, name]) => name,
   );
-  const suiteBlock = dispatch.match(/^      suite:\s*\r?\n([\s\S]*?)(?=^      [a-z_]+:|\s*$)/m)?.[1] ?? "";
+  const suiteStart = dispatch.indexOf("      suite:");
+  const revisionStart = dispatch.indexOf("      revision:", suiteStart + 1);
+  const suiteBlock =
+    suiteStart < 0 || revisionStart < 0
+      ? ""
+      : dispatch.slice(suiteStart, revisionStart);
   const suiteOptions = [...suiteBlock.matchAll(/^          - ([a-z]+)$/gm)].map(
     ([, option]) => option,
   );
