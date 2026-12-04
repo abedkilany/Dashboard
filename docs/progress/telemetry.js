@@ -93,23 +93,51 @@ export async function inventoryAt(sha,fetcher=fetch,rawFetcher=fetch){
  return {sha,trackedFiles:blobs.length,trackedBytes:blobs.reduce((n,f)=>n+(f.size||0),0),classification:Object.fromEntries(["source","test","documentation","generated","vendor","other"].map(k=>[k,blobs.filter(f=>classifyPath(f.path)===k).length])),...summarizeAnalyzed(files,files.length===wanted.length),observedAt:Date.now()};
 }
 export function activityFromComments(comments){
- const list=[...comments].sort((a,b)=>Number(a.id)-Number(b.id));let assignment=null,delivery=null;const workers=new Map();
+ const list=[...comments].sort((a,b)=>Number(a.id)-Number(b.id));let assignment=null,delivery=null,currentTaskId=null,managerCheckpoint=null;const workers=new Map();
  for(const c of list){const body=String(c.body||""),head=body.split("\n").find(x=>/^#{1,4}\s/.test(x))||"";
  const time=(body.match(/(?:Timestamp|Report time):?\*{0,2}\s*(\d{4}-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d)?)\s*(?:UTC|Z)/i)?.[1]||"").replace(" ","T");
  const at=Number.isFinite(Date.parse(time+"Z"))?Date.parse(time+"Z"):Date.parse(c.created_at||"");
  const url=c.html_url||c.url;
  if(/manager assignment checkpoint/i.test(head))assignment={at,url};
  if(/consolidated manager checkpoint/i.test(head)&&/DELIVERED/i.test(head))delivery={at,url};
+ const active=body.match(/\bManager active:\s*`?(P\d{2}-T\d{2}-L\d{2})`?/i);if(active){currentTaskId=active[1].toUpperCase();managerCheckpoint={task_id:currentTaskId,at,url};}
  const id=(head.match(/P\d{2}-T\d{2}-(?:[ABC]|R[123]|W[123])\b/i)||[])[0];
  if(id&&/worker delivery|worker.*review report|review report|governance consistency review|manager delivery review/i.test(head)){
  const reviewed=/manager delivery review/i.test(head),old=workers.get(id);if(!old||reviewed||!old.reviewed)workers.set(id,{id,at:reviewed&&old?old.at:at,reviewed,url,deliveryUrl:reviewed&&old?old.deliveryUrl:url});}
  }
- return {assignment,delivery,elapsed:assignment&&delivery&&delivery.at>=assignment.at?delivery.at-assignment.at:null,workers:[...workers.values()].map(w=>({...w,elapsed:assignment&&w.at>=assignment.at?w.at-assignment.at:null}))};
+ return {assignment,delivery,currentTaskId,managerCheckpoint,elapsed:assignment&&delivery&&delivery.at>=assignment.at?delivery.at-assignment.at:null,workers:[...workers.values()].map(w=>({...w,elapsed:assignment&&w.at>=assignment.at?w.at-assignment.at:null}))};
 }
 export function summarizeRegistry(records){
- const latest=(type,key)=>{const m=new Map();for(const r of records.filter(x=>x.type===type).sort((a,b)=>Date.parse(a.timestamp_utc)-Date.parse(b.timestamp_utc)))if(typeof r[key]==="string")m.set(r[key],r);return [...m.values()];};
+ const latest=(type,key)=>{const m=new Map();for(const r of records.filter(x=>x.type===type).sort((a,b)=>Date.parse(a.timestamp_utc)-Date.parse(b.timestamp_utc))){const id=typeof key==="function"?key(r):r[key];if(typeof id==="string")m.set(id,r);}return [...m.values()];};
  // Run records are observed claims only; separate verification of personal owner authorization and run artifact is required before any result becomes accepted evidence.
- return {workers:latest("worker","worker_id"),sdk:latest("sdk","tool"),debts:latest("debt","debt_id"),incidents:latest("incident","incident_id"),runReports:records.filter(r=>r.type==="test_run").length,verifiedExecuted:null,verifiedPassed:null,verifiedFailed:null};
+ const workerEvents=records.filter(r=>r.type==="worker").sort((a,b)=>Date.parse(a.timestamp_utc)-Date.parse(b.timestamp_utc));
+ return {workers:latest("worker","worker_id"),taskWorkers:latest("worker","task_id"),workerEvents,sdk:latest("sdk","tool"),debts:latest("debt","debt_id"),incidents:latest("incident","incident_id"),runReports:records.filter(r=>r.type==="test_run").length,verifiedExecuted:null,verifiedPassed:null,verifiedFailed:null};
+}
+export function summarizeQueue(scope,records=[],progress=null,managerTaskId=null){
+ if(!scope||!Array.isArray(scope.phases))return {tasks:[],counts:{planned:0,ready:0,in_progress:0,delivered:0,blocked:0,implemented:0,accepted:0}};
+ const leaves=scope.phases.flatMap(p=>p.leaves.map(l=>({...l,phase_id:p.id,phase_name:p.name})));
+ const byId=new Map(leaves.map(l=>[l.id,l]));
+ const implemented=new Set((progress?.evidence||[]).map(r=>r.leaf_id));
+ const accepted=new Set((progress?.evidence||[]).filter(r=>r.accepted===true).map(r=>r.leaf_id));
+ const latestByTask=new Map();
+ for(const r of records.filter(x=>x.type==="worker"&&byId.has(x.task_id)).sort((a,b)=>Date.parse(a.timestamp_utc)-Date.parse(b.timestamp_utc))){
+  const perWorker=latestByTask.get(r.task_id)||new Map();perWorker.set(r.worker_id,r);latestByTask.set(r.task_id,perWorker);
+ }
+ const tasks=leaves.map(l=>{
+  const workers=[...(latestByTask.get(l.id)?.values()||[])],worker=workers.at(-1)||null, dependencies=l.depends_on||[];
+  const unmet=dependencies.filter(id=>!implemented.has(id));
+  let status;
+  if(accepted.has(l.id))status="accepted";
+  else if(implemented.has(l.id))status="implemented";
+  else if(workers.some(w=>w.status==="blocked"))status="blocked";
+  else if(workers.some(w=>w.status==="delivered"||w.status==="reviewed"))status="delivered";
+  else if(workers.some(w=>w.status==="assigned"||w.status==="in_progress")||managerTaskId===l.id)status="in_progress";
+  else status=unmet.length?"planned":"ready";
+  return {id:l.id,phase_id:l.phase_id,phase_name:l.phase_name,points:l.points,status,worker_id:worker?.worker_id||null,worker_ids:workers.map(w=>w.worker_id),worker_status:worker?.status||null,report_time:worker?.timestamp_utc||null,report_url:worker?.evidence||null,dependencies,unmet_dependencies:unmet};
+ });
+ const counts={planned:0,ready:0,in_progress:0,delivered:0,blocked:0,implemented:0,accepted:0};
+ for(const t of tasks)counts[t.status]=(counts[t.status]||0)+1;
+ return {tasks,counts,manager_task_id:managerTaskId,scope_id:scope.scope_id};
 }
 export async function collectTelemetry(sha,previous={},fetcher=fetch,rawFetcher=fetch){
  const result={...previous,errors:[]};
@@ -119,7 +147,7 @@ export async function collectTelemetry(sha,previous={},fetcher=fetch,rawFetcher=
  attempt("main",async()=>previous.main?.sha===sha&&previous.main?.complete?previous.main:inventoryAt(sha,fetcher,rawFetcher)),
  attempt("preview",async()=>{const p=(await getJson(API+"/pulls/9",fetcher)).data;return previous.preview?.sha===p.head.sha&&previous.preview?.complete?previous.preview:inventoryAt(p.head.sha,fetcher,rawFetcher);}),
  attempt("records",async()=>parseRecords(await getPages(API+"/issues/10/comments?per_page=100",fetcher))),
- attempt("activity",async()=>activityFromComments(await getPages(API+"/issues/6/comments?per_page=100",fetcher))),
+ attempt("activity",async()=>activityFromComments(await getPages(API+"/issues/11/comments?per_page=100",fetcher))),
  attempt("flutterRelease",async()=>{const r=await rawFetcher("https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json");if(!r.ok)throw Error("Release metadata HTTP "+r.status);const j=await r.json();const stable=j.releases?.find(x=>x.hash===j.current_release?.stable&&x.channel==="stable");if(!stable?.version)throw Error("Stable release unavailable");return {flutter:stable.version,dart:stable.dart_sdk_version||null,releaseDate:stable.release_date||null,source:"https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json",observedAt:Date.now()};})
  ]);
  if(result.scope&&result.scopeObservedSha===sha){
@@ -128,9 +156,11 @@ export async function collectTelemetry(sha,previous={},fetcher=fetch,rawFetcher=
   const verified=await verifyDeliveries(result.records||[],fetcher);
   if(verified.errors?.length){result.errors.push(...verified.errors);if(!previous.progress)result.progress=computeProgress(result.scope,verified);}
   else {result.progress=computeProgress(result.scope,verified);result.timestamps={...result.timestamps,progress:Date.now()};}
+  result.verifiedDeliveries=verified;
  }
  }else if(result.progress){result.errors.push("Progress refers to previous verified scope snapshot");}
  if(Array.isArray(result.records)&&!result.errors.some(e=>e.startsWith("records:")))result.registry=summarizeRegistry(result.records);
  else if(!result.registry)result.registry=summarizeRegistry([]);
+ if(result.scope)result.queue=summarizeQueue(result.scope,result.records||[],result.progress,result.activity?.currentTaskId||null);
  result.observedAt=Date.now();return result;
 }

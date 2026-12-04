@@ -35,8 +35,12 @@ function inventoryPanel(id,x){
  const note=byId(id+"-note");note.replaceChildren(element("span",(complete?"Complete within supported text inventory":"Partial inventory")+" · SHA "),link(String(x.sha||"").slice(0,12),"https://github.com/abedkilany/Dashboard/commit/"+x.sha),element("span"," · "+when(x.observedAt)+(x.unsupportedSource?" · "+x.unsupportedSource+" unsupported source files":"")));
 }
 function renderTelemetry(t){
- if(!t)return;const p=t.progress;byId("telemetry-health").textContent=(t.errors?.length?"Partial · "+t.errors.join(" / "):"Telemetry snapshot")+" · "+when(t.observedAt);
- byId("telemetry-health").className=t.errors?.length?"warn":"muted";
+ if(!t)return;const p=t.progress;const now=Date.now(),staleLimit=120*60*1000;
+ const sources=["scope","main","preview","records","activity","flutterRelease","progress"];
+ const states=sources.map(k=>k+" "+freshness(t.timestamps?.[k],now,staleLimit).toLowerCase());
+ const stale=sources.some(k=>freshness(t.timestamps?.[k],now,staleLimit)==="Stale");
+ byId("telemetry-health").textContent=(t.errors?.length?"Partial · "+t.errors.join(" / "):"Telemetry snapshot")+" · "+states.join(" · ")+" · "+when(t.observedAt);
+ byId("telemetry-health").className=t.errors?.length||stale?"warn":"muted";
  if(p){byId("weighted-dev").textContent=fmtPercent(p.implemented,p.total);byId("weighted-accept").textContent=fmtPercent(p.accepted,p.total);
  byId("weighted-dev-points").textContent=p.implemented+" / "+p.total+" reviewed points";byId("weighted-accept-points").textContent=p.accepted+" / "+p.total+" accepted points";
  byId("weighted-dev-fill").style.width=100*p.implemented/p.total+"%";byId("weighted-accept-fill").style.width=100*p.accepted/p.total+"%";
@@ -45,13 +49,27 @@ function renderTelemetry(t){
  byId("roadmap-rows").replaceChildren(...p.phases.map(x=>row(x.id+" · "+x.name,x.implemented+"/"+x.total+" pts · "+fmtPercent(x.implemented,x.total),"https://github.com/abedkilany/Dashboard/blob/main/docs/roadmap/scope-v1.json",x.implemented===x.total?"good":"muted")));
  }
  inventoryPanel("main-telemetry",t.main);inventoryPanel("preview-telemetry",t.preview);
- const reg=t.registry||{};byId("execution-stats").replaceChildren(...[["Authored declarations (main)",t.main?.tests],["Authored declarations (preview)",t.preview?.tests],["Reported test runs",reg.runReports],["Verified executed",reg.verifiedExecuted],["Verified passed",reg.verifiedPassed],["Verified failed",reg.verifiedFailed]].map(([a,b])=>stat(a,b)));
+ const reg=t.registry||{};const activeWorkers=(reg.workers||[]).filter(w=>["assigned","in_progress","blocked"].includes(w.status));
+ byId("worker-count").textContent=activeWorkers.length+"/3 reported active";
+ byId("workers").replaceChildren(...(reg.workers||[]).map(w=>row(w.worker_id,w.task_id+" · "+w.status+" · "+when(w.timestamp_utc),w.evidence,w.status==="blocked"?"warn":activeWorkers.includes(w)?"good":"muted")));
+ if(!(reg.workers||[]).length)byId("workers").replaceChildren(element("p","No structured worker reports","muted"));
+ const queue=t.queue;
+ if(queue){
+  const current=queue.manager_task_id&&queue.tasks.find(x=>x.id===queue.manager_task_id);
+  if(current)byId("current-task").replaceChildren(link("Manager active · "+current.id+" — "+current.phase_name,"https://github.com/abedkilany/Dashboard/issues/11"));
+  const c=queue.counts;byId("queue-summary").textContent=`${c.in_progress} in progress · ${c.ready} ready · ${c.delivered} delivered · ${c.blocked} blocked · ${c.implemented+c.accepted} implemented/accepted · scope ${queue.scope_id}`;
+  const visible=queue.tasks.filter(x=>x.phase_id==="P01"||!["planned"].includes(x.status));
+  byId("task-queue").replaceChildren(...visible.map(x=>row(x.id+" · "+x.points+" pts",x.status+(x.unmet_dependencies.length?" · waits for "+x.unmet_dependencies.join(", "):"")+(x.worker_ids?.length?" · "+x.worker_ids.join(", "):""),x.report_url,x.status==="blocked"?"warn":x.status==="ready"?"good":x.status==="in_progress"?"warn":"muted")));
+ }
+ const manager=t.activity?.managerCheckpoint;
+ if(manager)byId("manager").replaceChildren(element("strong","Manager"),link(manager.task_id+" · "+when(manager.at),manager.url));
+ byId("execution-stats").replaceChildren(...[["Authored declarations (main)",t.main?.tests],["Authored declarations (preview)",t.preview?.tests],["Reported test runs",reg.runReports],["Verified executed",reg.verifiedExecuted],["Verified passed",reg.verifiedPassed],["Verified failed",reg.verifiedFailed]].map(([a,b])=>stat(a,b)));
  byId("sdk-list").replaceChildren(...(reg.sdk||[]).map(x=>row(x.tool,(x.installed||x.availability||"Unknown")+(x.latest_reported?" · latest reported "+x.latest_reported:"")+" · "+when(x.timestamp_utc),x.source||x.evidence,x.availability==="UNAVAILABLE"?"warn":"muted")));
  if(t.flutterRelease){const rel=t.flutterRelease;const node=row("Official stable release metadata",rel.flutter+(rel.dart?" · Dart "+rel.dart:"")+" · "+when(rel.observedAt));byId("sdk-list").prepend(node);const info=element("a","Official Flutter release metadata");info.href="https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json";byId("sdk-list").append(info);}
  byId("debt-list").replaceChildren(...(reg.debts||[]).map(x=>row(x.debt_id+" · "+x.summary,x.status,x.source||x.evidence,x.status==="open"?"warn":"good")));
  byId("incident-list").replaceChildren(...(reg.incidents||[]).map(x=>row(x.incident_id+" · "+x.summary,x.status,x.source||x.evidence)));
  if(!(reg.incidents||[]).length)byId("incident-list").append(element("p","No structured incident records reported","muted"));
- const a=t.activity;byId("activity-list").replaceChildren(row("Last completed team assignment · P01-T02",duration(a?.elapsed),a?.delivery?.url),...(a?.workers||[]).map(w=>row(w.id,duration(w.elapsed)+" to delivery",w.deliveryUrl||w.url,w.reviewed?"good":"muted")));
+ const a=t.activity;byId("activity-list").replaceChildren(row("Current manager task",a?.currentTaskId||"Not reported",a?.assignment?.url),...(reg.workerEvents||[]).map(w=>row(w.task_id+" · "+w.worker_id,String(w.status)+" · "+when(w.timestamp_utc)+(Number.isFinite(Date.parse(w.assigned_at_utc))&&Number.isFinite(Date.parse(w.delivered_at_utc))?" · "+duration(Date.parse(w.delivered_at_utc)-Date.parse(w.assigned_at_utc))+" elapsed":""),w.evidence,w.status==="blocked"?"warn":"muted")));
  byId("structured-workers").replaceChildren(...(reg.workers||[]).map(w=>row(w.worker_id+" · "+w.task_id,String(w.status)+" · "+when(w.timestamp_utc)+(Number.isFinite(Date.parse(w.assigned_at_utc))&&Number.isFinite(Date.parse(w.delivered_at_utc))?" · "+duration(Date.parse(w.delivered_at_utc)-Date.parse(w.assigned_at_utc))+" elapsed":""),w.evidence)));
  if(!(reg.workers||[]).length)byId("structured-workers").append(element("p","No new structured worker assignments reported","muted"));
 }
