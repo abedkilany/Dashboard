@@ -1,12 +1,12 @@
 # Progress board — preview and reporting notes
 
-This directory contains a static GitHub Pages preview and its reporting contract. The owner-authorized v3 preview source is `lead/progress-preview` snapshot `2e51b8fe81200342d1e0146bef5a9d3fea0509b1`, associated with open PR #9. W01 updates are under review on `task/p01-t08`; the branch is not yet the published Pages source. This does not establish that Pages deployment was verified or P01-T08 accepted. See [REPORTING.md](REPORTING.md) for the approved scope, structured record contract, queue behavior, source freshness, evidence checks and limitations.
+This directory contains a static GitHub Pages preview and its reporting contract. The owner-authorized v3 preview source is lead/progress-preview snapshot 2e51b8fe81200342d1e0146bef5a9d3fea0509b1, associated with open PR #9. W01 updates are proposed in PR #22; it targets only the existing preview branch. This does not establish that Pages deployment was verified or P01-T08 accepted. See REPORTING.md for the approved scope, structured record contract, queue behavior, source freshness, evidence checks and limitations.
 
 The browser uses the public GitHub API and raw file endpoints without a token, dependencies, GitHub writes, or test/CI triggers. It loads the embedded snapshot and refreshes while visible every five minutes. It retains cached/published values and surfaces collection errors. The owner controls Pages configuration and publication.
 
 ## Current W01 status at documentation checkpoint
 
-Reconciled at 2026-12-04 22:18 UTC from W01 manager checkpoint #11, structured reports #10 and task issues. T01/T02 have 25 points of explicit legacy acceptance. T04 is reviewed at integration SHA `64f160094321eab95d5d635bdd8193cf2c4fccff`; T03 is integrated with a provisioning gap; T07 is integrated with path/docs and authored contract work in progress; T05 is active. T06 waits for T03/T04/T05 integration review, and T09 waits for T03–T08. The browser now derives dependency readiness and displays structured task and worker status; its queue remains a best-effort projection bounded by source freshness and record validation limits in [REPORTING.md](REPORTING.md).
+Reconciled at 2026-12-04 22:36 UTC from W01 manager checkpoint #11, structured reports #10 and task issues. T01/T02 have 25 points of explicit legacy acceptance. T04 and T05 are reviewed and integrated; T03 source is integrated with a Flutter provisioning/lock/generation gap; T07 is manager-reviewed and integrated with four authored static workflow contract cases; T08 remains under review in PR #22. T06 is blocked by incomplete T03; T09 waits for reviewed T03-T08 integration. The browser derives dependency readiness and displays structured task/worker status, bounded by the freshness and record-validation limits in REPORTING.md.
 
 ## History: early preview and behavior plan
 
