@@ -1,0 +1,77 @@
+# Progress telemetry v3 — reporting contract
+
+Documentation checkpoint: 2026-12-04 23:22 UTC. This file records the approved project scope, current W01 evidence, and the limits of the preview and T08 work in progress. It is not a claim of T08 acceptance or verified Pages deployment.
+
+## Source and evidence snapshots
+
+The published preview source remains `lead/progress-preview` at `2e51b8fe81200342d1e0146bef5a9d3fea0509b1`, in open draft PR #9 against `main` `99cf3f1eceee11ade4e317b1f86467767610590a`. PR #9 is not merged. Its current page is a read-only client using public GitHub API/raw endpoints; the UI refreshes while visible every five minutes and preserves last-known snapshots when a collection fails. The preview source does not yet contain the current W01 dependency queue, separate manager-review verification, or owner-checkpoint freshness behavior described below.
+
+T08 telemetry PR #28, UI PR #31, queue tests PR #34, records tests PR #35, and freshness tests PR #33 are merged into `task/p01-t08`, now at `72aaf31da2fb34350a3a044cbde9652bf6e20557`. Documentation review remains pending in PR #32; all tests remain NOT_RUN. Draft PR #22 points at the current task-branch head and remains open against the preview branch; it is not merged. T08 changes are not integrated into PR #9 or `integration/w01-foundation`; do not describe their queue or freshness behavior as deployed or currently visible in Pages.
+
+Current review references: PR #9 preview head `2e51b8fe81200342d1e0146bef5a9d3fea0509b1` (open, base `main`); PR #22 T08 head `72aaf31da2fb34350a3a044cbde9652bf6e20557` (open draft, base PR #9); PR #21 W01 integration head `f8ca2e3ea995e8d3d14715b5a464cbcea019c414` (open draft, base `main`). PR #32 contains this documentation update and remains open; its base is the current T08 task branch.
+
+The W01 integration branch contains manager-reviewed T03–T07 source integrations. PR #21 is not merged to `main`; its state does not imply final lead acceptance.
+
+## Approved scope and current W01 queue
+
+The approved baseline is `DASHBOARD-DEV-v1`, 52 leaves and 1,000 points, in `main` at `docs/roadmap/scope-v1.json`. The approved legacy map contributes 25 accepted points: 10 for P01-T01-L01 and 15 for P01-T02-L01. Legacy credit is grandfathered and does not need a current W01 manager-review event. No parent issue receives duplicate credit.
+
+Queue evidence below was reconciled from W01 Issue #11, the leaf issues #12–#16, and structured T08 records on #10 at the 23:09 UTC checkpoint. The consolidated exact-SHA manager-review record is [Issue #11 comment 7426724672](https://github.com/abedkilany/Dashboard/issues/11#issuecomment-7426724672); the T08 continuation assignment is [Issue #10 comment 7426767682](https://github.com/abedkilany/Dashboard/issues/10#issuecomment-7426767682). The queue is a dated manager reconciliation; the still-open preview does not yet calculate it.
+
+| Leaf | Evidence-based state | Dependency / next transition |
+|---|---|---|
+| P01-T01-L01 | Accepted legacy evidence; 10 points | No remaining dependency |
+| P01-T02-L01 | Accepted legacy evidence; 15 points | No remaining dependency |
+| P01-T03-L01 | Source integrated and manager-reviewed; provisioning debt remains | Review prerequisite is cleared. Flutter lockfile and generated localization output are missing, so T03 earns no new weighted implementation credit yet. |
+| P01-T04-L01 | Manager-reviewed and integrated | Six authored behavior tests; no execution. Dependency for T05 is cleared. |
+| P01-T05-L01 | Manager-reviewed and integrated | Six authored migration/security cases; no database or test execution. Dependency for T06 is cleared. Dependency/license inventory remains open. |
+| P01-T06-L01 | Corrected, manager-reviewed and integrated | Original PR #26 plus `.dockerignore` correction PR #27 are included at the current integration SHA. Smoke specification authored; no build, container start, or test execution. |
+| P01-T07-L01 | Manager-reviewed and integrated | Four static workflow contract cases; no workflow dispatch or test execution. Hosted toolchain/dependencies and owner environment/protection setup remain external prerequisites. |
+| P01-T08-L01 | In progress | Telemetry, UI, queue/records/freshness tests are merged into the task branch. Documentation review remains pending before preview/W01 integration. |
+| P01-T09-L01 | Not started; waiting on T08 | Start after T03–T08 have manager-reviewed integration evidence and dependency closure. |
+
+T03's review satisfies other leaves' manager-review prerequisite while its own reported lockfile/localization debt still prevents weighted completion credit. A manager review, integration record, or worker delivery is not final lead acceptance.
+
+## Weighted implementation, manager review, and acceptance
+
+Structured records are appended to public comments on Issue #10 in fenced `~~~dashboard-report` blocks. Use schema version `1.0`, a stable `report_id` for each event, an ISO-8601 UTC `timestamp_utc`, exact leaf/scope IDs, and safe evidence. Only comments authored by the repository owner and linked to this repository are collected. Report the requested model separately from runtime verification; unavailable runtime identity is `RUNTIME_UNVERIFIED`.
+
+A `manager_review` is a separate report type and never grants implementation points or acceptance by itself. It records `status: "reviewed"`, `scope_id`, `leaf_id`, the exact 40-character `integration_sha`, `integration_ref` such as `integration/w01-foundation`, and an Issue #11 `manager_review_evidence` comment URL. Verification requires the linked Issue #11 comment to be owner-authored, to match the URL and issue, and to contain the literal `MANAGER REVIEW: REVIEWED`, exact leaf ID, and exact integration SHA. The named `integration/*` branch must currently point at that same SHA. A verified review may satisfy a hard dependency and give that leaf the separate queue status `reviewed`; it is not a delivery and does not add weighted points.
+
+A weighted implementation delivery is a distinct `type: "delivery"`, `status: "implemented"` record with scope and leaf IDs, PR number, exact PR head SHA, integration SHA, safe owner-comment evidence, `manager_review_status: "reviewed"`, `manager_review_evidence`, and the matching `integration_ref`. The PR/ref must prove integration: either a merged PR whose merge SHA and head SHA match and whose base is `main`, or an open repository-owned `integration/*` PR whose head and branch SHA match and whose base is `main`. The linked, verified manager-review record must match the delivery's scope, leaf, integration SHA, ref, and evidence URL. The verifier emits `verified: true` and `manager_review_verified: true` only after both integration and review checks pass.
+
+`computeProgress` credits a new delivery only when it is verified, manager-reviewed, tied to the approved scope and leaf, uses a full integration SHA and safe evidence, has `status: "implemented"`, and declares reviewed tests or `not_applicable`. The approved legacy map is the explicit grandfathered exception. A worker status, open PR, review-only record, authored test, or manager approval alone adds no implementation credit.
+
+Acceptance is separate. An `acceptance` record must match the delivery's scope, leaf, and integration SHA and link to an owner-authored comment containing `LEAD ACCEPTANCE`, the exact leaf ID, and the exact SHA. Verified implementation without that separate lead evidence remains implemented but unaccepted. Issue closure, PR merge, and a manager review do not imply acceptance.
+
+The current record parser rejects non-owner comments, URLs outside the repository, invalid JSON, unsupported types, schema versions other than `1.0`, report IDs longer than 180 characters, and unparseable timestamps. The latest timestamp wins for duplicate `(type, report_id)` pairs. It does not validate per-type required fields, status enums, timestamp timezone, canonical worker IDs, or semantic consistency; producer discipline and later verification remain necessary.
+
+## Queue and freshness behavior in T08 source
+
+The current T08 source derives task rows from the approved manifest and latest worker events. Dependencies are met by verified implemented evidence or a verified manager-review record. Weighted progress and lead acceptance are separate: queue statuses include `reviewed`, `implemented`, and `accepted` independently.
+
+Worker reports are grouped by task and canonical `worker_id`; only each worker's latest report is retained for the row. Among those per-worker reports, the latest fresh report is selected for status while all observed worker IDs remain visible. At more than 120 minutes old, an assignment/progress, blocked, delivered, or reviewed report is stale and cannot keep the task `in_progress`, `blocked`, or `delivered`. The queue exposes the stale condition instead of treating an old report as current. Fresh manager activity and verified task evidence retain their own precedence.
+
+Manager activity is parsed only from an owner-authored Issue #11 comment headed `W01 manager checkpoint`. `Manager active: <leaf-id>` selects the active task. `Manager active: none` or `clear` clears it. After 120 minutes, an active checkpoint expires; the checkpoint metadata retains its original timestamp and evidence URL with status `expired`. The exact 120-minute boundary is still active; expiry begins after it. Worker comments, future task mentions, and non-owner comments are not manager activity.
+
+These behaviors belong to the T08 source branch under review; the old preview PR #9 does not yet render them. The collection continues to depend on public API pagination, owner comment availability, the reported integration branch, and successful GitHub/raw-file requests. Partial failures retain last-known data with current error information, so a recent collection time alone does not guarantee every section is fresh.
+
+## Inventory and telemetry limits
+
+Main and preview source inventories are pinned to exact SHAs. T08 inventory reads supported tracked text files, excludes generated and vendor paths, skips files larger than 200,000 bytes, and fetches at most 40 eligible files. The recursive tree response is still fetched and parsed in full before that per-file cap applies, so the cap does not bound tree-response memory or size. A truncated Git tree, skipped file, fetch failure, or cap makes the inventory incomplete. Classification and declaration/test counters are conservative line-based estimates, not compiler or complete AST results. Dynamic and parameterized tests may not be identified. Zero, unavailable, partial, and complete are distinct states.
+
+GitHub issue pagination follows only API-host next links and stops at 20 pages (at most 2,000 comments at 100 per page); exceeding that limit fails the group as incomplete. The report registry is a current per-worker/tool/debt/incident snapshot, not a durable event database. Test-run records are claims only: verified execution, pass/fail, and coverage remain unavailable. The preview has no server-side event intake, durable reconciliation ledger, background refresh while hidden, or verified test-run artifact handling. PR/review verification has within-refresh caches but no independent request budget beyond the report/comment input limit. Large trees or many verification requests can still use memory or GitHub rate quota. Public API quotas, pagination/source gaps, unsupported syntax, cached same-SHA results, and network failures limit freshness and completeness.
+
+## Authored tests and execution state
+
+The W01 delivery records report the following authored coverage: T03 has two Flutter widget cases; T04 has six API behavior cases; T05 has six migration/security cases; T06 has an authored C1–C6 smoke specification; T07 has four static workflow contract cases. T08 has the original 19 static test declarations and authored core, telemetry/record, queue, freshness, and UI contract cases; these test files are now in the task branch. All checks are authored only and NOT_RUN. Documentation review remains pending in PR #32. These are inventories of authored checks, not execution evidence.
+
+All application tests, T08 tests, database operations/migrations, builds, container starts, smoke checks, lint, typecheck, validation, benchmarks, and CI/workflow dispatch remain `NOT_RUN` under the owner authorization rule. Dependency lock generation (`uv lock`) is recorded for T05; it is not test execution. No Pages deployment has been independently verified.
+
+## Flutter SDK provisioning debt
+
+T03 reported a pinned baseline of Flutter 3.50.1, revision `ae9b586f34a8443573f82ef57c3bf914a908cbf7`, with bundled Dart 3.14.0. This is a reported target, not an installed SDK observation. The official Flutter release metadata request returned HTTP 403 in the original worker session. At the later manager check, the selected instance still had restricted network policy; no HTTP check was made from that session, and no SDK install is recorded. The check and provisioning status are documented on [Issue #12 comment 7426439697](https://github.com/abedkilany/Dashboard/issues/12#issuecomment-7426439697). The worktree has no `pubspec.lock` and no generated localization output. Those provisioning artifacts remain open debt; no SDK upgrade, doctor, build, or generation run is claimed.
+
+## Earlier preview history
+
+PR #9's v3 delivery reported 19 static test declarations, weighted progress against the approved baseline, separate main/preview inventories, limited legacy elapsed checkpoints, structured reports, historical SDK/debt fields, and last-known refresh behavior. Its delivery did not provide server-side persistence, exact AST coverage, verified test execution, runtime-model verification, or independently verified Pages deployment. Keep this history separate from the unfinished W01 T08 integration.
