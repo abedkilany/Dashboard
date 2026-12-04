@@ -25,7 +25,7 @@ T01 is current assignment. Manager coordinates three actual workers within autho
 - T09: report implementation completion separately from final acceptance and unresolved technical debt; execute nothing without owner authorization.
 
 ## Model governance (rule 12)
-T01 records the owner-designated `Luna 6` model policy and any actual model-selection capability or limitation. Manager and worker reports identify the actual model where verifiable; T08 displays it or an explicit unavailable status. No substitution without the owner's personal explicit authorization.
+T01 records the owner-designated `Luna 6` (`gpt-6-luna`) policy and actual selection evidence. Accepted explicit model requests permit work even if runtime identity is unavailable; report requested and runtime-verified model separately (RUNTIME_UNVERIFIED where appropriate). T08 displays both. Escalate explicit rejection, known mismatch or inability to request; no substitution without owner's personal explicit authorization. Decision #3 resolves the introspection-only blocker.
 
 ## Preflight and SDK baseline
 Before T01, complete P01-PRE (GitHub issue #2): real cloud/GitHub manager and worker capability probes, no app tests. Resolve any essential capability or model limitation before dependent development. T03 provisions latest official stable Flutter and bundled Dart pinned per [SDK policy](SDK-POLICY.md); T08 automatically shows SDK release metadata and upgrade status without installing or testing anything.
