@@ -5,6 +5,9 @@ test discovery, database/container operations, builds, lint/typechecks, benchmar
 and CI remain **NOT_RUN**. The inventory is based on source review, not a test
 runner or collection command. These files do not establish engine or driver support.
 
+The connector overview and extension rules are documented in
+[`README.md`](README.md) and [`adding-an-adapter.md`](adding-an-adapter.md).
+
 ## Authored behavior cases
 
 | File | Behavior covered by authored source | Execution |
