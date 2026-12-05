@@ -88,7 +88,7 @@ class FakeCursor:
         if "IS_ROLEMEMBER" in self.query:
             return self.roles
         if "sys.fn_my_permissions" in self.query:
-            if self.unapproved_select:
+            if self.unapproved_select and "SELECT outside approved objects" in self.query:
                 return ("SELECT",)
             allowed = {"CONNECT", "SELECT", "VIEW DEFINITION", "VIEW DATABASE STATE"}
             return next((permission for permission in self.permissions if permission[0].upper() not in allowed), None)
