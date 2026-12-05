@@ -116,18 +116,18 @@ def page(
     rows: tuple[StoredAnalyticsRow, ...] = (),
     status: AnalyticsQueryStatus = AnalyticsQueryStatus.COMPLETE,
     issues: tuple[QueryIssue, ...] = (),
-    encoded_bytes: int = 512,
     dataset: AnalyticsDataset = DATASET_A,
 ) -> AnalyticsQueryPage:
-    return AnalyticsQueryPage(
+    result = AnalyticsQueryPage(
         dataset=dataset,
         columns=("metric-a", "metric-b"),
         rows=rows,
         status=status,
         issues=issues,
-        encoded_bytes=encoded_bytes,
+        encoded_bytes=0,
         as_of=datetime(2026, 12, 5, tzinfo=timezone.utc),
     )
+    return result.model_copy(update={"encoded_bytes": result.canonical_payload_bytes()})
 
 
 def test_value_states_keep_zero_null_missing_stale_unavailable_and_unsupported_distinct() -> None:
@@ -365,8 +365,35 @@ def test_storage_interfaces_validate_action_and_positive_limits() -> None:
         limits(deadline_seconds=float("inf"))
 
 
+def test_inherited_operation_ceilings_allow_exact_values() -> None:
+    bounded = limits(
+        deadline_seconds=10.0,
+        max_rows=10_000,
+        max_bytes=10 * 1024 * 1024,
+        max_page_size=1_000,
+    )
+    assert bounded.deadline_seconds == 10.0
+    assert bounded.max_rows == 10_000
+    assert bounded.max_bytes == 10 * 1024 * 1024
+    assert bounded.max_page_size == 1_000
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("deadline_seconds", 10.0001),
+        ("max_rows", 10_001),
+        ("max_bytes", 10 * 1024 * 1024 + 1),
+        ("max_page_size", 1_001),
+    ],
+)
+def test_inherited_operation_ceilings_reject_one_over(field: str, value: object) -> None:
+    with pytest.raises(ValidationError):
+        limits(**{field: value})
+
+
 def test_query_page_accepts_exact_row_byte_boundary_and_explicit_cells() -> None:
-    result = page(rows=(row("row-1"), row("row-2")), encoded_bytes=512)
+    result = page(rows=(row("row-1"), row("row-2")))
     validate_query_page(
         scope=TENANT_A,
         grant=grant(),
@@ -374,9 +401,9 @@ def test_query_page_accepts_exact_row_byte_boundary_and_explicit_cells() -> None
         action=AccessAction.QUERY,
         expected_columns=("metric-a", "metric-b"),
         page=result,
-        control=control(),
+        control=control(max_rows=2, max_page_size=2, max_bytes=result.encoded_bytes),
     )
-    empty_complete = page(rows=(), status=AnalyticsQueryStatus.COMPLETE, encoded_bytes=0)
+    empty_complete = page(rows=(), status=AnalyticsQueryStatus.COMPLETE)
     assert empty_complete.status is AnalyticsQueryStatus.COMPLETE
     assert empty_complete.rows == ()
 
@@ -406,26 +433,22 @@ def test_query_page_accepts_exact_row_byte_boundary_and_explicit_cells() -> None
 
 
 @pytest.mark.parametrize(
-    ("rows", "encoded_bytes", "expected_code"),
+    ("rows", "expected_code"),
     [
-        ((row("row-1"), row("row-2"), row("row-3")), 512, ContractViolationCode.RESULT_LIMIT),
-        ((row("row-1"),), 513, ContractViolationCode.RESULT_LIMIT),
-        ((row("row-1"),), 1, ContractViolationCode.RESOURCE_MISMATCH),
+        ((row("row-1"), row("row-2"), row("row-3")), ContractViolationCode.RESULT_LIMIT),
+        ((row("row-1"),), ContractViolationCode.RESOURCE_MISMATCH),
         (
             (StoredAnalyticsRow(row_id="row-1", fields=(AnalyticsFieldValue(field_id="metric-a", cell=AnalyticsCell.present(0)),)),),
-            1,
             ContractViolationCode.RESULT_SHAPE,
         ),
     ],
 )
 def test_query_page_rejects_over_limit_or_implicit_missing_cells(
     rows: tuple[StoredAnalyticsRow, ...],
-    encoded_bytes: int,
     expected_code: ContractViolationCode,
 ) -> None:
     result = page(
         rows=rows,
-        encoded_bytes=encoded_bytes,
         dataset=(
             DATASET_A.model_copy(update={"source_revision": 4})
             if expected_code is ContractViolationCode.RESOURCE_MISMATCH
@@ -443,6 +466,40 @@ def test_query_page_rejects_over_limit_or_implicit_missing_cells(
             control=control(),
         )
     assert raised.value.code is expected_code
+
+
+def test_query_page_rejects_one_byte_over_the_result_ceiling() -> None:
+    result = page(rows=(row("row-1"),))
+    with pytest.raises(ContractViolation) as raised:
+        validate_query_page(
+            scope=TENANT_A,
+            grant=grant(),
+            dataset=DATASET_A,
+            action=AccessAction.QUERY,
+            expected_columns=("metric-a", "metric-b"),
+            page=result,
+            control=control(max_bytes=result.encoded_bytes - 1),
+        )
+    assert raised.value.code is ContractViolationCode.RESULT_LIMIT
+
+
+def test_query_page_rejects_underreported_payload_that_would_bypass_hard_cap() -> None:
+    oversized_value = "x" * (10 * 1024 * 1024)
+    result = page(rows=(row("row-large", first=AnalyticsCell.present(oversized_value)),))
+    assert result.encoded_bytes > 10 * 1024 * 1024
+    underreported = result.model_copy(update={"encoded_bytes": 1})
+
+    with pytest.raises(ContractViolation) as raised:
+        validate_query_page(
+            scope=TENANT_A,
+            grant=grant(),
+            dataset=DATASET_A,
+            action=AccessAction.QUERY,
+            expected_columns=("metric-a", "metric-b"),
+            page=underreported,
+            control=control(max_bytes=10 * 1024 * 1024),
+        )
+    assert raised.value.code is ContractViolationCode.RESULT_BYTES_MISMATCH
 
 
 def test_partial_unavailable_and_unsupported_results_are_explicit() -> None:

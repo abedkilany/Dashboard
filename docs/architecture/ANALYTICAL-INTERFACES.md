@@ -3,7 +3,7 @@
 **Task:** `P04-T02-L01` (25 points; W04 Issue #56).  
 **Status:** interface contract and synthetic tests authored for manager source review.  
 **Engine decision:** **OPEN**. No storage/query engine or engine-specific dependency is selected or introduced.  
-**Budget status:** operation limits are caller-supplied positive values. W04 performance figures remain **PROPOSED / NOT OWNER-APPROVED / NOT MEASURED** and are not encoded as defaults here.
+**Budget status:** W03 hard operation ceilings are 10 seconds, 10,000 rows, 10 MiB and 1,000 rows/page. Server-supplied limits may lower these ceilings and cannot raise them. W04 performance figures remain **PROPOSED / NOT OWNER-APPROVED / NOT MEASURED**; these safety ceilings are not performance SLOs.
 
 The Python ports live in `src/dashboard_api/analytics/contracts.py`. They define typed request/result models and protocols for an internal analytical store, a structured query executor, and a current authorization provider. They are intentionally ports: no storage adapter, query planner, source connector, service wiring, or production grant issuer is implemented by this task.
 
@@ -32,7 +32,9 @@ The query page separately reports `complete`, `partial`, or `unavailable`. An av
 
 ## Bounds and cancellation
 
-Each operation receives `AnalyticsOperationControl` with caller-supplied positive `deadline_seconds`, maximum rows, serialized bytes, page size, projected fields and predicates, plus one cancellation signal. Limits must be enforced by the operation implementation at each resource boundary. The interface does not choose performance targets or default numeric ceilings; candidate SLOs remain subject to lead/owner review. A caller or provider must propagate cancellation and avoid returning a successful partial result after cancellation. An implementation that cannot settle in-flight work must fence it and report a safe failure rather than claim completion.
+Each operation receives `AnalyticsOperationControl` with server-supplied positive `deadline_seconds`, maximum rows, serialized bytes, page size, projected fields and predicates, plus one cancellation signal. Deadline, rows, bytes and page size may be lowered but cannot exceed the inherited W03 hard ceilings: 10 seconds, 10,000 rows, 10 MiB and 1,000 rows/page. Limits must be enforced by the operation implementation at each resource boundary. These hard ceilings are safety limits, not approved performance targets; W04 candidate SLOs remain subject to lead/owner review. A caller or provider must propagate cancellation and avoid returning a successful partial result after cancellation. An implementation that cannot settle in-flight work must fence it and report a safe failure rather than claim completion.
+
+For result pages, `encoded_bytes` must equal the UTF-8 byte length of `AnalyticsQueryPage.model_dump_json(exclude={"encoded_bytes"})`. This canonical accounting includes the typed dataset, columns, rows/cells, status/issues, cursor and freshness timestamp, while excluding only the accounting field itself. The boundary recomputes the value and rejects mismatches before applying the 10 MiB ceiling; backend-reported byte counts are not trusted assertions.
 
 The contract validators check action/resource binding, request shape and operation/result bounds. They do not prove current authorization composition, native-operation cancellation, actual database isolation, source immutability, query correctness, or storage transactionality. Those require separate implementation and evidence.
 
@@ -44,9 +46,9 @@ The contract validators check action/resource binding, request shape and operati
 |---|---|
 | Value state | Present zero; explicit null; missing; stale value; unavailable; unsupported; invalid state/scalar combinations; non-finite numeric rejection |
 | Authorization | Same tenant/resource/revision/action accepted; cross-tenant, changed source revision, or missing write action denied |
-| Structured query | Valid typed predicate and aggregate shape accepted; SQL-like field expression rejected; predicate count/page size over caller-supplied bounds rejected |
+| Structured query | Valid typed predicate and aggregate shape accepted; SQL-like field expression rejected; predicate count/page size over server-supplied bounds rejected |
 | Storage/read-write | Read and internal analytical write actions separated; over-limit input and partial receipts rejected |
-| Query result | Exact row/byte boundary accepted; over-limit rows/bytes, mismatched dataset and omitted requested cell rejected; partial/unavailable states explicit |
+| Query result | Exact inherited row/byte/page ceilings accepted; one-over ceilings, underreported canonical bytes, mismatched dataset and omitted requested cell rejected; partial/unavailable states explicit |
 | Cancellation | Pre-cancelled operation raises cancellation before it can return a result |
 
 All names, scopes and values are synthetic. Tests were authored but not executed: **NOT_RUN**. No test discovery, build, lint, typecheck, benchmark, CI, database/container, or live-source operation occurred.

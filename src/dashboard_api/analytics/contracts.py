@@ -104,6 +104,7 @@ class ContractViolationCode(StrEnum):
     RESULT_LIMIT = "ANALYTICS_RESULT_LIMIT_EXCEEDED"
     RESOURCE_MISMATCH = "ANALYTICS_RESOURCE_MISMATCH"
     RESULT_SHAPE = "ANALYTICS_RESULT_INVALID"
+    RESULT_BYTES_MISMATCH = "ANALYTICS_RESULT_BYTES_MISMATCH"
 
 
 class AuthorizationDenied(Exception):
@@ -363,6 +364,11 @@ class AnalyticsQueryPage(_FrozenModel):
             raise ValueError("result timestamp must be timezone-aware UTC")
         return value
 
+    def canonical_payload_bytes(self) -> int:
+        """UTF-8 bytes for the canonical result, excluding this count field."""
+
+        return len(self.model_dump_json(exclude={"encoded_bytes"}).encode("utf-8"))
+
     @model_validator(mode="after")
     def validate_completeness(self) -> AnalyticsQueryPage:
         if len(self.columns) != len(set(self.columns)):
@@ -388,12 +394,12 @@ class StorageWriteReceipt(_FrozenModel):
 
 
 class AnalyticsOperationLimits(_FrozenModel):
-    """Caller-supplied positive limits; no unapproved candidate SLO is baked in."""
+    """Server-supplied limits that may lower, but never exceed, hard ceilings."""
 
-    deadline_seconds: float = Field(gt=0)
-    max_rows: int = Field(ge=1)
-    max_bytes: int = Field(ge=1)
-    max_page_size: int = Field(ge=1)
+    deadline_seconds: float = Field(gt=0, le=10.0)
+    max_rows: int = Field(ge=1, le=10_000)
+    max_bytes: int = Field(ge=1, le=10 * 1024 * 1024)
+    max_page_size: int = Field(ge=1, le=1_000)
     max_fields: int = Field(ge=1)
     max_filters: int = Field(ge=0)
 
@@ -622,6 +628,8 @@ def validate_query_page(
         raise ContractViolation(ContractViolationCode.RESOURCE_MISMATCH)
     if page.columns != expected_columns:
         raise ContractViolation(ContractViolationCode.RESULT_SHAPE)
+    if page.encoded_bytes != page.canonical_payload_bytes():
+        raise ContractViolation(ContractViolationCode.RESULT_BYTES_MISMATCH)
     expected = set(expected_columns)
     for row in page.rows:
         actual = {field.field_id for field in row.fields}
