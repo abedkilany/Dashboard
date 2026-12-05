@@ -26,10 +26,10 @@ class MappingCase:
 CASES = (
     MappingCase(
         "manual-authorized-approval",
-        "tenant-a has an authorized editor; mapping m-a is draft at rev 1",
+        "mapping decision authorizer grants mapping.approve to current tenant-a subject for m-a rev 1 and target-a",
         "approve m-a rev 1 with current CAS token and matching fingerprint",
         "approved immutable rev 1 and one atomic audit decision",
-        "actor, tenant, source, target and fingerprint are revalidated at commit",
+        "subject, tenant, source/revision, mapping/revision, target and fingerprint are revalidated at commit",
     ),
     MappingCase(
         "suggestion-is-untrusted",
@@ -61,24 +61,31 @@ CASES = (
     ),
     MappingCase(
         "role-cannot-decide",
-        "tenant-a actor has read-only role",
+        "tenant-a subject has no mapping.approve or mapping.reject grant",
         "approve or reject a draft",
         "authorization denial; prior state unchanged",
-        "role authorization checked before commit",
+        "authorization comes from the server-side action authorizer, not a role label",
     ),
     MappingCase(
-        "owner-and-editor-policy-is-explicit",
-        "tenant-a has an editor and a distinct owner role",
-        "attempt each decision under the documented decision policy",
-        "only the documented authorized roles can decide; actor role is audited",
-        "role is server-derived and cannot be supplied by the caller",
+        "role-labels-do-not-grant-actions",
+        "tenant-a actor presents owner/editor labels but authorizer has no decision grant",
+        "attempt mapping.approve and mapping.reject using caller role labels",
+        "both actions are denied unless authoritative policy independently grants each action",
+        "caller role/owner labels are never authority; labels matter only as authorizer policy inputs",
     ),
     MappingCase(
         "role-revoked-before-commit",
-        "tenant-a editor loses decision role after reading a draft",
+        "tenant-a subject loses mapping.approve after reading a draft",
         "submit approval after role revocation",
         "authorization denial and unchanged mapping state",
-        "current authorization is rechecked atomically at decision commit",
+        "current mapping.approve grant is rechecked for subject and exact resource tuple at commit",
+    ),
+    MappingCase(
+        "decision-grant-bound-to-resource-tuple",
+        "authorizer grants mapping.approve for tenant-a source rev 4 mapping m-a rev 1 target-a",
+        "attempt approval for source rev 5, mapping rev 2, or target-b",
+        "each resource-tuple mismatch is denied without state change",
+        "a grant cannot be replayed across source, mapping revision, or platform target",
     ),
     MappingCase(
         "target-missing-or-unauthorized",
