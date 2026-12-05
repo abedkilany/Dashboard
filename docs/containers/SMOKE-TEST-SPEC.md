@@ -4,7 +4,8 @@ Authored specification only. These steps were not executed. Owner authorization
 is required before any build, container startup, smoke check, or other
 validation. Use a disposable project name and synthetic-only data.
 
-The guarded proposal targets code/test SHA
+The guarded proposal target SHA is pending W3 manager integration; the
+pre-W3 code/test snapshot was
 `d44284269262c1c5fef82e8dd03d29f14ee0d48a`. The harness checks the generated
 healthy and unhealthy Compose project names for existing containers, volumes,
 and networks by Compose project label before it takes cleanup ownership or
@@ -14,8 +15,10 @@ to resources created by the current invocation.
 ## Preparation
 
 1. Use the pinned Docker Engine `29.10.1` and Docker Compose `5.8.1` versions
-   recorded in [DEV-STACK.md](DEV-STACK.md). Confirm the host can use the
-   pinned `linux/amd64` images; do not substitute a floating toolchain.
+   recorded in [DEV-STACK.md](DEV-STACK.md). Use a dedicated local disposable
+   Docker context; never point the CLI at a shared, remote, or production daemon.
+   Confirm the host can use the pinned `linux/amd64` images; do not substitute
+   a floating toolchain.
 2. The runner creates a temporary synthetic environment file and password
    file outside the repository with restrictive permissions. Never put a
    password in an environment value, command argument, repository file, log,
@@ -40,7 +43,7 @@ After personal, explicit owner authorization for this exact smoke suite and a
 full commit SHA, run from the repository root without shell tracing or `bash -x`:
 
 ```sh
-tests/containers/run-smoke.sh --authorized-sha d44284269262c1c5fef82e8dd03d29f14ee0d48a
+tests/containers/run-smoke.sh --authorized-sha <FULL_FINAL_INTEGRATION_SHA>
 ```
 
 The harness rejects a different or dirty checkout, verifies the documented

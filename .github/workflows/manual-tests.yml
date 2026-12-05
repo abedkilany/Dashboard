@@ -85,5 +85,6 @@ jobs:
 
       - name: Run Flutter tests
         if: inputs.suite == 'flutter' || inputs.suite == 'all'
+        working-directory: apps/dashboard
         shell: bash
-        run: flutter test apps/dashboard/test
+        run: flutter test test
