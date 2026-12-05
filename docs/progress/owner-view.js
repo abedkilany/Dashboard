@@ -5,7 +5,8 @@ const TASKS={"P01-T01":"تأسيس المشروع وقواعد العمل","P01-
 const PHASES=["تأسيس المشروع","الاتصال بقواعد البيانات","اكتشاف البيانات وربطها","المزامنة والتحليل","المؤشرات والتحليلات","بناء لوحات الأعمال","الأمان والجودة","التكامل والنشر","الجاهزية النهائية"];
 const STATUS={accepted:"معتمدة نهائياً",implemented:"منجزة برمجياً",reviewed:"أنهى المراجعة",completed:"أنهى المهمة",in_progress:"قيد التنفيذ",assigned:"مكلّف بالعمل",delivered:"مسلّمة للمراجعة",blocked:"متوقفة بسبب عقبة",ready:"جاهزة للتنفيذ",planned:"بانتظار التبعيات",stale:"تقرير قديم",cleared:"أنهى التكليف الحالي",expired:"لا يوجد تقرير حديث",active:"قيد العمل",Open:"مفتوحة","Closed completed":"معتمدة نهائياً","Not scheduled":"غير مجدولة"};
 const FINAL_TASKS={"W01F-W1":"دمج التأسيس مع الفرع الرئيسي","W01F-W2":"توحيد لوحة المتابعة","W01F-W3":"تجهيز القبول النهائي","W01F-W5":"مراجعة التأسيس","W01F-W6":"تدقيق الاختبارات والقبول","W01F-W7":"كتابة اختبار الحاويات اليدوي","W01F-W9":"مراجعة دمج اللوحة","W01F-W10":"تنظيف نظام التقارير","W01F-W11":"مراجعة سلامة اختبار الحاويات","W01F-W12":"تحديث وثائق القبول","W01F-W13":"مراجعة التكامل النهائي","W01F-W14":"كتابة اختبارات التقارير","W01F-W15":"مراجعة التقارير المركزية","W01F-W17":"مراجعة وثائق القبول"};
-const roleOrder={"integration_foundation":1,"progress_dashboard":2,"acceptance_readiness":3,"/root/p01_t03_flutter":1,"/root/p01_t04_fastapi":2,"/root/p01_t07_manual_ci":3};
+const roleOrder={"integration_foundation":1,"progress_dashboard":2,"acceptance_readiness":3,"p01_t03_flutter":1,"p01_t04_fastapi":2,"p01_t07_manual_ci":3};
+const roleSlot=id=>roleOrder[String(id||"").replace(/^\/root\//,"")];
 const missionName=id=>id==="W01-FINAL"?"تجهيز إغلاق المرحلة الأولى":id;
 const missionStatus=v=>({active:"قيد التنفيذ",integrated_pending_review:"تم الدمج — المراجعة جارية",integrated_pending_final_review:"تم الدمج — المراجعة النهائية جارية",ready_for_lead_review:"جاهزة لمراجعة المسؤول",awaiting_lead_review:"بانتظار مراجعة المسؤول",completed:"أنهى التكليف",delivered:"سلّم التكليف",cleared:"أنهى التكليف",blocked:"متوقفة",paused:"متوقفة مؤقتاً"})[v]||"حالة بحاجة إلى تحديث";
 const freshMs=120*60*1000;
@@ -29,9 +30,10 @@ export function ownerModel(s,now=Date.now()){
  const managerCurrent=cp?.status==="active"&&isFresh(cp.at,now)&&cp.task_id===t.activity?.currentTaskId;
  const currentMission=t.activity?.mission;
  const manager={name:currentMission?(managerCurrent?missionStatus(currentMission.checkpoint_status):cp?.status==="cleared"?"أنهى التكليف — بانتظار المراجعة":cp?.status==="blocked"||cp?.status==="paused"?missionStatus(cp.status):"لا يوجد تقرير حديث عن نشاط المدير"):managerCurrent?taskName(cp.task_id):cp?.status==="cleared"?"أنهى تكليفه الحالي":cp?"لا يوجد تقرير حديث عن نشاط المدير":"لم يصل تقرير عن المدير",state:managerCurrent?"active":cp?.status==="cleared"?"done":"unknown",at:cp?.at,url:cp?.url};
- const activeRoster=(reg.workers||[]).filter(w=>!currentMission||w.scope_id===currentMission.id).slice().sort((a,b)=>(roleOrder[a.worker_id]||99)-(roleOrder[b.worker_id]||99)||String(a.worker_id).localeCompare(String(b.worker_id)));
- const workers=activeRoster.map((w,i)=>({id:w.worker_id,name:"العامل "+(roleOrder[w.worker_id]||i+1),task:taskName(w.task_id),state:["delivered","reviewed","completed"].includes(w.status)||isFresh(w.timestamp_utc,now)?w.status:"stale",at:w.timestamp_utc,url:w.evidence}));
- const active=workers.filter(w=>["assigned","in_progress"].includes(w.state)).length;
+ const slots=new Map();
+ for(const w of reg.workers||[]){if(currentMission&&w.scope_id!==currentMission.id)continue;const slot=roleSlot(w.worker_id);if(!slot)continue;const previous=slots.get(slot);if(!previous||validTime(w.timestamp_utc)>=validTime(previous.timestamp_utc))slots.set(slot,w);}
+ const workers=[1,2,3].map(slot=>{const w=slots.get(slot);return {id:w?.worker_id,name:"العامل "+slot,task:w?taskName(w.task_id):"لا يوجد تقرير مطابق",state:w?(["delivered","reviewed","completed"].includes(w.status)||isFresh(w.timestamp_utc,now)?w.status:"stale"):"unknown",at:w?.timestamp_utc,url:w?.evidence};});
+ const active=workers.filter(w=>w.state==="in_progress").length;
  const tasks=(q?.tasks||[]).filter(x=>x.phase_id==="P01").map(x=>({id:x.id,name:taskName(x.id),state:x.status,points:x.points,url:x.report_url,unmet:x.unmet_dependencies||[]}));
  const phase=p?.phases?.find(x=>x.id==="P01");
  const blockers=tasks.filter(x=>x.state==="blocked");
@@ -41,38 +43,54 @@ export function ownerModel(s,now=Date.now()){
 function node(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
 function anchor(label,url){const e=node(safe(url)?"a":"span",label);if(safe(url))e.href=url;return e}
 function line(name,value,cls,url){const e=node("div",null,"owner-row");e.append(anchor(name,url),node("span",value,cls||""));return e}
-function tone(v){return ["accepted","implemented","done","reviewed","delivered","completed"].includes(v)?"good":["blocked","stale","unknown"].includes(v)?"warn":["active","assigned","in_progress","ready"].includes(v)?"blue":"muted"}
+function tone(v){return ["accepted","implemented","done","reviewed","delivered","completed"].includes(v)?"good":["blocked","stale","unknown","assigned","paused"].includes(v)?"warn":["active","in_progress","ready"].includes(v)?"blue":"muted"}
+function setTone(id,value){const e=document.getElementById(id);if(e)e.dataset.tone=value;}
 function put(id,text){const e=document.getElementById(id);if(e)e.textContent=text}
 function replace(id,...children){document.getElementById(id)?.replaceChildren(...children)}
 function bar(id,n,d){const e=document.getElementById(id);if(e)e.style.width=Number.isFinite(n)&&Number.isFinite(d)&&d>0?Math.min(100,Math.max(0,100*n/d))+"%":"0%"}
 export function renderOwnerInbox(state,now=Date.now()){
  const o=selectInbox(state,now),title=document.getElementById("owner-attention"),box=document.getElementById("owner-requests");
- if(o.requests.length){title.textContent=o.current?"تحتاج إلى قرارك: "+o.requests.length:"آخر طلبات معروفة: "+o.requests.length;box.className="attention urgent";replace("owner-request-list",...o.requests.map(r=>{const e=node("div",null,"request-card");e.append(node("strong","طلب قرار من المدير"),anchor(r.title,r.url),node("small","التقرير: "+date(r.at)));return e}));put("owner-request-note",o.current?"طلبات مفتوحة مسجلة على GitHub.":"الطلبات محفوظة من آخر قراءة؛ لم نتحقق من التغييرات اللاحقة.");}
- else if(o.current){title.textContent="لا يوجد طلب قرار منك";box.className="attention clear";replace("owner-request-list");put("owner-request-note","تم التحقق من سجل القرارات بشكل مستقل عن الإحصاءات.")}
- else{title.textContent=state?"تعذر تحديث طلبات المدير":"جارٍ التحقق من طلبات المدير";box.className="attention waiting";replace("owner-request-list");put("owner-request-note","لا يمكن تأكيد عدم وجود طلب حتى تصل قراءة حديثة من سجل القرارات.")}
+ if(o.requests.length){title.textContent=o.current?"! مطلوب قرارك: "+o.requests.length:"آخر طلبات معروفة: "+o.requests.length;box.className="status-card attention urgent";replace("owner-request-list",...o.requests.map(r=>{const e=node("div",null,"request-card");e.append(node("strong","طلب قرار من المدير"),anchor(r.title,r.url),node("small","التقرير: "+date(r.at)));return e}));put("owner-request-note",o.current?"طلبات مفتوحة مسجلة على GitHub.":"الطلبات محفوظة من آخر قراءة؛ لم نتحقق من التغييرات اللاحقة.");}
+ else if(o.current){title.textContent="✓ لا يوجد طلب قرار";box.className="status-card attention clear";replace("owner-request-list");put("owner-request-note","تم التحقق من سجل القرارات بشكل مستقل عن الإحصاءات.")}
+ else{title.textContent=state?"تعذر تحديث طلبات المدير":"جارٍ التحقق من طلبات المدير";box.className="status-card attention waiting";replace("owner-request-list");put("owner-request-note","لا يمكن تأكيد عدم وجود طلب حتى تصل قراءة حديثة من سجل القرارات.")}
+ const banner=document.getElementById("owner-live-banner");if(banner){banner.hidden=o.requests.length===0;put("owner-live-banner-text",o.current?"! "+o.requests.length+" طلب قرار":"! طلبات معروفة — لم يتأكد تحديثها");}
  put("owner-freshness",o.at?"آخر بيانات للقرارات: "+date(o.at)+(o.current?"":" · غير مؤكدة حالياً"):"لم تصل قراءة مكتملة لسجل القرارات");
 }
 export function renderOwner(s,now=Date.now()){
  const o=ownerModel(s,now),p=o.p,phase=o.phase;
+ const fresh=s.liveCentral===true&&!o.progressStale&&isFresh(s.fetchedAt,now)&&now-s.fetchedAt<=30*60000;
+ setTone("owner-live-data",fresh?"good":"warn");put("owner-live-data",fresh?"✓ التقرير المركزي محدث · "+date(s.fetchedAt):"◷ آخر بيانات محفوظة — لم يتأكد التحديث · "+date(s.fetchedAt));
  renderOwnerInbox(s.ownerInbox,now);
  put("owner-progress-note",(o.progressStale?"آخر نسبة متاحة — قد لا تشمل أحدث التسليمات":"نسبة الإنجاز وفق الأدلة المسجلة")+" · "+date(o.progressAt));
  put("owner-project-pct",pct(p?.implemented,p?.total));bar("owner-project-bar",p?.implemented,p?.total);
  put("owner-phase-pct",pct(phase?.implemented,phase?.total));bar("owner-phase-bar",phase?.implemented,phase?.total);
- put("owner-accept-pct",pct(p?.accepted,p?.total));put("owner-points",p?p.implemented+" من "+p.total+" نقطة":"البيانات غير متوفرة");
+ put("owner-accept-pct",pct(p?.accepted,p?.total));bar("owner-accept-bar",p?.accepted,p?.total);put("owner-points",p?p.implemented+" من "+p.total+" نقطة":"البيانات غير متوفرة");
  put("owner-phase-points",phase?phase.implemented+" من "+phase.total+" نقطة":"البيانات غير متوفرة");
  const m=o.mission;
- put("owner-wave-label",m?m.id:"W01");
+ const mfresh=fresh&&m&&isFresh(m.at,now);
+ const mb=Array.isArray(m?.blockers)?m.blockers:[],blocked=o.workers.filter(w=>w.state==="blocked");
+ const terminal=["completed","delivered","cleared","ready_for_lead_review","awaiting_lead_review","final_delivery","final_delivered"].includes(m?.checkpoint_status);
+ const blockerCount=mb.length||blocked.length;
+ setTone("owner-blocker-card",!mfresh||blockerCount?"warn":"good");
+ put("owner-blocker-count",mfresh?String(blockerCount):"—");
+ put("owner-blocker-headline",!mfresh?"◷ غير مؤكدة":blockerCount?"⚠ توجد عقبات":"✓ لا عقبات مسجلة");
+ replace("owner-blockers",...(mb.length?mb.map(x=>node("p",typeof x==="string"?x:String(x?.summary||"عقبة مسجلة"),"warn")):blocked.length?blocked.map(w=>line(w.name,w.task,"warn",w.url)):[node("p",mfresh?"لا توجد عقبات مسجلة في التكليف الحالي.":"بانتظار تقرير حديث.","muted")]));
+ const waiting=o.workers.filter(w=>["assigned","blocked","stale","unknown","paused"].includes(w.state)).length;
+ setTone("owner-team-card",!mfresh||waiting?"warn":terminal?"good":o.active?"blue":"muted");
+ put("owner-team-headline",!mfresh?"◷ حالة غير مؤكدة":terminal?"✓ التكليف منتهٍ":waiting?"⚠ يوجد انتظار":o.active?"● العمل جارٍ":"◷ بانتظار تكليف");
+ put("owner-team-note",!mfresh?"آخر تقارير محفوظة":o.active+" عمال قيد التنفيذ · "+waiting+" انتظار / غير مؤكد");
+ setTone("owner-mission-card",!mfresh||m?.checkpoint_status==="blocked"||m?.checkpoint_status==="paused"?"warn":terminal?"good":"blue");
+ put("owner-wave-label",m?m.id:"—");
  put("owner-mission-title",m?missionName(m.id):"بانتظار مهمة جديدة");
  put("owner-mission-status",m?(!isFresh(m.at,now)?"آخر تقرير قديم — "+missionStatus(m.checkpoint_status):missionStatus(m.checkpoint_status)):"لا يوجد تكليف مستقل مسجل");
  put("owner-mission-count",m?.registered>0?m.delivered+" / "+m.registered:"—");
  bar("owner-mission-bar",m?.delivered,m?.registered);
- put("owner-mission-note",m?"عدد المهام المسجلة التي سلّمت أو روجعت؛ العدد قد يتغير مع التكليفات الجديدة. آخر تقرير: "+date(m.at):"لا يتغير تقدم المشروع أثناء مراجعة عمل مكتمل.");
+ put("owner-mission-note",m?"المسلّمة / المسجلة · آخر تقرير: "+date(m.at):"لا يتغير تقدم المشروع أثناء مراجعة عمل مكتمل.");
  replace("owner-mission-tasks",...(m?.tasks||[]).map(x=>line(taskName(x.id)+" · "+x.id,status(x.status),tone(x.status),x.evidence)));
  put("owner-manager",o.manager.name);document.getElementById("owner-manager").className=tone(o.manager.state);
  put("owner-manager-time","آخر تقرير: "+date(o.manager.at));replace("owner-manager-link",anchor("تقرير المدير",o.manager.url||BASE+"issues/11"));
- put("owner-active-workers",o.workers.length?o.active+" / "+(o.mission?.expected_workers||3):"—");
- replace("owner-workers",...(o.workers.length?o.workers.map(w=>{const e=node("div",null,"worker-tile");e.append(node("strong",w.name),node("span",w.task),node("span",status(w.state),tone(w.state)),node("small",date(w.at)),anchor("التقرير",w.url));return e}):[node("p","لا توجد تقارير حديثة عن العمال","muted")]));
- replace("owner-blockers",...(o.blockers.length?o.blockers.map(x=>line(x.name,"متوقفة بسبب عقبة","warn",x.url)):[node("p",o.tasks.length?"لا توجد مهام موسومة كمتوقفة في آخر سجل.":"حالة العقبات غير متوفرة.","muted")]));
+ put("owner-active-workers",mfresh?o.active+" / 3":"— / 3");setTone("owner-manager-tile",fresh?tone(o.manager.state):"warn");
+ replace("owner-workers",...(o.workers.length?o.workers.map(w=>{const e=node("div",null,"worker-tile");e.dataset.tone=fresh?tone(w.state):"warn";e.append(node("strong",w.name),node("span",w.task),node("span",(fresh?"":"آخر تقرير · ")+status(w.state),"worker-status"),node("small",date(w.at)),anchor("التقرير",w.url));return e}):[node("p","لا توجد تقارير حديثة عن العمال","muted")]));
  put("owner-review-note",o.pendingReview.length?o.pendingReview.length+" مهمة منجزة أو مسلّمة تنتظر المراجعة/القبول. هذا ليس طلب موافقة منك بالضرورة.":"القبول النهائي مستقل عن الإنجاز البرمجي.");
  replace("owner-tasks",...(o.tasks.length?o.tasks.map(x=>line(x.name,status(x.state),tone(x.state),x.url)):[node("p","قائمة المهام بانتظار المزامنة.","muted")]));
  replace("owner-phases",...o.phases.map((x,i)=>{const e=node("div",null,"phase-line"),head=line((i+1)+". "+(PHASES[i]||x.name),pct(x.implemented,x.total),tone(x.implemented===x.total?"implemented":"planned"));const b=node("div",null,"owner-bar"),f=node("div",null,"owner-fill");f.style.width=x.total>0?100*x.implemented/x.total+"%":"0%";b.append(f);e.append(head,b);return e}));
