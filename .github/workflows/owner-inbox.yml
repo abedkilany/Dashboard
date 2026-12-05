@@ -7,8 +7,6 @@ on:
       - tools/progress/publish_owner_inbox.py
       - tools/progress/publish_project_state.py
       - docs/roadmap/scope-v1.json
-  pull_request_target:
-    types: [opened, synchronize, reopened, closed]
   issues:
     types: [opened, edited, reopened, closed, labeled, unlabeled, deleted]
   issue_comment:
@@ -25,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main' && github.repository == 'abedkilany/Dashboard' && (github.event_name != 'pull_request_target' || github.event.pull_request.number == 21 || github.event.pull_request.number == 9) && (github.event_name != 'issue_comment' || (github.event.issue.number == 10 || github.event.issue.number == 11))
+    if: github.ref == 'refs/heads/main' && github.repository == 'abedkilany/Dashboard' && (github.event_name != 'issue_comment' || (github.event.issue.number == 10 || github.event.issue.number == 11))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
