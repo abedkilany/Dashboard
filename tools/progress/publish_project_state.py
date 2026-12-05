@@ -81,6 +81,14 @@ def latest(rows, kind, key):
     return out
 
 
+def worker_role(worker_id, roles):
+    """Return the authorized stable role for a bare or exact /root/ ID."""
+    if not isinstance(worker_id,str):
+        return None
+    role=worker_id[6:] if worker_id.startswith("/root/") else worker_id
+    return role if role in roles else None
+
+
 def unchanged(old, head, get):
     if not SHA.fullmatch(str(old)) or not SHA.fullmatch(str(head)):
         return False
@@ -223,7 +231,8 @@ def inventory(sha, get, prior=None):
 
 def mission_state(rows, now):
     """Explicit mission activation governs the active roster; older clouds are history."""
-    checkpoints=sorted((r for r in rows if r.get("type")=="manager_checkpoint"),
+    checkpoints=sorted((r for r in rows if r.get("type")=="manager_checkpoint"
+                        and timestamp(r.get("timestamp_utc"))*1000<=now),
                        key=lambda r:timestamp(r["timestamp_utc"]))
     current=None
     for r in checkpoints:
@@ -246,9 +255,15 @@ def mission_state(rows, now):
     if not current:
         return None
     scoped=[r for r in rows if r.get("type")=="worker" and r.get("scope_id")==current["id"]
-            and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])]
+            and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])
+            and timestamp(r["timestamp_utc"])*1000<=now]
     # Task totals describe recorded assignments, not a fixed completion denominator.
-    assignments=latest(scoped,"worker","task_id")
+    task_rows=scoped
+    if current.get("authorized_worker_roster_present"):
+        roles=set(current.get("authorized_worker_roles",[]))
+        task_rows=[{**r,"worker_id":role} for r in scoped
+                   if (role:=worker_role(r.get("worker_id"),roles)) is not None]
+    assignments=latest(task_rows,"worker","task_id")
     reported_assignments=assignments.copy()
     resolutions=cp_resolutions(current.get("checkpoint"))
     for task_id,resolution in resolutions.items():
@@ -294,7 +309,9 @@ def cp_resolutions(checkpoint):
 def team(rows, mission, progress, now, mission_id="W01", mission_leaf_ids=()):
     allowed={"scope_id","worker_id","task_id","status","timestamp_utc","assigned_at_utc","delivered_at_utc","evidence"}
     current=mission_state(rows,now)
-    scoped=[r for r in rows if r.get("scope_id")==current["id"] and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])] if current else rows
+    scoped=[r for r in rows if r.get("type")=="worker" and timestamp(r["timestamp_utc"])<=now/1000
+            and (not current or (r.get("scope_id")==current["id"]
+                                 and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"]))) ]
     roles=current.get("authorized_worker_roles",[]) if current else []
     if current and current.get("authorized_worker_roster_present"):
         # The checkpoint roster is the authority. Collapse path-prefixed aliases
@@ -304,9 +321,8 @@ def team(rows, mission, progress, now, mission_id="W01", mission_leaf_ids=()):
         for row in scoped:
             if row.get("type")!="worker" or not isinstance(row.get("worker_id"),str):
                 continue
-            worker_id=row["worker_id"]
-            canonical=worker_id[6:] if worker_id.startswith("/root/") else worker_id
-            if canonical not in role_set:
+            canonical=worker_role(row.get("worker_id"),role_set)
+            if canonical is None:
                 continue
             prior=by_role.get(canonical)
             if prior is None or timestamp(row["timestamp_utc"])>=timestamp(prior["timestamp_utc"]):
@@ -316,14 +332,15 @@ def team(rows, mission, progress, now, mission_id="W01", mission_leaf_ids=()):
                  for role in roles]
     else:
         workers=[{k:v for k,v in r.items() if k in allowed} for r in latest(scoped,"worker","worker_id").values()]
-    events=[{k:v for k,v in r.items() if k in allowed} for r in rows if r.get("type")=="worker"]
+    events=[{k:v for k,v in r.items() if k in allowed} for r in rows
+            if r.get("type")=="worker" and timestamp(r["timestamp_utc"])<=now/1000]
     cp=None
     for c in sorted(mission,key=lambda x:x.get("created_at","")):
         if c.get("user",{}).get("login")!="abedkilany":
             continue
         body=c.get("body","")
         at=timestamp(c.get("created_at"))
-        if at is None:
+        if at is None or at*1000>now:
             continue
         m=re.search(r"(?im)^\s*(?:[-*]\s*)?\*{0,2}Manager active\*{0,2}:\*{0,2}\s*\x60?(none|clear|P\d{2}-T\d{2}-L\d{2})\x60?\s*$",body)
         if m and re.search(r"(?im)^#{1,4}\s+"+re.escape(mission_id)+r"\s+manager checkpoint\b",body):

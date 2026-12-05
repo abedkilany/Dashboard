@@ -92,6 +92,64 @@ class MissionTests(unittest.TestCase):
         self.assertEqual({t["reported_status"] for t in mission["tasks"] if t["reported_status"]},
                          {"in_progress","reviewed"})
 
+    def test_authorized_roster_excludes_unapproved_task_rows_and_preserves_legacy_mode(self):
+        roles=["integration_foundation","progress_dashboard","acceptance_readiness"]
+        rows=[{**checkpoint("W01-FINAL",T1),"authorized_worker_roles":roles},
+              worker("W01-FINAL","integration_foundation","W01F-W1","reviewed",T2),
+              worker("W01-FINAL","unapproved_worker","W01F-UNAPPROVED","delivered",T3)]
+
+        mission=p.mission_state(rows,NOW)
+
+        self.assertEqual((mission["registered"],mission["delivered"],mission["reported_delivered"]),(1,1,1))
+        self.assertEqual([task["worker_id"] for task in mission["tasks"]],["integration_foundation"])
+        legacy=p.mission_state([checkpoint("W01-FINAL",T1),
+                                worker("W01-FINAL","legacy_worker","W01F-LEGACY","delivered",T2)],NOW)
+        self.assertEqual((legacy["registered"],legacy["delivered"]),(1,1))
+
+    def test_future_worker_and_checkpoint_reports_do_not_enter_mission_counts(self):
+        roles=["integration_foundation","progress_dashboard","acceptance_readiness"]
+        future="2026-12-05T15:00:00Z"
+        rows=[{**checkpoint("W01-FINAL",T1),"authorized_worker_roles":roles},
+              worker("W01-FINAL","integration_foundation","W01F-W1","reviewed",T2),
+              worker("W01-FINAL","progress_dashboard","W01F-W2","in_progress",future),
+              checkpoint("W01-FINAL",future,"completed")]
+
+        mission=p.mission_state(rows,NOW)
+        workers,events,activity=p.team(rows,[],{},NOW)
+
+        self.assertEqual((mission["checkpoint_status"],mission["registered"],mission["delivered"]),("active",1,1))
+        self.assertEqual([w["worker_id"] for w in workers],["integration_foundation"])
+        self.assertEqual([e["task_id"] for e in events],["W01F-W1"])
+        self.assertEqual(activity["managerCheckpoint"]["status"],"active")
+
+    def test_distinct_authorized_followup_task_grows_mission_denominator(self):
+        roles=["integration_foundation","progress_dashboard","acceptance_readiness"]
+        rows=[{**checkpoint("W01-FINAL",T1),"authorized_worker_roles":roles},
+              worker("W01-FINAL","integration_foundation","W01F-W1","reviewed",T2),
+              worker("W01-FINAL","progress_dashboard","W01F-CORR-NEW","in_progress",T3)]
+
+        mission=p.mission_state(rows,NOW)
+
+        self.assertEqual((mission["registered"],mission["delivered"]),(2,1))
+        self.assertEqual({task["id"] for task in mission["tasks"]},{"W01F-W1","W01F-CORR-NEW"})
+
+    def test_invalid_or_nonexistent_task_resolutions_do_not_change_counts(self):
+        roles=["integration_foundation","progress_dashboard","acceptance_readiness"]
+        rows=[{**checkpoint("W01-FINAL",T1),"authorized_worker_roles":roles},
+              worker("W01-FINAL","integration_foundation","W01F-W1","in_progress",T2),
+              worker("W01-FINAL","progress_dashboard","W01F-CORR-NEW","assigned",T3),
+              {**checkpoint("W01-FINAL",T3,"active"),"task_resolutions":[
+                  {"task_id":"W01F-W1","status":"blocked","evidence":"https://github.com/abedkilany/Dashboard/issues/10#issuecomment-1"},
+                  {"task_id":"W01F-CORR-NOT-RECORDED","status":"reviewed","evidence":"https://github.com/abedkilany/Dashboard/issues/10#issuecomment-2"},
+                  {"task_id":"../W01F-W1","status":"reviewed","evidence":"https://github.com/abedkilany/Dashboard/issues/10#issuecomment-3"},
+                  {"task_id":"W01F-CORR-NEW","status":"reviewed","evidence":"https://example.invalid/issues/10#issuecomment-4"}] }]
+
+        mission=p.mission_state(rows,NOW)
+
+        self.assertEqual((mission["registered"],mission["delivered"],mission["reported_delivered"]),(2,0,0))
+        self.assertEqual({task["status"] for task in mission["tasks"]},{"in_progress","assigned"})
+        self.assertTrue(all(task["reported_status"]==task["status"] for task in mission["tasks"]))
+
     def test_future_dated_in_progress_worker_is_not_active(self):
         scope={"phases":[{"id":"P01","name":"Foundation","leaves":[
             {"id":"P01-T03-L01","points":10,"depends_on":[]}
