@@ -7,7 +7,7 @@
 - W04 branch: `integration/w04-sync-analytics`, created directly from that SHA.
 - Starting progress: 360/1,000 development points; 25/1,000 final acceptance points.
 - W04 target after review/integration: 530/1,000 development points. Acceptance remains separate.
-- Current integration head: `a17575bba29411d3adc5451f8296bb213eca2462`; draft stacked PR #57 targets W03 at the exact baseline above.
+- Current integration head: `86111e90449ab1a0341b015102ec3c76aaf3898f`; draft stacked PR #57 targets W03 at the exact baseline above.
 - Current reviewed W04 progress: 55/170 mission points; 415/1,000 overall implementation points; final acceptance remains 25/1,000.
 - W03 development closure: Issue #53 / PR #54. All previous implementation PRs stay open and unmerged.
 - Tests, discovery, builds, lint, type checks, benchmarks, CI, database/container work and live-source work are prohibited. All test execution is `NOT_RUN`.
@@ -32,7 +32,7 @@ Dependency sequence: completed P01/P02/P03 prerequisites → P07-T04 → (P07-T0
 
 ## Initial worker and manager ledger
 
-Checkpoint timestamp: `2026-12-05T20:17:47Z`.
+Checkpoint timestamp: `2026-12-05T20:19:55Z`.
 
 Manager model selection/runtime evidence: this execution context does not expose a manager model selection or runtime identity. No explicit manager `gpt-6-luna` selection is claimed; runtime is `RUNTIME_UNVERIFIED`. All three worker launches explicitly requested `gpt-6-luna` and were accepted; each worker runtime remains `RUNTIME_UNVERIFIED`. No alternative model was selected.
 
