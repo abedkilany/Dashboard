@@ -32,7 +32,9 @@ Dependency sequence: completed P01/P02/P03 prerequisites → P07-T04 → (P07-T0
 
 ## Initial worker and manager ledger
 
-Checkpoint timestamp: `2026-12-05T19:57:04Z`.
+Checkpoint timestamp: `2026-12-05T20:03:18Z`.
+
+Manager model selection/runtime evidence: this execution context does not expose a manager model selection or runtime identity. No explicit manager `gpt-6-luna` selection is claimed; runtime is `RUNTIME_UNVERIFIED`. All three worker launches explicitly requested `gpt-6-luna` and were accepted; each worker runtime remains `RUNTIME_UNVERIFIED`. No alternative model was selected.
 
 | Worker | Current actual assignment/status | Model selection | Runtime identity | Delivery SHA/time |
 |---|---|---|---|---|
@@ -40,7 +42,7 @@ Checkpoint timestamp: `2026-12-05T19:57:04Z`.
 | `progress_dashboard` | P04-T02-L01 (25 pts), in progress; separate reporting configuration PR #59 delivered and manager-reviewed PASS. | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | P04-T02 assignment 2026-12-05T19:51:50Z; base `bab0ba2d25fe70c346c6381c587a41868658595e`; reporting PR head `028f5b319d7ce5e2f582556f258f72503da51c84` |
 | `acceptance_readiness` | P04-T01-L01 comparative ADR delivered and manager-reviewed PASS. Available; P04-T05 readiness map is complete but implementation remains dependency-blocked. | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | P04-T01 delivery `59d883ca9e8a50cc86ef047f04bb8af1389a97b0`, 2026-12-05T19:50:26Z |
 
-Manager status: in progress. Worker assignment and P07-T04/P04-T01/P07-T02 delivery/review evidence are in Issue #56. P07-T04/P04-T01 and the reporting configuration change are documentation/configuration-only; no behavior tests apply. P07-T02 authored three connector regression tests, all `NOT_RUN`. PR #59 is prepared but not merged/deployed; live reporting still follows main configuration.
+Manager status: in progress. Worker assignment and P07-T04/P04-T01/P07-T02 delivery/review evidence are in Issue #56. P07-T04/P04-T01 and the reporting configuration change are documentation/configuration-only; no behavior tests apply. P07-T02 authored three connector regression tests, all `NOT_RUN`. PR #59 is prepared but not merged/deployed; live reporting still follows main configuration. A shared-clone branch-switch race put P07-T04 on integration before review; it was tracked as delivered/unreviewed until review PASS. Subsequent manager integration uses an isolated manager worktree.
 
 ## Next actions
 
