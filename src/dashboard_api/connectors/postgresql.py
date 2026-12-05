@@ -258,7 +258,10 @@ class PostgresConnector(ConnectorOperation):
             "SELECT set_config('statement_timeout', %s, true)",
             (f"{max(1, int(limits.deadline_seconds * 1000))}ms",),
         )
-        fetch_count = min(page_rows + 1, limits.max_rows - offset)
+        # Fetch at most one probe row beyond the global ceiling so the final
+        # permitted page can distinguish an exact-size result from a truncated
+        # one. The probe row is never returned as successful data.
+        fetch_count = page_rows + 1
         if isinstance(request, RowReadRequest):
             assert table_policy is not None
             sql, params = self._build_row_query(
@@ -273,6 +276,7 @@ class PostgresConnector(ConnectorOperation):
                 fetch_count=fetch_count,
                 page_rows=page_rows,
                 offset=offset,
+                row_ceiling=limits.max_rows,
                 limits=limits,
             )
         cursor = await connection.execute(
@@ -290,6 +294,7 @@ class PostgresConnector(ConnectorOperation):
             fetch_count=fetch_count,
             page_rows=page_rows,
             offset=offset,
+            row_ceiling=limits.max_rows,
             limits=limits,
         )
 
@@ -300,6 +305,7 @@ class PostgresConnector(ConnectorOperation):
         fetch_count: int,
         page_rows: int,
         offset: int,
+        row_ceiling: int,
         limits: ConnectorLimits,
     ) -> OperationResult:
         names = tuple(column.name for column in (cursor.description or ()))
@@ -323,6 +329,8 @@ class PostgresConnector(ConnectorOperation):
             if result_bytes > limits.max_result_bytes:
                 raise ConnectorError(ConnectorErrorCode.RESULT_LIMIT_EXCEEDED)
             rows.append(row)
+        if has_more and offset + len(rows) >= row_ceiling:
+            raise ConnectorError(ConnectorErrorCode.RESULT_LIMIT_EXCEEDED)
         next_offset = offset + len(rows)
         result = OperationResult(
             rows=tuple(rows),

@@ -244,6 +244,32 @@ def test_row_result_pagination_respects_page_and_total_row_caps() -> None:
     assert connection.calls[-1][1] == (1, 2)
 
 
+def test_global_row_ceiling_detects_one_extra_row_without_silent_truncation() -> None:
+    rows = [(1, "a"), (2, "b"), (3, "c")]
+
+    class RowConnection(FakeConnection):
+        async def execute(self, query: str, params=()):
+            self.calls.append((query, tuple(params)))
+            if query.startswith('SELECT "id", "label"'):
+                return FakeCursor(description=("id", "label"), rows=rows)
+            return FakeCursor()
+
+    connector, _, _ = make_row_connector(RowConnection())
+    request = RowReadRequest(table_name="orders", columns=("id", "label"))
+
+    with pytest.raises(ConnectorError) as too_many:
+        run(
+            connector.read_page(
+                SOURCE,
+                query=request,
+                page_token=None,
+                limits=ConnectorLimits(page_size=2, max_rows=2),
+            )
+        )
+
+    assert too_many.value.code is ConnectorErrorCode.RESULT_LIMIT_EXCEEDED
+
+
 def test_pagination_is_bounded_to_global_row_ceiling() -> None:
     rows = [("public", "t", f"c{i}", i, "text", "YES") for i in range(4)]
     connection = FakeConnection(rows=rows)
