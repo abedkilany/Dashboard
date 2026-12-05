@@ -82,17 +82,25 @@ test("inline snapshot is labeled stale until the central report refreshes", () =
 
 test("Arabic owner view exposes mission status and recorded-task ratio separately", () => {
   assert.match(ui, /project-state\.js\?v=4\.3/);
-  assert.match(ui, /owner-view\.js\?v=4\.4/);
+  assert.match(ui, /owner-view\.js\?v=4\.5/);
   assert.match(index, /ui\.js\?v=4\.4/);
-  assert.match(index, /id="owner-mission-status"/);
-  assert.match(index, /id="owner-mission-status" role="status" aria-live="polite"/);
-  assert.match(index, /id="owner-mission-freshness"/);
-  assert.match(index, /id="owner-mission-ratio"/);
+  const sectionOrder = [
+    index.indexOf('id="owner-requests"'),
+    index.indexOf('id="owner-wave-label"'),
+    index.indexOf('id="owner-mission-section"'),
+    index.indexOf('id="owner-manager-tile"'),
+    index.indexOf('id="owner-blocker-section"'),
+  ];
+  assert.ok(sectionOrder.every((position, i) => position >= 0 && (i === 0 || position > sectionOrder[i - 1])));
+  assert.match(index, /لوحة إدارة المشروع · V4\.3\.1/);
+  assert.match(index, /id="owner-mission-title"/);
+  assert.match(index, /id="owner-mission-count"/);
+  assert.match(index, /id="owner-mission-bar"/);
+  assert.match(index, /id="owner-mission-note"/);
   assert.match(index, /id="owner-mission-tasks"/);
-  assert.match(index, /id="owner-mission-blockers"/);
-  assert.match(index, /المهام المسلّمة \/ المسجلة/);
-  assert.match(index, /هذا المؤشر منفصل عن نقاط التطوير والقبول النهائي للمشروع/);
+  assert.doesNotMatch(index, /class="mission-status-panel"/);
   assert.match(ownerView, /missionModel\(t\.activity\?\.mission,now\)/);
-  assert.match(ownerView, /put\("owner-mission-ratio",mission\?mission\.ratio/);
-  assert.match(ownerView, /put\("owner-mission-freshness",mission\?mission\.freshness/);
+  assert.match(ownerView, /put\("owner-mission-count",mission\?mission\.delivered\+" \/ "\+mission\.registered/);
+  assert.match(ownerView, /mission\.reportedDelivered!==mission\.delivered/);
+  assert.match(ownerView, /روابط أدلة المدير/);
 });

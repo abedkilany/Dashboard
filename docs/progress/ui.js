@@ -1,6 +1,6 @@
 import {formatBytes,freshness,UNAVAILABLE} from "./core.js";
 import {getProjectReport} from "./project-state.js?v=4.3";
-import {renderOwner,renderOwnerInbox} from "./owner-view.js?v=4.4";
+import {renderOwner,renderOwnerInbox} from "./owner-view.js?v=4.5";
 import {collectOwnerInbox} from "./owner-inbox.js?v=4.2";
 const byId=id=>document.getElementById(id);
 let last=JSON.parse(byId("initial-data").textContent),busy=false,hasFreshCentralReport=false;
