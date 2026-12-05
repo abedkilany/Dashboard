@@ -40,10 +40,10 @@ CASES = (
     ),
     MappingCase(
         "explicit-suggestion-approval",
-        "tenant-a editor reviews suggested immutable rev 2",
-        "approve exact revision with its current CAS token",
+        "authorizer grants mapping.approve to current tenant-a subject for source rev 4, mapping m-a rev 2 and target-a",
+        "approve that exact suggested revision with its current CAS token",
         "rev 2 approved with actor and provenance retained",
-        "approval applies only to the exact revision and schema fingerprint",
+        "commit rechecks the exact subject/tenant/source/revision/mapping/revision/target/action tuple and schema fingerprint",
     ),
     MappingCase(
         "edit-creates-child-revision",
