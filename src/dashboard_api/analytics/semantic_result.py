@@ -7,8 +7,10 @@ and timestamps needed to explain where the value came from and how fresh it is.
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime, timezone
+from decimal import Decimal
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -80,6 +82,15 @@ class SemanticResult(_Contract):
     freshness: SemanticFreshness
     invalid_code: str | None = Field(default=None, pattern=_INVALID_CODE)
     provenance: SemanticProvenance
+
+    @field_validator("value")
+    @classmethod
+    def finite_scalar(cls, value: AnalyticsScalar | None) -> AnalyticsScalar | None:
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("non-finite floating point values are unsupported")
+        if isinstance(value, Decimal) and not value.is_finite():
+            raise ValueError("non-finite decimal values are unsupported")
+        return value
 
     @model_validator(mode="after")
     def validate_state(self) -> SemanticResult:

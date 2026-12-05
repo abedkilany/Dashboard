@@ -1,6 +1,7 @@
 """Synthetic semantic result state and lineage cases; authored, NOT_RUN."""
 
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 import pytest
 from pydantic import ValidationError
@@ -133,3 +134,24 @@ def test_provenance_requires_valid_unique_lineage_ids() -> None:
 def test_provenance_rejects_observation_newer_than_freshness_check() -> None:
     with pytest.raises(ValidationError, match="newer than its freshness check"):
         provenance(observed_at=NOW + timedelta(seconds=1))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        Decimal("NaN"),
+        Decimal("Infinity"),
+        Decimal("-Infinity"),
+    ],
+)
+def test_non_finite_numeric_values_are_rejected(value: float | Decimal) -> None:
+    with pytest.raises(ValidationError, match="non-finite"):
+        SemanticResult(
+            state=SemanticValueState.VALUE,
+            value=value,
+            freshness=SemanticFreshness.CURRENT,
+            provenance=provenance(),
+        )
