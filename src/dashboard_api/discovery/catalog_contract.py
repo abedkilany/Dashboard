@@ -21,6 +21,15 @@ class CatalogRequest(BaseModel):
 
 
 class CatalogObjectType(StrEnum):
+    """Catalog kinds enumerated by the bounded adapters.
+
+    PostgreSQL includes tables/partitioned tables, views, materialized views,
+    foreign tables and sequences. SQL Server includes tables, views, external
+    tables, sequences and synonyms. Sequences/synonyms are represented as
+    ``unsupported``. Routine types, indexes, constraints and internal catalog
+    objects are outside this enumerated surface; absence is relative to it.
+    """
+
     TABLE = "table"
     VIEW = "view"
     MATERIALIZED_VIEW = "materialized_view"

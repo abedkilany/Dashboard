@@ -78,7 +78,8 @@ def test_catalog_empty_page_is_absent_and_does_not_claim_unsupported():
 
 def test_empty_exact_scope_is_absent_but_continuation_is_present():
     empty = run(CatalogDiscovery(FakeAdapter()).page(
-        SOURCE, scope=SCOPE, source_revision=1, request=CatalogRequest(schema_name="sales")
+        SOURCE, scope=SCOPE, source_revision=1,
+        request=CatalogRequest(schema_name="sales", object_name="orders")
     ))
     assert empty.state is DiscoveryState.ABSENT
     continued = run(CatalogDiscovery(FakeAdapter([], next_page_token="opaque")).page(

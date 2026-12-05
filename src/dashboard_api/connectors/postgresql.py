@@ -351,7 +351,11 @@ class PostgresConnector(ConnectorOperation):
         self, source: SourceIdentity, *, scope: TenantScope, source_revision: int,
         request: CatalogRequest, page_token: str | None, limits: ConnectorLimits,
     ) -> OperationResult:
-        """Enumerate object summaries under the same server-owned grants as metadata discovery."""
+        """Enumerate pg_class r/p/v/m/f/S under metadata grants; S is unsupported.
+
+        Indexes, TOAST/internal relations and all other pg_class kinds are
+        outside this bounded catalog surface, so absence is relative to it.
+        """
         if source.engine != "postgresql" or source.read_only is not True:
             raise ConnectorError(ConnectorErrorCode.UNSUPPORTED_CAPABILITY)
         if not isinstance(scope, TenantScope) or type(source_revision) is not int or source_revision < 1:

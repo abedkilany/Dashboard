@@ -298,7 +298,7 @@ class SqlServerAdapter:
             "FROM sys.objects AS o "
             "JOIN sys.schemas AS s ON s.schema_id = o.schema_id "
             "JOIN sys.columns AS c ON c.object_id = o.object_id "
-            "WHERE s.name = ? AND o.type IN ('U', 'V', 'ET', 'IF', 'TF', 'FT')"
+            "WHERE s.name = ? AND o.type IN ('U', 'V', 'ET')"
             f"{object_predicate}"
             ") AS catalog_rows WHERE rn > ? ORDER BY rn"
         )
@@ -348,7 +348,11 @@ class SqlServerAdapter:
         self, source: SourceIdentity, *, scope: TenantScope, source_revision: int,
         request: CatalogRequest, page_token: str | None, limits: ConnectorLimits,
     ) -> OperationResult:
-        """Enumerate only configured metadata grants; rows are object summaries."""
+        """Enumerate the explicit catalog surface (U/V/ET/SO/SN) under metadata grants.
+
+        SO sequences and SN synonyms are returned as unsupported; routine types
+        and other sys.objects kinds are outside this catalog contract.
+        """
         if source.engine != "sqlserver" or source.read_only is not True or not isinstance(scope, TenantScope):
             raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
         if type(source_revision) is not int or source_revision < 1:
@@ -411,7 +415,7 @@ class SqlServerAdapter:
             "ORDER BY c.column_id FOR JSON PATH) AS fields_json, "
             "ROW_NUMBER() OVER (ORDER BY s.name, o.name) AS rn "
             "FROM sys.objects AS o JOIN sys.schemas AS s ON s.schema_id=o.schema_id "
-            f"WHERE o.type IN ('U','V','ET','IF','TF','FT') AND {grant_predicate}"
+            f"WHERE o.type IN ('U','V','ET','SO','SN') AND {grant_predicate}"
             ") AS catalog_rows WHERE rn > ? ORDER BY rn"
         )
         deadline, cleanup_reserve = _operation_deadlines(limits)
