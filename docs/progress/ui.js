@@ -1,10 +1,10 @@
-import {refreshPartial,formatBytes,freshness,UNAVAILABLE} from "./core.js";
-import {collectTelemetry} from "./telemetry.js";
-import {renderOwner,renderOwnerInbox} from "./owner-view.js?v=4.1";
+import {formatBytes,freshness,UNAVAILABLE} from "./core.js";
+import {getProjectReport} from "./project-state.js?v=4.2";
+import {renderOwner,renderOwnerInbox} from "./owner-view.js?v=4.2";
 import {collectOwnerInbox} from "./owner-inbox.js?v=4.1";
 const byId=id=>document.getElementById(id);
 let last=JSON.parse(byId("initial-data").textContent),busy=false;
-const cacheKey="dashboard-progress-v4-ar";
+const cacheKey="dashboard-progress-v42-central";
 let inboxState=null,inboxBusy=false;
 const inboxKey="dashboard-owner-inbox-v1";
 try{inboxState=JSON.parse(localStorage.getItem(inboxKey)||"null");}catch{}
@@ -35,7 +35,7 @@ function withReportAge(status,time,stale=reportIsStale(time)){
 }
 function validTaskId(value){return typeof value==="string"&&/^P\d{2}-T\d{2}-L\d{2}$/.test(value);}
 function render(s){
- const {summary,inventory,reports}=s;byId("phase-count").textContent=summary.completed+"/"+summary.total;byId("phase-bar").style.width=(summary.completed/summary.total*100)+"%";const delivered=summary.completed+(reports.delivered&&summary.active&&String(summary.active.title).startsWith("P01-")?1:0);byId("delivery-count").textContent=delivered+"/"+summary.total;byId("delivery-bar").style.width=(delivered/summary.total*100)+"%";byId("phase-note").textContent=summary.completed+" completed issue(s); "+(delivered-summary.completed)+" delivered and awaiting lead review. These are phase parent counts, not weighted project progress.";byId("worker-count").textContent=reports.slots.filter(w=>w&&/Delivered|Manager reviewed/i.test(w.status)).length+"/3";
+ const {summary,inventory,reports}=s;byId("phase-count").textContent=summary.completed+"/"+summary.total;byId("phase-bar").style.width=(summary.completed/summary.total*100)+"%";const delivered=s.telemetry?.queue?.tasks?.filter(x=>x.phase_id==="P01"&&["implemented","accepted"].includes(x.status)).length??summary.completed;byId("delivery-count").textContent=delivered+"/"+summary.total;byId("delivery-bar").style.width=(delivered/summary.total*100)+"%";byId("phase-note").textContent=summary.completed+" completed issue(s); "+(delivered-summary.completed)+" delivered and awaiting lead review. These are phase parent counts, not weighted project progress.";byId("worker-count").textContent=reports.slots.filter(w=>w&&/Delivered|Manager reviewed/i.test(w.status)).length+"/3";
  byId("decision-list").replaceChildren(...summary.decisions.map(i=>row(i.title,"Open",i.html_url,"warn")));byId("decisions").hidden=!summary.decisions.length;
  byId("current-task").replaceChildren(element("span","No current manager task reported","muted"));
  const m=reports.manager;byId("manager").replaceChildren(element("strong","Manager"),m?link(m.text+" · "+when(m.time),m.url):element("span","No current checkpoint","warn"));
@@ -72,7 +72,7 @@ function renderTelemetry(t){
  byId("test-authoring").textContent=p.testApplicabilityUnknown?"Applicability pending on "+p.testApplicabilityUnknown+" tasks":fmtPercent(p.testReviewed,p.testApplicable);
  byId("roadmap-rows").replaceChildren(...p.phases.map(x=>row(x.id+" · "+x.name,x.implemented+"/"+x.total+" pts · "+fmtPercent(x.implemented,x.total),"https://github.com/abedkilany/Dashboard/blob/main/docs/roadmap/scope-v1.json",x.implemented===x.total?"good":"muted")));
  }
- inventoryPanel("main-telemetry",t.main);inventoryPanel("preview-telemetry",t.preview);
+ inventoryPanel("main-telemetry",t.main);inventoryPanel("preview-telemetry",t.preview);if(byId("integration-telemetry"))inventoryPanel("integration-telemetry",t.integration);
  const reg=t.registry||{};const activeWorkers=(reg.workers||[]).filter(w=>["assigned","in_progress"].includes(w.status)&&reportIsFresh(w.timestamp_utc,now));
  byId("worker-count").textContent=activeWorkers.length+"/3 reported active";
  byId("workers").replaceChildren(...(reg.workers||[]).map(w=>{const stale=reportIsStale(w.timestamp_utc,now);return row(w.worker_id,w.task_id+" · "+withReportAge(w.status,w.timestamp_utc,stale),w.evidence,stale||w.status==="blocked"?"warn":activeWorkers.includes(w)?"good":"muted")}));
@@ -103,9 +103,9 @@ function renderTelemetry(t){
  byId("structured-workers").replaceChildren(...(reg.workers||[]).map(w=>{const stale=reportIsStale(w.timestamp_utc,now);return row(w.worker_id+" · "+w.task_id,withReportAge(String(w.status),w.timestamp_utc,stale)+(Number.isFinite(Date.parse(w.assigned_at_utc))&&Number.isFinite(Date.parse(w.delivered_at_utc))?" · "+duration(Date.parse(w.delivered_at_utc)-Date.parse(w.assigned_at_utc))+" elapsed":""),w.evidence,stale?"warn":"muted")}));
  if(!(reg.workers||[]).length)byId("structured-workers").append(element("p","No new structured worker assignments reported","muted"));
 }
-function showStatus(){const el=byId("status");const errors=last.errors||[];const ts=Object.values(last.times||{}).filter(Number.isFinite);const oldest=ts.length?Math.min(...ts):null;el.textContent=(last.source||"Published snapshot")+" · "+(oldest!=null?"oldest source "+when(oldest):"source time unknown")+(errors.length?" · "+errors.join(" / "):"")+(freshness(oldest)==="Stale"?" · STALE DATA":"");el.className=errors.length||last.source!=="Live GitHub"||freshness(oldest)==="Stale"?"warn":"muted";}
-async function refresh(){if(busy)return;busy=true;byId("refresh").disabled=true;try{last=await refreshPartial(last);render(last);showStatus();renderOwnerPage();try{last.telemetry=await collectTelemetry(last.sha,last.telemetry||{});renderTelemetry(last.telemetry);renderOwnerPage();}catch(e){byId("telemetry-health").textContent="Telemetry refresh failed: "+String(e.message||e)+" · last known values retained";last.telemetry={...last.telemetry,errors:["Telemetry refresh failed: "+String(e.message||e)]};renderOwnerPage();}try{localStorage.setItem(cacheKey,JSON.stringify(last));}catch{}}catch(e){last={...last,errors:[String(e.message||e)],source:"Last known data"};showStatus();renderOwnerPage();}finally{busy=false;byId("refresh").disabled=false;}}
+function showStatus(){const el=byId("status");const errors=last.errors||[];const ts=Object.values(last.times||{}).filter(Number.isFinite);const oldest=ts.length?Math.min(...ts):null;el.textContent=(last.source||"Published snapshot")+" · "+(oldest!=null?"oldest source "+when(oldest):"source time unknown")+(errors.length?" · "+errors.join(" / "):"")+(freshness(oldest)==="Stale"?" · STALE DATA":"");el.className=errors.length||last.source!=="Central GitHub report"||freshness(oldest)==="Stale"?"warn":"muted";}
+async function refresh(){if(busy)return;busy=true;byId("refresh").disabled=true;try{const next=await getProjectReport();if(next.fetchedAt>=last.fetchedAt||last.source!=="Central GitHub report"){last=next;}render(last);renderTelemetry(last.telemetry);showStatus();renderOwnerPage();try{localStorage.setItem(cacheKey,JSON.stringify(last));}catch{}}catch(e){last={...last,errors:["Central project report: "+String(e.message||e)],source:"Last known central report",telemetry:{...last.telemetry,progressReconciliationPending:true}};showStatus();renderOwnerPage();}finally{busy=false;byId("refresh").disabled=false;}}
 renderOwnerInbox(inboxState);refreshInbox();setInterval(()=>{if(!document.hidden)refreshInbox();},60000);
 byId("refresh").addEventListener("click",()=>{refreshInbox();refresh();});
 try{render(last);renderTelemetry(last.telemetry);showStatus();renderOwnerPage();}catch(e){byId("telemetry-health").textContent="Initial telemetry render incomplete: "+String(e.message||e);}
-refresh();setInterval(()=>{if(!document.hidden)refresh();},300000);document.addEventListener("visibilitychange",()=>{if(!document.hidden){refreshInbox();if(!last||Date.now()-last.fetchedAt>300000)refresh();}});
+refresh();setInterval(()=>{if(!document.hidden)refresh();},60000);document.addEventListener("visibilitychange",()=>{if(!document.hidden){refreshInbox();if(!last||Date.now()-last.fetchedAt>60000)refresh();}});
