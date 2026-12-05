@@ -9,12 +9,12 @@ validation. Use a disposable project name and synthetic-only data.
 1. Use the pinned Docker Engine `29.10.1` and Docker Compose `5.8.1` versions
    recorded in [DEV-STACK.md](DEV-STACK.md). Confirm the host can use the
    pinned `linux/amd64` images; do not substitute a floating toolchain.
-2. Copy `.env.example` to `.env`; create a local `.secrets/` directory and a
-   synthetic development password file with owner-only permissions. Never put
-   the password in `.env`, a command argument, this repository, logs, or issue
-   comments.
-3. Use a fresh disposable Compose project so the named database volume is
-   isolated. Do not use or import real data.
+2. The runner creates a temporary synthetic environment file and password
+   file outside the repository with restrictive permissions. Never put a
+   password in an environment value, command argument, repository file, log,
+   or issue comment.
+3. The runner generates unique Compose project names and loopback ports for
+   fresh disposable volumes. Do not use or import real data.
 
 ## Cases
 
@@ -27,20 +27,30 @@ validation. Use a disposable project name and synthetic-only data.
 | C5 | Secret and network boundary | Inspect API container environment and published ports; inspect the DB secret mount metadata without printing its contents. | API contains no database password or URL; the password is delivered only as a file-backed Postgres secret; API and Postgres host ports bind only to loopback. |
 | C6 | Ongoing dependency-health limitation | After successful startup, make the disposable DB unhealthy while leaving the API process alive. | Compose reports DB unhealthy; API liveness may remain healthy because no application readiness/dependency probe exists. Treat this as the documented current boundary, not end-to-end readiness. |
 
-## Suggested command sequence (not run)
+## Owner-authorized runner (not run)
+
+After personal, explicit owner authorization for this exact smoke suite and a
+full commit SHA, run from the repository root without shell tracing or `bash -x`:
 
 ```sh
-docker compose --project-name dashboard-smoke up --build -d
-docker compose --project-name dashboard-smoke ps
-curl --fail --silent --show-error "http://127.0.0.1:${DASHBOARD_API_PORT:-8000}/api/v1/health"
-docker compose --project-name dashboard-smoke down --volumes
+tests/containers/run-smoke.sh --authorized-sha <FULL_AUTHORIZED_COMMIT_SHA>
 ```
 
-For C4, add `-f tests/containers/compose-db-unhealthy.override.yaml` to the
-Compose commands and use a different disposable project name. The override
-exists only to exercise Compose's startup dependency gate; it is not part of
-the default stack. Cleanup commands must target only the disposable synthetic
-project and volume.
+The harness rejects a different or dirty checkout, verifies the documented
+Docker Engine/Compose versions, and runs C1–C6 against generated project names
+and a temporary synthetic file-backed secret. Do not enable shell tracing or
+print the temporary environment/password file; logs must not contain secret
+contents. Its revision argument binds the
+run to a SHA but is not itself owner authorization. It uses a separate project
+for the unhealthy-DB dependency case and removes only those generated projects
+and their volumes. It never dispatches CI and is not referenced by an automatic
+workflow. If cleanup fails, it retains the temporary configuration and reports
+the generated project names so only those resources can be cleaned up.
+
+Estimated duration is 5–15 minutes with the pinned images already available,
+or 10–20 minutes when image pulls and the API image build are needed. The
+required host dependencies and revision-specific authorization proposal are
+listed in `docs/roadmap/phase-01-owner-test-execution-proposal.md`.
 
 This specification does not authorize execution. Results remain `NOT_RUN`
 until the owner grants scoped authorization for an exact revision and run.
