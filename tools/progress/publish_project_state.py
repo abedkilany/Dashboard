@@ -13,7 +13,7 @@ REF = re.compile(r"^integration/[A-Za-z0-9][A-Za-z0-9._/-]*$")
 NOTE = re.compile(r"^" + re.escape(WEB) + r"issues/(\d+)#issuecomment-(\d+)$")
 REPORTING = {".github/workflows/owner-inbox.yml", "tools/progress/publish_owner_inbox.py",
              "tools/progress/publish_project_state.py", "tools/progress/tests/test_owner_inbox_publisher.py",
-             "tools/progress/tests/test_project_state_publisher.py"}
+             "tools/progress/tests/test_project_state_publisher.py", "tools/progress/tests/test_mission_team.py"}
 EXT = {".py", ".dart", ".js", ".mjs", ".ts", ".tsx", ".sql", ".java", ".kt", ".swift", ".go", ".rs", ".cpp", ".c", ".h"}
 TEXT = EXT | {".md", ".json", ".yaml", ".yml", ".toml", ".ini", ".txt", ".html", ".css", ".arb", ".lock"}
 
