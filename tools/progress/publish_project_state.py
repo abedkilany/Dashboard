@@ -11,6 +11,7 @@ SHA = re.compile(r"^[0-9a-f]{40}$")
 LEAF = re.compile(r"^P\d{2}-T\d{2}-L\d{2}$")
 REF = re.compile(r"^integration/[A-Za-z0-9][A-Za-z0-9._/-]*$")
 NOTE = re.compile(r"^" + re.escape(WEB) + r"issues/(\d+)#issuecomment-(\d+)$")
+AUTHORIZED_WORKER_ROLES=("integration_foundation","progress_dashboard","acceptance_readiness")
 REPORTING = {".github/workflows/owner-inbox.yml", "tools/progress/publish_owner_inbox.py",
              "tools/progress/publish_project_state.py", "tools/progress/tests/test_owner_inbox_publisher.py",
              "tools/progress/tests/test_project_state_publisher.py", "tools/progress/tests/test_reporting_sources.py",
@@ -230,14 +231,16 @@ def mission_state(rows, now):
         if isinstance(name,str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}",name) and name!="DASHBOARD-DEV-v1":
             if not current or current["id"]!=name:
                 current={"id":name,"activated_at":r["timestamp_utc"],"checkpoint":r,
-                         "authorized_worker_roles":[]}
+                         "authorized_worker_roles":[],"authorized_worker_roster_present":False}
             else:
                 current["checkpoint"]=r
             roles=r.get("authorized_worker_roles")
-            if (isinstance(roles,list)
-                    and all(isinstance(role,str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}",role) for role in roles)
-                    and len(roles)==len(set(roles))):
-                current["authorized_worker_roles"]=roles
+            if "authorized_worker_roles" in r:
+                current["authorized_worker_roster_present"]=True
+                if (isinstance(roles,list) and len(roles)==len(AUTHORIZED_WORKER_ROLES)
+                        and all(isinstance(role,str) for role in roles)
+                        and set(roles)==set(AUTHORIZED_WORKER_ROLES)):
+                    current["authorized_worker_roles"]=list(AUTHORIZED_WORKER_ROLES)
         elif current and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"]):
             current["checkpoint"]=r
     if not current:
@@ -293,7 +296,7 @@ def team(rows, mission, progress, now, mission_id="W01", mission_leaf_ids=()):
     current=mission_state(rows,now)
     scoped=[r for r in rows if r.get("scope_id")==current["id"] and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])] if current else rows
     roles=current.get("authorized_worker_roles",[]) if current else []
-    if roles:
+    if current and current.get("authorized_worker_roster_present"):
         # The checkpoint roster is the authority. Collapse path-prefixed aliases
         # to their exact stable role ID; never choose a subset by row order.
         by_role={}
@@ -308,8 +311,9 @@ def team(rows, mission, progress, now, mission_id="W01", mission_leaf_ids=()):
             prior=by_role.get(canonical)
             if prior is None or timestamp(row["timestamp_utc"])>=timestamp(prior["timestamp_utc"]):
                 by_role[canonical]=row
-        workers=[{**{k:v for k,v in row.items() if k in allowed},"worker_id":role}
-                 for role,row in by_role.items()]
+        workers=[({**{k:v for k,v in by_role[role].items() if k in allowed},"worker_id":role}
+                  if role in by_role else {"scope_id":current["id"],"worker_id":role,"status":"unreported"})
+                 for role in roles]
     else:
         workers=[{k:v for k,v in r.items() if k in allowed} for r in latest(scoped,"worker","worker_id").values()]
     events=[{k:v for k,v in r.items() if k in allowed} for r in rows if r.get("type")=="worker"]

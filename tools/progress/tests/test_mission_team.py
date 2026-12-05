@@ -59,6 +59,19 @@ class MissionTests(unittest.TestCase):
         self.assertEqual(len(workers),3)
         self.assertTrue(all(w["status"]=="reviewed" for w in workers))
 
+    def test_missing_role_is_unreported_and_unapproved_rosters_are_rejected(self):
+        roles=["integration_foundation","progress_dashboard","acceptance_readiness"]
+        rows=[{**checkpoint("W01-FINAL",T1),"authorized_worker_roles":roles},
+              worker("W01-FINAL",roles[0],"W01F-W1","in_progress",T2)]
+
+        workers,_,_=p.team(rows,[],{},NOW)
+
+        self.assertEqual([w["worker_id"] for w in workers],roles)
+        self.assertEqual({w["status"] for w in workers},{"in_progress","unreported"})
+        rejected=[{**checkpoint("W01-FINAL",T1),"authorized_worker_roles":["unexpected_role"]},
+                  worker("W01-FINAL","unexpected_role","W01F-W1","in_progress",T2)]
+        self.assertEqual(p.team(rejected,[],{},NOW)[0],[])
+
     def test_evidence_linked_task_resolution_preserves_reported_22_of_25(self):
         roles=["integration_foundation","progress_dashboard","acceptance_readiness"]
         rows=[{**checkpoint("W01-FINAL",T1),"authorized_worker_roles":roles}]
