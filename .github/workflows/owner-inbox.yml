@@ -6,6 +6,7 @@ on:
       - .github/workflows/owner-inbox.yml
       - tools/progress/publish_owner_inbox.py
       - tools/progress/publish_project_state.py
+      - docs/progress/reporting-sources.json
       - docs/roadmap/scope-v1.json
   issues:
     types: [opened, edited, reopened, closed, labeled, unlabeled, deleted]
@@ -34,6 +35,8 @@ jobs:
         run: |
           set -euo pipefail
           curl --fail --silent --show-error --retry 2 --max-time 45 "https://raw.githubusercontent.com/abedkilany/Dashboard/${GITHUB_SHA}/tools/progress/publish_owner_inbox.py" -o "${RUNNER_TEMP}/publish_owner_inbox.py"
+          curl --fail --silent --show-error --retry 2 --max-time 45 "https://raw.githubusercontent.com/abedkilany/Dashboard/${GITHUB_SHA}/docs/progress/reporting-sources.json" -o "${RUNNER_TEMP}/reporting-sources.json"
+          export DASHBOARD_REPORTING_SOURCES="${RUNNER_TEMP}/reporting-sources.json"
           python3 "${RUNNER_TEMP}/publish_owner_inbox.py"
       - name: Publish reviewed progress, team and static inventory (no tests)
         if: always()
@@ -44,4 +47,6 @@ jobs:
           set -euo pipefail
           curl --fail --silent --show-error --retry 2 --max-time 45 "https://raw.githubusercontent.com/abedkilany/Dashboard/${GITHUB_SHA}/tools/progress/publish_owner_inbox.py" -o "${RUNNER_TEMP}/publish_owner_inbox.py"
           curl --fail --silent --show-error --retry 2 --max-time 45 "https://raw.githubusercontent.com/abedkilany/Dashboard/${GITHUB_SHA}/tools/progress/publish_project_state.py" -o "${RUNNER_TEMP}/publish_project_state.py"
+          curl --fail --silent --show-error --retry 2 --max-time 45 "https://raw.githubusercontent.com/abedkilany/Dashboard/${GITHUB_SHA}/docs/progress/reporting-sources.json" -o "${RUNNER_TEMP}/reporting-sources.json"
+          export DASHBOARD_REPORTING_SOURCES="${RUNNER_TEMP}/reporting-sources.json"
           python3 "${RUNNER_TEMP}/publish_project_state.py"

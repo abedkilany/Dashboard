@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "mission_id": "W01",
+  "mission_leaf_ids": [
+    "P01-T03-L01",
+    "P01-T04-L01",
+    "P01-T05-L01",
+    "P01-T06-L01",
+    "P01-T07-L01",
+    "P01-T08-L01",
+    "P01-T09-L01"
+  ],
+  "registry_issue": 10,
+  "manager_issue": 11,
+  "preview_pr": 9,
+  "integration_pr": 21,
+  "report_branch": "reports/owner-inbox"
+}
