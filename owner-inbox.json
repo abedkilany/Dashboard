@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-05T05:03:46.782Z",
   "complete": true,
-  "source": "lead-initial-collection",
+  "source": "github-reporting-workflow",
+  "generated_at": "2026-12-05T05:07:08.520156+00:00",
   "requests": []
 }
