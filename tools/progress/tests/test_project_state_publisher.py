@@ -19,6 +19,41 @@ class ReconciliationTests(unittest.TestCase):
         self.assertFalse(p.unchanged(OLD,HEAD,lambda _:{"status":"ahead","behind_by":0,"files":[{"filename":"tools/progress/publish_owner_inbox.py"}]*300}))
     def test_rename_from_product_path_requires_review(self):
         self.assertFalse(p.unchanged(OLD,HEAD,lambda _:{"status":"ahead","behind_by":0,"files":[{"filename":"tools/progress/publish_owner_inbox.py","previous_filename":"src/dashboard_api/main.py"}]}))
+    def test_main_and_current_stacked_pr_bases_are_accepted(self):
+        cfg={"stacked_pr_bases":["integration/w01-foundation"]}
+        base={"repo":{"full_name":"abedkilany/Dashboard"},"ref":"main","sha":OLD}
+        self.assertTrue(p.valid_pr_base(base,"abedkilany/Dashboard",cfg))
+        stacked={**base,"ref":"integration/w01-foundation","sha":HEAD}
+        self.assertTrue(p.valid_pr_base(stacked,"abedkilany/Dashboard",cfg,HEAD))
+        self.assertFalse(p.valid_pr_base(stacked,"abedkilany/Dashboard",cfg,OLD))
+        self.assertFalse(p.valid_pr_base({**stacked,"ref":"integration/other"},"abedkilany/Dashboard",cfg,HEAD))
+        self.assertFalse(p.valid_pr_base(stacked,"fork/Dashboard",cfg,HEAD))
+    def test_reporting_configuration_is_schema_checked(self):
+        cfg={"schema_version":"1.0","repository":"abedkilany/Dashboard","report_registry_issue":10,
+             "scope_path":"docs/roadmap/scope-v1.json","active_mission_id":"W02","mission_history":[
+                 {"id":"W01-FINAL","parent_issue":11,"active_phase_ids":["P01"],"report_scope_id":"W01-FINAL","authorized_worker_roles":["integration_foundation","progress_dashboard","acceptance_readiness"],"integration_pr_number":21,"integration_ref":"integration/w01-foundation","integration_base_ref":"main"},
+                 {"id":"W02","parent_issue":50,"active_phase_ids":["P02","P07"],"report_scope_id":"W02","authorized_worker_roles":["integration_foundation","progress_dashboard","acceptance_readiness"],"integration_pr_number":52,"integration_ref":"integration/w02-connectors","integration_base_ref":"integration/w01-foundation"}],
+             "stacked_pr_bases":["integration/w01-foundation"]}
+        self.assertTrue(p.valid_reporting_config(cfg))
+        self.assertFalse(p.valid_reporting_config({**cfg,"scope_path":"../../scope.json"}))
+        self.assertFalse(p.valid_reporting_config({**cfg,"mission_history":[cfg["mission_history"][0],{**cfg["mission_history"][1],"integration_pr_number":21}]}))
+    def test_mission_integration_prs_are_bound_to_their_configured_refs(self):
+        cfg={"stacked_pr_bases":["integration/w01-foundation"]}
+        w01={"id":"W01-FINAL","integration_pr_number":21,"integration_ref":"integration/w01-foundation","integration_base_ref":"main"}
+        w02={"id":"W02","integration_pr_number":52,"integration_ref":"integration/w02-connectors","integration_base_ref":"integration/w01-foundation"}
+        repo={"full_name":"abedkilany/Dashboard"}
+        pr21={"number":21,"state":"open","head":{"ref":w01["integration_ref"],"sha":HEAD,"repo":repo},
+              "base":{"ref":"main","sha":OLD,"repo":repo}}
+        pr52={"number":52,"state":"open","head":{"ref":w02["integration_ref"],"sha":HEAD,"repo":repo},
+              "base":{"ref":w02["integration_base_ref"],"sha":OLD,"repo":repo}}
+        self.assertTrue(p.valid_mission_integration_pr(pr21,w01,cfg,HEAD))
+        self.assertTrue(p.valid_mission_integration_pr(pr52,w02,cfg,HEAD,OLD))
+        self.assertEqual(p.integration_key(w01),"integration_w01_final")
+        self.assertEqual(p.integration_key(w02),"integration_w02")
+        self.assertFalse(p.valid_mission_integration_pr(pr21,w02,cfg,HEAD,OLD))
+        self.assertFalse(p.valid_mission_integration_pr({**pr52,"head":{**pr52["head"],"ref":w01["integration_ref"]}},w02,cfg,HEAD,OLD))
+        self.assertFalse(p.valid_mission_integration_pr({**pr52,"base":{**pr52["base"],"sha":HEAD}},w02,cfg,HEAD,OLD))
+        self.assertFalse(p.valid_mission_integration_pr(pr52,w02,cfg,OLD,OLD))
     def test_latest_worker_delivery_overrides_assignment(self):
         base={"type":"worker","worker_id":"w","task_id":"P01-T03-L01"}
         earlier={**base,"timestamp_utc":"2026-12-05T04:00:00Z","status":"in_progress"}
@@ -30,3 +65,23 @@ class ReconciliationTests(unittest.TestCase):
         progress,errors=p.reconcile(scope,[{"type":"delivery","leaf_id":"P01-T01-L01","scope_id":"scope","status":"implemented","timestamp_utc":"2026-12-05T05:00:00Z"}],lambda _:self.fail("unexpected lookup"))
         self.assertEqual(progress["implemented"],0)
         self.assertEqual(progress["accepted"],0)
+    def test_queue_distinguishes_registered_active_blocked_and_review_states(self):
+        scope={"phases":[{"id":"P02","name":"Connectors","points":1,"leaves":[
+            {"id":"P02-T01-L01","points":1,"depends_on":[]}]}]}
+        progress={"evidence":[]}
+        statuses={"registered":"assigned","active":"in_progress","blocked":"blocked",
+                  "pending_lead_review":"delivered","owner_decision":"owner_decision_required"}
+        for expected,reported in statuses.items():
+            worker={"task_id":"P02-T01-L01","worker_id":"w","status":reported,
+                    "timestamp_utc":"2026-12-05T11:00:00Z","evidence":"https://github.com/abedkilany/Dashboard/issues/10#issuecomment-1"}
+            result=p.queue(scope,progress,[worker],{"currentTaskId":None},1796452800000)
+            self.assertEqual(result["tasks"][0]["status"],expected)
+    def test_queue_uses_per_task_reports_when_one_worker_has_multiple_assignments(self):
+        scope={"phases":[{"id":"P02","name":"Connectors","points":2,"leaves":[
+            {"id":"P02-T01-L01","points":1,"depends_on":[]},
+            {"id":"P02-T02-L01","points":1,"depends_on":[]}]}]}
+        mission={"tasks":[
+            {"id":"P02-T01-L01","worker_id":"w","status":"in_progress","timestamp_utc":"2026-12-05T11:00:00Z"},
+            {"id":"P02-T02-L01","worker_id":"w","status":"assigned","timestamp_utc":"2026-12-05T11:05:00Z"}]}
+        result=p.queue(scope,{"evidence":[]},[],{"mission":mission,"currentTaskId":None},1796452800000)
+        self.assertEqual([x["status"] for x in result["tasks"]],["active","registered"])

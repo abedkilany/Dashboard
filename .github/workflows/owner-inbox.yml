@@ -6,6 +6,7 @@ on:
       - .github/workflows/owner-inbox.yml
       - tools/progress/publish_owner_inbox.py
       - tools/progress/publish_project_state.py
+      - tools/progress/reporting-config.json
       - docs/roadmap/scope-v1.json
   issues:
     types: [opened, edited, reopened, closed, labeled, unlabeled, deleted]
