@@ -15,13 +15,14 @@ performs bounded offset/fetch pagination.
 
 Discovery returns normalized `MetadataColumn` rows with schema/object
 identity, object kind, column order, native/logical type, nullability, and
-`row_query_supported`. Per-object discovery requires that object in the
-server-owned row allowlist. Schema-wide discovery requires an explicit
-`allowed_discovery_schemas` grant. Pagination uses the same bounded connector
-page token and row/byte limits. Tables and views can be marked queryable only
-when the adapter also has their key and column policy; external tables and
-table-valued functions are reported as foreign/unsupported metadata, never
-made queryable by discovery alone. No source rows are sampled.
+`row_query_supported`. Per-object discovery requires the object in the
+row-read allowlist or the separate exact-object metadata grant;
+schema-wide discovery requires an explicit `allowed_discovery_schemas` grant.
+These metadata grants do not authorize row reads. Pagination uses the same
+bounded connector page token and row/byte limits. Tables and views can be
+marked queryable only when the adapter also has their key and column policy;
+external tables and table-valued functions are reported as foreign/unsupported
+metadata, never made queryable by discovery alone. No source rows are sampled.
 
 `OdbcSqlServerSessionProvider` is the concrete dependency-free DB-API/ODBC
 provider. It receives an endpoint map keyed by `(tenant ID, source ID)`, checks
@@ -49,12 +50,13 @@ request field.
 
 `SqlServerEndpoint.discoverable_schemas` and `discoverable_objects` are
 separate server-owned metadata allowlists; exact-object grants permit discovery
-without schema-wide visibility. The provider permits only `CONNECT SQL` at server scope and only
-`CONNECT` at database scope; it rejects server escalation grants, database
-`VIEW DEFINITION`, `VIEW DATABASE STATE`, schema SELECT, and object metadata
-permissions. Schema `VIEW DEFINITION` is accepted only for an explicitly
-discoverable schema; object-level `VIEW DEFINITION` is accepted only when the
-schema or exact object is explicitly discoverable.
+without schema-wide visibility. The provider permits only `CONNECT SQL` at
+server scope and only `CONNECT` at database scope; it rejects server escalation
+grants, database `VIEW DEFINITION`, `VIEW DATABASE STATE`, and schema-wide
+`SELECT`. Schema-level `VIEW DEFINITION` is accepted only for an explicitly
+discoverable schema; effective object-level `VIEW DEFINITION` is accepted only
+when that schema or exact object is explicitly discoverable. Out-of-scope
+metadata permissions are rejected.
 Metadata-only connections can leave `readable_objects` empty while retaining a
 limited discovery schema list.
 

@@ -58,10 +58,14 @@ their guarantees and revalidate current authorization on each source operation.
   a connection per operation under a bounded semaphore; a reusable source pool
   is not implemented.
 - [SQL Server adapter](../../src/dashboard_api/connectors/sqlserver.py):
-  structured SQL Server reads and metadata discovery behind a session/provider
-  interface. No concrete ODBC provider is included; the provider must enforce
-  secret resolution, read-only identity, pooling, byte limits, TLS, and
-  cancellation/session eviction.
+  typed structured reads and normalized metadata discovery through the shared
+  tenant/revision-aware contract. The repository includes a concrete,
+  dependency-free DB-API/ODBC provider with bounded acquisition, read-only
+  principal checks, TLS validation, query limits, cancellation, and cleanup.
+  No ODBC package or native driver is declared or installed; compatibility and
+  live connection behavior remain unverified, and a reusable connection pool
+  is not implemented. The provider's adapter and endpoint metadata allowlists
+  must be kept aligned by trusted production composition.
 
 These boundaries have authored synthetic fake-provider tests, but those tests
 remain **NOT_RUN**. They do not prove live database or driver compatibility.
