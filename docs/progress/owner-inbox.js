@@ -1,6 +1,6 @@
 // Independent read-only owner inbox. Central publication is preferred over browser API calls.
-import {getPages,summarizeIssues,REPO} from "./core.js";
-import {parseRecords} from "./telemetry.js";
+import {getPages,summarizeDecisionIssues,REPO} from "./core.js";
+import {parseDecisionRecords} from "./report-records.js";
 import {getReportingSources,reportingFileUrl} from "./reporting-sources.js";
 export {validReportingSources} from "./reporting-sources.js";
 const BASE="https://github.com/"+REPO+"/";
@@ -21,7 +21,7 @@ export function selectInbox(state,now=Date.now()){
  return {requests,current,at:structurallyValid?snapshot.generated_at:null,source:snapshot?.source,error:state?.error||null};
 }
 export function mergeRequests(issues,records){
- const requests=summarizeIssues(issues).decisions.map(i=>({number:i.number,title:String(i.title),url:i.html_url,at:i.created_at}));
+ const requests=summarizeDecisionIssues(issues).map(i=>({number:i.number,title:String(i.title),url:i.html_url,at:i.created_at}));
  const latest=new Map();
  for(const r of records.filter(r=>r.type==="owner_request"&&typeof r.request_id==="string"&&["open","resolved"].includes(r.status)).sort((a,b)=>Date.parse(a.timestamp_utc)-Date.parse(b.timestamp_utc)))latest.set(r.request_id,r);
  for(const r of latest.values()){
@@ -53,7 +53,7 @@ export async function collectOwnerInbox(previous=null,fetcher=fetch,now=()=>Date
   const sources=await getReportingSources(fetcher,now);
   const bounded=(url,options)=>timedFetch(url,fetcher,12000,options);
   const [issues,comments]=await Promise.all([getPages(API+"/issues?state=open&per_page=100",bounded),getPages(API+"/issues/"+sources.registry_issue+"/comments?per_page=100",bounded)]);
-  const snapshot={schema_version:1,complete:true,source:"direct-decision-fallback",generated_at:new Date(now()).toISOString(),requests:mergeRequests(issues,parseRecords(comments))};
+  const snapshot={schema_version:1,complete:true,source:"direct-decision-fallback",generated_at:new Date(now()).toISOString(),requests:mergeRequests(issues,parseDecisionRecords(comments))};
   if(!validInbox(snapshot,now()))throw Error("Invalid decision snapshot");
   return {ok:true,snapshot,checked_at:now()};
  }catch(e){return {ok:false,snapshot:previous?.snapshot||null,checked_at:now(),error:error+" / "+String(e.message||e)}}
