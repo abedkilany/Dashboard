@@ -229,7 +229,7 @@ def mission_state(rows, now):
         name=r.get("mission") or r.get("scope_id")
         if isinstance(name,str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}",name) and name!="DASHBOARD-DEV-v1":
             if not current or current["id"]!=name:
-                current={"id":name,"activated_at":r["timestamp_utc"],"checkpoint":r,"expected_workers":3}
+                current={"id":name,"activated_at":r["timestamp_utc"],"checkpoint":r}
             else:
                 current["checkpoint"]=r
         elif current and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"]):
@@ -298,7 +298,8 @@ def queue(scope, progress, workers, activity, now):
         for l in p["leaves"]:
             ident=l["id"]
             w=max((w for w in workers if w.get("task_id")==ident),key=lambda x:timestamp(x["timestamp_utc"]),default=None)
-            fresh=bool(w and now-int(timestamp(w["timestamp_utc"])*1000)<=7200000)
+            age=now-int(timestamp(w["timestamp_utc"])*1000) if w else None
+            fresh=bool(w and 0<=age<=7200000)
             unmet=[d for d in l.get("depends_on",[]) if d not in ev]
             if ident in ev:
                 status="accepted" if ev[ident].get("accepted") else "implemented"
