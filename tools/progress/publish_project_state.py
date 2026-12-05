@@ -318,7 +318,42 @@ def reviewed_checkpoint(mission, scope, get):
     totals=re.search(r"Current reviewed "+ident+r" progress: (\d+)/(\d+) mission points",body)
     if not totals or int(totals[1])!=sum(v["points"] for v in ev.values()) or int(totals[2])!=sum(weights[x] for x in allowed):
         return {}, ["Progress checkpoint total mismatch: "+ident], None
-    return ev, [], {"timestamp_utc":stamp[1],"integration_sha":reviewed,"evidence":WEB+"blob/"+head+"/"+path}
+    evidence=WEB+"blob/"+head+"/"+path
+    # Derive team state only from explicit manager checkpoint statements.
+    # Availability or delivery never implies a worker is currently running.
+    activity=[]
+    status_line=re.search(r"(?m)^Manager status: ([^\n]+)",body)
+    if status_line:
+        statement=status_line[1].lower()
+        state=("awaiting_lead_review" if "awaiting lead review" in statement else
+               "completed" if "development closed" in statement else
+               "in_progress" if statement.startswith("in progress.") else
+               "blocked" if statement.startswith("blocked") else None)
+        if state:
+            activity.append({"type":"manager_checkpoint","report_id":ident+"-checkpoint-manager",
+                "mission":ident,"scope_id":ident,"status":state,
+                "timestamp_utc":stamp[1],"integration_ref":ref,"integration_sha":reviewed,"evidence":evidence})
+    for line in body.splitlines():
+        cells=[v.strip() for v in line.strip().strip("|").split("|")]
+        if len(cells)<2:
+            continue
+        role=cells[0].strip("`")
+        if role not in mission.get("authorized_worker_roles",[]):
+            continue
+        assignment=re.match(r"(P\d{2}-T\d{2}-L\d{2})\s+(.+)",cells[1])
+        if not assignment or assignment[1] not in allowed:
+            continue
+        leaf,description=assignment.groups()
+        description=description.split(";")[0].lower()
+        state=("reviewed" if leaf in ev and ("reviewed pass" in description or "reviewed implemented" in description) else
+               "in_progress" if re.search(r"\bin progress\b",description) else
+               "blocked" if "blocked" in description else
+               "delivered" if "delivered" in description else None)
+        if state:
+            activity.append({"type":"worker","report_id":ident+"-checkpoint-"+role,
+                "scope_id":ident,"worker_id":role,"task_id":leaf,"status":state,
+                "timestamp_utc":stamp[1],"evidence":evidence})
+    return ev, [], {"timestamp_utc":stamp[1],"integration_sha":reviewed,"evidence":evidence,"activity":activity}
 
 
 def reconcile(scope, rows, get, config=None):
@@ -401,7 +436,7 @@ def reconcile(scope, rows, get, config=None):
             "implemented": total(ls, bool), "accepted": total(ls, lambda r: bool(r and r.get("accepted"))),
             "testReviewed": total(ls, lambda r: bool(r and r.get("test_authoring") == "reviewed")),
             "testApplicable": sum(l["points"] for l in ls if l.get("tests_required") is True or ev.get(l["id"], {}).get("test_authoring") == "reviewed"),
-            "testApplicabilityUnknown": sum(1 for l in ls if l.get("tests_required") is None and l["id"] not in ev),
+            "testApplicabilityUnknown": sum(1 for l in ls if l.get("tests_required") is None and ev.get(l["id"],{}).get("test_authoring","unknown")=="unknown"),
             "evidence": list(ev.values()),
             "phases": [{"id":p["id"],"name":p["name"],"total":p["points"],"leaves":len(p["leaves"]),
                         "implemented":total(p["leaves"],bool),"accepted":total(p["leaves"],lambda r:bool(r and r.get("accepted")))} for p in scope["phases"]]}, warnings
@@ -682,9 +717,18 @@ def main():
         progress=old["progress"]
         progress_at=old.get("timestamps",{}).get("progress",0)
         warnings.append("Prior progress retained; current integration requires renewed review")
-    workers,events,activity=team(rows,now,config)
     active_route=next(m for m in config["mission_history"] if m["id"]==config["active_mission_id"])
-    # A verified task delivery is not evidence of a worker\u0027s current activity; keep report timestamps/status unchanged.
+    try:
+        _, checkpoint_notices, checkpoint=reviewed_checkpoint(active_route,scope,get)
+        if checkpoint and timestamp(checkpoint["timestamp_utc"])*1000<=now:
+            # The same canonical records win when newer; the manager's pinned ledger
+            # supplies missing team updates without requiring separate issue comments.
+            rows=rows+checkpoint.get("activity",[])
+        elif checkpoint_notices:
+            warnings.extend(x for x in checkpoint_notices if x not in warnings)
+    except Exception:
+        warnings.append("Activity checkpoint unavailable: "+active_route["id"])
+    workers,events,activity=team(rows,now,config)
     def clean(kind,key,fields):
         return [{k:v for k,v in r.items() if k in fields} for r in latest(rows,kind,key).values()]
     registry={"workers":workers,"workerEvents":events,
