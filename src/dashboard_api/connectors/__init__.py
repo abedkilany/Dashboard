@@ -25,6 +25,14 @@ from .source_lifecycle import (
     SourceLifecycleError,
     SourceNotFound,
 )
+from .sqlserver import (
+    DriverFailure,
+    SqlServerAdapter,
+    SqlServerFilter,
+    SqlServerSelect,
+    SqlServerSession,
+    SqlServerSessionProvider,
+)
 
 __all__ = [
     "CONNECTOR_CONTRACT_VERSION",
@@ -46,6 +54,12 @@ __all__ = [
     "SourceLifecycle",
     "SourceLifecycleError",
     "SourceNotFound",
+    "DriverFailure",
+    "SqlServerAdapter",
+    "SqlServerFilter",
+    "SqlServerSelect",
+    "SqlServerSession",
+    "SqlServerSessionProvider",
     "map_failure",
     "require_capabilities",
     "validate_contract_version",
