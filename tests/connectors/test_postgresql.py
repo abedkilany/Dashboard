@@ -1,0 +1,323 @@
+"""Synthetic PostgreSQL adapter regression cases; authored only, NOT_RUN."""
+
+import asyncio
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from dashboard_api.connectors import (
+    ConnectorError,
+    ConnectorErrorCode,
+    ConnectorLimits,
+    PoolConfig,
+    SourceIdentity,
+)
+from dashboard_api.connectors.postgresql import MetadataRequest, PostgresConnector
+
+
+SECRET_REF = "secret://synthetic/postgres"
+RAW_CONNINFO = "host=synthetic.invalid user=reader password=synthetic-only"
+SOURCE = SourceIdentity(source_id="warehouse", engine="postgresql", secret_ref=SECRET_REF)
+COLUMN_NAMES = ("table_schema", "table_name", "column_name", "ordinal_position", "data_type", "is_nullable")
+
+
+def run(coroutine):
+    return asyncio.run(coroutine)
+
+
+class FakeResolver:
+    def __init__(self) -> None:
+        self.references: list[str] = []
+
+    async def resolve(self, secret_ref: str) -> str:
+        self.references.append(secret_ref)
+        return RAW_CONNINFO
+
+
+class FakeCursor:
+    def __init__(self, *, description=(), rows=()) -> None:
+        self.description = tuple(SimpleNamespace(name=name) for name in description)
+        self.rows = list(rows)
+
+    async def fetchmany(self, size: int):
+        return self.rows[:size]
+
+
+class FakeConnection:
+    def __init__(self, rows=(), *, description=COLUMN_NAMES) -> None:
+        self.rows = rows
+        self.description = description
+        self.calls: list[tuple[str, tuple[Any, ...]]] = []
+        self.closed = False
+        self.cancelled = False
+
+    async def execute(self, query: str, params=()):
+        self.calls.append((query, tuple(params)))
+        if query.startswith("SELECT table_schema"):
+            return FakeCursor(description=self.description, rows=self.rows)
+        return FakeCursor()
+
+    async def close(self) -> None:
+        self.closed = True
+
+    async def cancel_safe(self, *, timeout: float = 1.0) -> None:
+        self.cancelled = True
+
+
+def make_connector(connection: FakeConnection, *, pool: PoolConfig = PoolConfig()):
+    resolver = FakeResolver()
+    connections: list[str] = []
+
+    async def connect(conninfo: str) -> FakeConnection:
+        connections.append(conninfo)
+        return connection
+
+    connector = PostgresConnector(secrets=resolver, pool=pool, connect=connect)
+    return connector, resolver, connections
+
+
+def test_postgres_metadata_read_is_read_only_parameterized_and_capped() -> None:
+    connection = FakeConnection(rows=[("public", "orders", "id", 1, "integer", "NO")])
+    connector, resolver, connections = make_connector(connection)
+
+    result = run(
+        connector.read_page(
+            SOURCE,
+            query=MetadataRequest(schema_name="public", table_name="orders"),
+            page_token=None,
+            limits=ConnectorLimits(page_size=25),
+        )
+    )
+
+    assert result.row_count == 1
+    assert result.rows[0]["table_name"] == "orders"
+    assert result.next_page_token is None
+    assert resolver.references == [SECRET_REF]
+    assert connections == [RAW_CONNINFO]
+    assert connection.calls[0][0] == "SET TRANSACTION READ ONLY"
+    metadata_sql, values = connection.calls[-1]
+    assert "information_schema.columns" in metadata_sql
+    assert "orders" not in metadata_sql
+    assert values == ("public", "orders", "orders", 26, 0)
+    assert connection.closed
+
+
+def test_pagination_is_bounded_to_global_row_ceiling() -> None:
+    rows = [("public", "t", f"c{i}", i, "text", "YES") for i in range(4)]
+    connection = FakeConnection(rows=rows)
+    connector, _, _ = make_connector(connection)
+
+    result = run(
+        connector.read_page(
+            SOURCE,
+            query=MetadataRequest(),
+            page_token="2",
+            limits=ConnectorLimits(max_rows=4, page_size=2),
+        )
+    )
+
+    assert result.row_count == 2
+    assert result.next_page_token is None
+    assert connection.calls[-1][1][-2:] == (2, 2)
+
+
+@pytest.mark.parametrize(
+    ("query", "page_token", "code"),
+    [
+        ("select * from users", None, ConnectorErrorCode.INVALID_REQUEST),
+        ({"schema_name": "public; DROP TABLE x"}, None, ConnectorErrorCode.INVALID_REQUEST),
+        (MetadataRequest(), "-1", ConnectorErrorCode.INVALID_REQUEST),
+        (MetadataRequest(), "10000", ConnectorErrorCode.RESULT_LIMIT_EXCEEDED),
+        (MetadataRequest(schema_name="private"), None, ConnectorErrorCode.UNSUPPORTED_CAPABILITY),
+    ],
+)
+def test_invalid_or_disallowed_metadata_requests_fail_before_connection(
+    query, page_token, code
+) -> None:
+    connection = FakeConnection()
+    connector, resolver, connections = make_connector(connection)
+
+    with pytest.raises(ConnectorError) as failure:
+        run(
+            connector.read_page(
+                SOURCE,
+                query=query,
+                page_token=page_token,
+                limits=ConnectorLimits(),
+            )
+        )
+
+    assert failure.value.code is code
+    assert resolver.references == []
+    assert connections == []
+
+
+def test_wrong_engine_is_unsupported_and_no_connection_is_opened() -> None:
+    connection = FakeConnection()
+    connector, resolver, connections = make_connector(connection)
+    other_source = SourceIdentity(source_id="warehouse", engine="sqlserver", secret_ref=SECRET_REF)
+
+    with pytest.raises(ConnectorError) as failure:
+        run(connector.read_page(other_source, query=MetadataRequest(), page_token=None, limits=ConnectorLimits()))
+
+    assert failure.value.code is ConnectorErrorCode.UNSUPPORTED_CAPABILITY
+    assert resolver.references == []
+    assert connections == []
+
+
+def test_result_byte_limit_fails_closed_and_connection_is_closed() -> None:
+    connection = FakeConnection(rows=[("public", "t", "column-with-long-name", 1, "text", "NO")])
+    connector, _, _ = make_connector(connection)
+
+    with pytest.raises(ConnectorError) as failure:
+        run(
+            connector.read_page(
+                SOURCE,
+                query=MetadataRequest(),
+                page_token=None,
+                limits=ConnectorLimits(max_result_bytes=10),
+            )
+        )
+
+    assert failure.value.code is ConnectorErrorCode.RESULT_LIMIT_EXCEEDED
+    assert connection.closed
+
+
+def test_deadline_expires_while_resolving_secret_with_stable_code() -> None:
+    class DelayedResolver(FakeResolver):
+        async def resolve(self, secret_ref: str) -> str:
+            await asyncio.Event().wait()
+
+    connection = FakeConnection()
+    connections: list[str] = []
+
+    async def connect(conninfo: str) -> FakeConnection:
+        connections.append(conninfo)
+        return connection
+
+    connector = PostgresConnector(secrets=DelayedResolver(), connect=connect)
+
+    with pytest.raises(ConnectorError) as failure:
+        run(
+            connector.read_page(
+                SOURCE,
+                query=MetadataRequest(),
+                page_token=None,
+                limits=ConnectorLimits(deadline_seconds=0.01),
+            )
+        )
+
+    assert failure.value.code is ConnectorErrorCode.DEADLINE_EXCEEDED
+    assert connections == []
+
+
+def test_driver_failures_are_stably_mapped_without_raw_diagnostics() -> None:
+    class DriverFailure(Exception):
+        sqlstate = "42501"
+
+        def __str__(self) -> str:
+            return "synthetic private diagnostic"
+
+    class FailingConnection(FakeConnection):
+        async def execute(self, query: str, params=()):
+            self.calls.append((query, tuple(params)))
+            if query == "SET TRANSACTION READ ONLY":
+                raise DriverFailure()
+            return FakeCursor()
+
+    connection = FailingConnection()
+    connector, _, _ = make_connector(connection)
+
+    with pytest.raises(ConnectorError) as failure:
+        run(connector.read_page(SOURCE, query=MetadataRequest(), page_token=None, limits=ConnectorLimits()))
+
+    assert failure.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert "private diagnostic" not in str(failure.value)
+    assert connection.closed
+
+
+def test_cancellation_cancels_driver_work_and_closes_connection() -> None:
+    class BlockingConnection(FakeConnection):
+        async def execute(self, query: str, params=()):
+            self.calls.append((query, tuple(params)))
+            if query == "SET TRANSACTION READ ONLY":
+                await asyncio.Event().wait()
+            return FakeCursor()
+
+    connection = BlockingConnection()
+    connector, _, _ = make_connector(connection)
+
+    async def cancel_read() -> None:
+        task = asyncio.create_task(
+            connector.read_page(
+                SOURCE,
+                query=MetadataRequest(),
+                page_token=None,
+                limits=ConnectorLimits(),
+            )
+        )
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    run(cancel_read())
+    assert connection.cancelled
+    assert connection.closed
+
+
+def test_effective_connection_concurrency_obeys_pool_bound() -> None:
+    async def exercise() -> None:
+        started = asyncio.Event()
+        release = asyncio.Event()
+        opened: list[FakeConnection] = []
+
+        class GatedConnection(FakeConnection):
+            async def execute(self, query: str, params=()):
+                self.calls.append((query, tuple(params)))
+                if query == "SET TRANSACTION READ ONLY":
+                    started.set()
+                    await release.wait()
+                if query.startswith("SELECT table_schema"):
+                    return FakeCursor(description=COLUMN_NAMES, rows=[])
+                return FakeCursor()
+
+        async def connect(conninfo: str) -> GatedConnection:
+            connection = GatedConnection()
+            opened.append(connection)
+            return connection
+
+        connector = PostgresConnector(
+            secrets=FakeResolver(),
+            pool=PoolConfig(max_concurrency=8, pool_size=1, max_overflow=0),
+            connect=connect,
+        )
+        limits = ConnectorLimits()
+        first = asyncio.create_task(
+            connector.read_page(SOURCE, query=MetadataRequest(), page_token=None, limits=limits)
+        )
+        await started.wait()
+        second = asyncio.create_task(
+            connector.read_page(SOURCE, query=MetadataRequest(), page_token=None, limits=limits)
+        )
+        await asyncio.sleep(0)
+        assert len(opened) == 1
+        release.set()
+        await asyncio.gather(first, second)
+        assert len(opened) == 2
+        assert all(connection.closed for connection in opened)
+
+    run(exercise())
+
+
+def test_capability_declaration_is_explicit_about_supported_operations() -> None:
+    connector, _, _ = make_connector(FakeConnection())
+
+    assert connector.capabilities.read_only
+    assert connector.capabilities.query
+    assert connector.capabilities.pagination
+    assert connector.capabilities.cancellation
+    assert connector.capabilities.discovery
+    assert not connector.capabilities.incremental_sync
