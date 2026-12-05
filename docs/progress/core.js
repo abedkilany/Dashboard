@@ -16,7 +16,7 @@ export function summarizeIssues(issues) {
     return {id,name,status:i.state === "closed" ? (i.state_reason === "completed" ? "Closed completed" : "Closed / not confirmed") : "Open",url:i.html_url};
   });
   const open = parents.filter(i=>i.state==="open").sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at)));
-  const decisions=issues.filter(i=>!i.pull_request && i.state==="open" && /(?:\bDEC-\d+|\bDR-\d+|decision request)/i.test(i.title));
+  const decisions=issues.filter(i=>!i.pull_request && i.state==="open" && (/(?:\bDEC-\d+|\bDR-\d+|decision request|owner decision required|owner action required|owner approval required)/i.test(i.title)||(i.labels||[]).some(l=>/^(owner-decision|required-owner-action|owner-action-required|decision-request)$/i.test(typeof l==="string"?l:l.name||""))));
   return {rows,completed:rows.filter(r=>r.status==="Closed completed").length,total:rows.length,active:open[0]||null,decisions,openIssues:issues.filter(i=>!i.pull_request&&i.state==="open").length,openPRs:issues.filter(i=>i.pull_request&&i.state==="open").length};
 }
 export function summarizeTree(tree) {
