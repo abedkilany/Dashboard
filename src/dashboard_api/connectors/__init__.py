@@ -14,6 +14,17 @@ from .contract import (
     validate_result,
 )
 from .limits import ConnectorLimits, PoolConfig
+from .source_lifecycle import (
+    SourceAction,
+    SourceAlreadyExists,
+    SourceAuditEvent,
+    SourceAuditSink,
+    SourceConfiguration,
+    SourceConfigurationRepository,
+    SourceLifecycle,
+    SourceLifecycleError,
+    SourceNotFound,
+)
 
 __all__ = [
     "CONNECTOR_CONTRACT_VERSION",
@@ -26,6 +37,15 @@ __all__ = [
     "OperationResult",
     "PoolConfig",
     "SourceIdentity",
+    "SourceAction",
+    "SourceAlreadyExists",
+    "SourceAuditEvent",
+    "SourceAuditSink",
+    "SourceConfiguration",
+    "SourceConfigurationRepository",
+    "SourceLifecycle",
+    "SourceLifecycleError",
+    "SourceNotFound",
     "map_failure",
     "require_capabilities",
     "validate_contract_version",
