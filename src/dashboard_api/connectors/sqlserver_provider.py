@@ -221,22 +221,22 @@ class OdbcSqlServerSessionProvider:
                     try:
                         late_connection = task.result()
                     except BaseException:
-                        pass
-                    else:
-                        try:
-                            await asyncio.wait_for(
-                                asyncio.to_thread(late_connection.close), timeout=0.5
-                            )
-                        except Exception:
-                            pass
-                    finally:
                         semaphore.release()
+                    else:
+                        close_task = asyncio.create_task(
+                            asyncio.to_thread(late_connection.close)
+                        )
+                        close_task.add_done_callback(
+                            lambda completed: _release_slot_after_native_task(
+                                completed, semaphore
+                            )
+                        )
 
                 open_task.add_done_callback(lambda task: loop.create_task(close_late(task)))
                 slot_transferred = True
                 raise
             verification_timeout = _remaining(deadline)
-            await asyncio.wait_for(
+            verify_task = asyncio.create_task(
                 asyncio.to_thread(
                     _verify_read_only_principal,
                     connection,
@@ -244,9 +244,20 @@ class OdbcSqlServerSessionProvider:
                     endpoint.readable_objects,
                     endpoint.discoverable_schemas,
                     endpoint.discoverable_objects,
-                ),
-                timeout=verification_timeout,
+                )
             )
+            try:
+                await asyncio.wait_for(
+                    asyncio.shield(verify_task), timeout=verification_timeout
+                )
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                # DB-API work in a thread cannot be interrupted by cancelling
+                # its asyncio waiter. Transfer the slot and connection cleanup
+                # to a completion callback so verification never races close.
+                _defer_connection_close_until(verify_task, connection, semaphore)
+                connection = None
+                slot_transferred = True
+                raise
             session = _OdbcSqlServerSession(connection, semaphore)
             connection = None
             slot_transferred = True
@@ -283,6 +294,7 @@ class _OdbcSqlServerSession:
         self._closed = False
         self._release_lock = asyncio.Lock()
         self._slot_released = False
+        self._native_tasks: set[asyncio.Task[Any]] = set()
 
     async def fetch(
         self,
@@ -295,16 +307,18 @@ class _OdbcSqlServerSession:
         if self._closed:
             raise DriverFailure(FailureKind.SOURCE_UNAVAILABLE)
         try:
-            # The adapter owns the single operation deadline and reserves its
-            # remaining budget for cancellation/close. This worker thread is
-            # interrupted by the adapter's session.cancel() on that deadline.
-            return await asyncio.to_thread(
-                self._fetch_sync,
-                statement,
-                tuple(parameters),
-                timeout_seconds,
-                max_result_bytes,
+            # Shield the worker so caller cancellation cannot make its native
+            # lifetime invisible. Close waits for this task before disconnect.
+            task = self._start_native(
+                asyncio.to_thread(
+                    self._fetch_sync,
+                    statement,
+                    tuple(parameters),
+                    timeout_seconds,
+                    max_result_bytes,
+                )
             )
+            return await asyncio.shield(task)
         except asyncio.TimeoutError:
             raise DriverFailure(FailureKind.DEADLINE) from None
 
@@ -347,11 +361,14 @@ class _OdbcSqlServerSession:
             self._cursor = None
 
     async def cancel(self, *, timeout_seconds: float) -> None:
+        if self._closed:
+            return
         cursor = self._cursor
         if cursor is not None:
             try:
+                task = self._start_native(asyncio.to_thread(cursor.cancel))
                 await asyncio.wait_for(
-                    asyncio.to_thread(cursor.cancel), timeout=timeout_seconds
+                    asyncio.shield(task), timeout=timeout_seconds
                 )
             except Exception:
                 # Caller will discard this session; no error detail escapes.
@@ -362,7 +379,7 @@ class _OdbcSqlServerSession:
             if self._closed:
                 return
             self._closed = True
-            close_task = asyncio.create_task(asyncio.to_thread(self._connection.close))
+            close_task = asyncio.create_task(self._close_after_native_work())
 
             def release_slot(_task: asyncio.Task[Any]) -> None:
                 if not self._slot_released:
@@ -378,6 +395,19 @@ class _OdbcSqlServerSession:
                 close_task.add_done_callback(
                     lambda task: task.exception() if not task.cancelled() else None
                 )
+
+    def _start_native(self, awaitable: Any) -> asyncio.Task[Any]:
+        task = asyncio.create_task(awaitable)
+        self._native_tasks.add(task)
+        task.add_done_callback(self._native_tasks.discard)
+        return task
+
+    async def _close_after_native_work(self) -> None:
+        # Keep the concurrency slot while any thread-backed DB-API operation
+        # is still alive. A stuck driver call intentionally retains capacity.
+        while self._native_tasks:
+            await asyncio.gather(*tuple(self._native_tasks), return_exceptions=True)
+        await asyncio.to_thread(self._connection.close)
 
 
 def _build_connection_string(endpoint: SqlServerEndpoint, credentials: SqlServerCredentials) -> str:
@@ -429,6 +459,35 @@ async def _close_connection(
     task.add_done_callback(release_after_close)
     await asyncio.wait({task}, timeout=timeout)
     return True
+
+
+def _consume_task_error(task: asyncio.Task[Any]) -> None:
+    if not task.cancelled():
+        task.exception()
+
+
+def _release_slot_after_native_task(
+    task: asyncio.Task[Any], semaphore: asyncio.Semaphore
+) -> None:
+    _consume_task_error(task)
+    semaphore.release()
+
+
+def _defer_connection_close_until(
+    operation_task: asyncio.Task[Any],
+    connection: DbApiConnection,
+    semaphore: asyncio.Semaphore,
+) -> None:
+    """Close only after a timed-out native operation stops using the handle."""
+
+    def close_after_operation(completed: asyncio.Task[Any]) -> None:
+        _consume_task_error(completed)
+        close_task = asyncio.create_task(asyncio.to_thread(connection.close))
+        close_task.add_done_callback(
+            lambda finished: _release_slot_after_native_task(finished, semaphore)
+        )
+
+    operation_task.add_done_callback(close_after_operation)
 
 
 def _verify_read_only_principal(

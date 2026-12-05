@@ -70,6 +70,9 @@ class FakeCursor:
         unapproved_schema_metadata: bool = False,
         schema_view_definition: bool = False,
         object_view_definition: bool = False,
+        block_verification: bool = False,
+        verification_release: threading.Event | None = None,
+        release_fetch_on_cancel: bool = True,
     ) -> None:
         self.roles = roles
         self.permissions = permissions
@@ -91,6 +94,11 @@ class FakeCursor:
         self.fetch_started = threading.Event()
         self.cancelled = threading.Event()
         self.block_fetch = False
+        self.block_verification = block_verification
+        self.verification_started = threading.Event()
+        self.verification_release = verification_release or threading.Event()
+        self.release_fetch_on_cancel = release_fetch_on_cancel
+        self.fetch_release = threading.Event()
 
     def execute(self, statement: str, *parameters: Any) -> None:
         self.query = statement
@@ -98,6 +106,9 @@ class FakeCursor:
 
     def fetchone(self):
         if "IS_ROLEMEMBER" in self.query:
+            if self.block_verification:
+                self.verification_started.set()
+                self.verification_release.wait()
             return self.roles
         if "sys.fn_my_permissions" in self.query:
             if "NULL, 'SERVER'" in self.query and self.server_permission:
@@ -121,7 +132,7 @@ class FakeCursor:
             return None if self.select_allowed else (1,)
         if self.block_fetch:
             self.fetch_started.set()
-            self.cancelled.wait()
+            self.fetch_release.wait()
             return None
         if self.row_index < len(self.rows):
             row = self.rows[self.row_index]
@@ -134,6 +145,8 @@ class FakeCursor:
 
     def cancel(self) -> None:
         self.cancelled.set()
+        if self.release_fetch_on_cancel:
+            self.fetch_release.set()
 
     def close(self) -> None:
         self.closed = True
@@ -152,6 +165,9 @@ class FakeConnection:
         unapproved_schema_metadata: bool = False,
         schema_view_definition: bool = False,
         object_view_definition: bool = False,
+        block_verification: bool = False,
+        verification_release: threading.Event | None = None,
+        close_gate: threading.Event | None = None,
     ) -> None:
         self.cursor_value = FakeCursor(
             roles=roles, permissions=permissions, select_allowed=select_allowed,
@@ -161,13 +177,20 @@ class FakeConnection:
             unapproved_schema_metadata=unapproved_schema_metadata,
             schema_view_definition=schema_view_definition,
             object_view_definition=object_view_definition,
+            block_verification=block_verification,
+            verification_release=verification_release,
         )
         self.closed = False
+        self.close_started = threading.Event()
+        self.close_gate = close_gate
 
     def cursor(self) -> FakeCursor:
         return self.cursor_value
 
     def close(self) -> None:
+        self.close_started.set()
+        if self.close_gate is not None:
+            self.close_gate.wait()
         self.closed = True
 
 
@@ -181,10 +204,11 @@ def make_provider(
     readable_objects: frozenset[tuple[str, str]] | None = None,
     discoverable_schemas: frozenset[str] | None = None,
     discoverable_objects: frozenset[tuple[str, str]] | None = None,
+    close_gate: threading.Event | None = None,
 ) -> tuple[OdbcSqlServerSessionProvider, FakeAuthorizer, FakeSecrets, FakeConnection, list[str]]:
     selected_authorizer = authorizer or FakeAuthorizer()
     selected_secrets = secrets or FakeSecrets()
-    selected_connection = connection or FakeConnection()
+    selected_connection = connection or FakeConnection(close_gate=close_gate)
     configured_schemas = (
         frozenset({"sales"}) if discoverable_schemas is None else discoverable_schemas
     )
@@ -653,10 +677,47 @@ def test_provider_cancel_interrupts_an_inflight_driver_fetch() -> None:
     assert connection.closed
 
 
+def test_fetch_slot_is_retained_until_cancelled_native_fetch_finishes() -> None:
+    connection = FakeConnection()
+    connection.cursor_value.block_fetch = True
+    connection.cursor_value.release_fetch_on_cancel = False
+    provider, _, _, _, _ = make_provider(connection=connection)
+
+    async def fetch_cancel_close() -> None:
+        session = await provider.open(
+            SOURCE,
+            scope=SCOPE,
+            source_revision=7,
+            pool=PoolConfig(max_concurrency=1),
+            acquire_timeout_seconds=1,
+        )
+        fetch_task = asyncio.create_task(
+            session.fetch("SELECT [order_id] FROM [sales].[orders]", (),
+                          timeout_seconds=2, max_result_bytes=1024)
+        )
+        while not connection.cursor_value.fetch_started.is_set():
+            await asyncio.sleep(0)
+        await session.cancel(timeout_seconds=0.1)
+        close_task = asyncio.create_task(session.close(timeout_seconds=0.01))
+        await close_task
+        assert session._semaphore.locked()
+        assert not connection.closed
+        connection.cursor_value.fetch_release.set()
+        assert await fetch_task == ()
+        for _ in range(100):
+            if connection.closed and not session._semaphore.locked():
+                return
+            await asyncio.sleep(0.001)
+        assert connection.closed and not session._semaphore.locked()
+
+    run(fetch_cancel_close())
+
+
 def test_provider_bounds_blocked_connect_and_closes_a_late_connection() -> None:
     gate = threading.Event()
+    close_gate = threading.Event()
     started = threading.Event()
-    connection = FakeConnection()
+    connection = FakeConnection(close_gate=close_gate)
 
     def blocked_connect(_connection_string: str, **_kwargs: Any) -> FakeConnection:
         started.set()
@@ -681,9 +742,49 @@ def test_provider_bounds_blocked_connect_and_closes_a_late_connection() -> None:
             await task
         gate.set()
         for _ in range(100):
-            if connection.closed:
+            if connection.close_started.is_set():
+                break
+            await asyncio.sleep(0.001)
+        assert connection.close_started.is_set()
+        semaphore = await provider._semaphore(1)
+        assert semaphore.locked()
+        close_gate.set()
+        for _ in range(100):
+            if connection.closed and not semaphore.locked():
                 return
             await asyncio.sleep(0.001)
-        assert connection.closed
+        assert connection.closed and not semaphore.locked()
 
     run(timed_open())
+
+
+def test_verifier_timeout_defers_connection_close_and_slot_release() -> None:
+    release = threading.Event()
+    connection = FakeConnection(block_verification=True, verification_release=release)
+    provider, _, _, _, _ = make_provider(connection=connection)
+
+    async def timed_verification() -> None:
+        task = asyncio.create_task(
+            provider.open(
+                SOURCE,
+                scope=SCOPE,
+                source_revision=7,
+                pool=PoolConfig(max_concurrency=1, acquire_timeout_seconds=0.02),
+                acquire_timeout_seconds=0.02,
+            )
+        )
+        while not connection.cursor_value.verification_started.is_set():
+            await asyncio.sleep(0)
+        with pytest.raises(ConnectorError):
+            await task
+        semaphore = await provider._semaphore(1)
+        assert semaphore.locked()
+        assert not connection.closed
+        release.set()
+        for _ in range(100):
+            if connection.closed and not semaphore.locked():
+                return
+            await asyncio.sleep(0.001)
+        assert connection.closed and not semaphore.locked()
+
+    run(timed_verification())

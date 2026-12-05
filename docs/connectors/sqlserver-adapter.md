@@ -15,14 +15,13 @@ performs bounded offset/fetch pagination.
 
 Discovery returns normalized `MetadataColumn` rows with schema/object
 identity, object kind, column order, native/logical type, nullability, and
-`row_query_supported`. Per-object discovery requires the object in the
-row-read allowlist or the separate exact-object metadata grant;
-schema-wide discovery requires an explicit `allowed_discovery_schemas` grant.
-These metadata grants do not authorize row reads. Pagination uses the same
-bounded connector page token and row/byte limits. Tables and views can be
-marked queryable only when the adapter also has their key and column policy;
-external tables and table-valued functions are reported as foreign/unsupported
-metadata, never made queryable by discovery alone. No source rows are sampled.
+`row_query_supported`. Per-object discovery requires that object in the
+server-owned row allowlist. Schema-wide discovery requires an explicit
+`allowed_discovery_schemas` grant. Pagination uses the same bounded connector
+page token and row/byte limits. Tables and views can be marked queryable only
+when the adapter also has their key and column policy; external tables and
+table-valued functions are reported as foreign/unsupported metadata, never
+made queryable by discovery alone. No source rows are sampled.
 
 `OdbcSqlServerSessionProvider` is the concrete dependency-free DB-API/ODBC
 provider. It receives an endpoint map keyed by `(tenant ID, source ID)`, checks
@@ -50,13 +49,12 @@ request field.
 
 `SqlServerEndpoint.discoverable_schemas` and `discoverable_objects` are
 separate server-owned metadata allowlists; exact-object grants permit discovery
-without schema-wide visibility. The provider permits only `CONNECT SQL` at
-server scope and only `CONNECT` at database scope; it rejects server escalation
-grants, database `VIEW DEFINITION`, `VIEW DATABASE STATE`, and schema-wide
-`SELECT`. Schema-level `VIEW DEFINITION` is accepted only for an explicitly
-discoverable schema; effective object-level `VIEW DEFINITION` is accepted only
-when that schema or exact object is explicitly discoverable. Out-of-scope
-metadata permissions are rejected.
+without schema-wide visibility. The provider permits only `CONNECT SQL` at server scope and only
+`CONNECT` at database scope; it rejects server escalation grants, database
+`VIEW DEFINITION`, `VIEW DATABASE STATE`, schema SELECT, and object metadata
+permissions outside configured discovery scope. Schema `VIEW DEFINITION` is accepted only for an explicitly
+discoverable schema; object-level `VIEW DEFINITION` is accepted only when the
+schema or exact object is explicitly discoverable.
 Metadata-only connections can leave `readable_objects` empty while retaining a
 limited discovery schema list.
 
@@ -67,9 +65,14 @@ acquisition, query, and a reserved cancel/close budget. It
 fetches incrementally and enforces the byte cap before materializing an
 unbounded result, cancels on timeout/caller cancellation, and closes uncertain
 sessions. Each operation opens and closes a connection. This is a bounded
-concurrency gate, not a reusable connection pool. Cancellation and cleanup
-are best effort within the remaining deadline; a stuck DB-API call can only be
-interrupted if the installed driver's cancel/timeout behavior works.
+concurrency gate, not a reusable connection pool. The provider retains its
+concurrency slot while a thread-backed connect, permission check, fetch, cancel,
+or close remains active; a native call that never returns can therefore retain
+capacity indefinitely. Cancellation and cleanup are best effort within the
+request deadline, and a stuck DB-API call can only be interrupted if the
+selected driver's cancel/timeout behavior works. The selected driver remains
+unverified, so deployments must verify that cancel terminates an in-flight call
+before relying on this boundary.
 
 ## Driver, dependency, and licensing gate
 
