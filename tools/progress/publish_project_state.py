@@ -306,11 +306,30 @@ def normalized_worker_reports(rows, routes):
     return normalized
 
 
+def cp_resolutions(checkpoint):
+    """Accept only explicit manager-authored, evidence-linked task resolutions."""
+    if not isinstance(checkpoint,dict):
+        return {}
+    resolutions={}
+    terminal={"delivered","reviewed","completed"}
+    items=checkpoint.get("task_resolutions",[])
+    if not isinstance(items,list):
+        return resolutions
+    for item in items:
+        if (isinstance(item,dict) and isinstance(item.get("task_id"),str)
+                and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}",item["task_id"])
+                and isinstance(item.get("status"),str) and item["status"] in terminal
+                and isinstance(item.get("evidence"),str)
+                and item["evidence"].startswith("https://github.com/abedkilany/Dashboard/")):
+            resolutions[item["task_id"]]={"status":item["status"],"evidence":item["evidence"]}
+    return resolutions
+
+
 def mission_state(rows, now, config=None):
     """A registered mission's structured checkpoint governs its roster and phase route."""
     registered = {m["id"]: m for m in (config or {}).get("mission_history", [])}
     active_id=(config or {}).get("active_mission_id")
-    checkpoints=sorted((r for r in rows if r.get("type")=="manager_checkpoint"),
+    checkpoints=sorted((r for r in rows if r.get("type")=="manager_checkpoint" and timestamp(r["timestamp_utc"])*1000<=now),
                        key=lambda r:timestamp(r["timestamp_utc"]))
     current=None
     for r in checkpoints:
@@ -320,7 +339,7 @@ def mission_state(rows, now, config=None):
                 current={"id":name,"activated_at":r["timestamp_utc"],"checkpoint":r,"expected_workers":3}
             elif name==active_id:
                 current["checkpoint"]=r
-        elif current and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"]):
+        elif current and not name and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"]):
             current["checkpoint"]=r
     if not current:
         return None
@@ -329,13 +348,17 @@ def mission_state(rows, now, config=None):
     routes={m.get("report_scope_id"):set(m.get("authorized_worker_roles",[])) for m in registered.values()}
     worker_rows=normalized_worker_reports(rows,routes)
     scoped=[r for r in worker_rows if r.get("scope_id")==report_scope
-            and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])]
+            and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"]) and timestamp(r["timestamp_utc"])*1000<=now]
     # Task totals describe recorded assignments, not a fixed completion denominator.
     assignments=latest(scoped,"worker","task_id")
     terminal={"delivered","reviewed","completed"}
     cp=current.pop("checkpoint")
+    raw_delivered=sum(r.get("status") in terminal for r in assignments.values())
+    for task_id,resolution in cp_resolutions(cp).items():
+        if task_id in assignments and timestamp(assignments[task_id]["timestamp_utc"])<=timestamp(cp["timestamp_utc"]):
+            assignments[task_id]={**assignments[task_id],"status":resolution["status"],"evidence":resolution["evidence"]}
     current.update({"checkpoint_status":cp.get("status","unknown"),"at":cp["timestamp_utc"],
-                    "evidence":cp.get("evidence"),"registered":len(assignments),
+                    "evidence":cp.get("evidence"),"registered":len(assignments),"reported_delivered":raw_delivered,
                     "delivered":sum(r.get("status") in terminal for r in assignments.values()),
                     "tasks":[{"id":r["task_id"],"status":r.get("status"),"stage":(
                                   "registered" if r.get("status") in ("assigned","registered") else
@@ -376,7 +399,7 @@ def team(rows, now, config=None):
     report_scope=route.get("report_scope_id",current["id"]) if current else None
     authorized=route.get("authorized_worker_roles",[]) if current else []
     scoped=[r for r in worker_rows if r.get("scope_id")==report_scope and r.get("worker_id") in authorized
-            and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])] if current else []
+            and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"]) and timestamp(r["timestamp_utc"])*1000<=now] if current else []
     workers=[{k:v for k,v in r.items() if k in allowed} for r in latest(scoped,"worker","worker_id").values()]
     # Keep unregistered-scope events as history only; registered missions are role-filtered.
     event_rows=sorted((r for r in worker_rows if r.get("type")=="worker"),key=lambda r:timestamp(r["timestamp_utc"]))
@@ -511,7 +534,7 @@ def main():
         inv["integration"]=inv[active_integration_key]
     parent_issues=[i for i in issues if not i.get("pull_request") and re.match(r"^P\d{2}-T\d{2}(?:\s|$)",i.get("title",""))]
     rs=[]
-    for l in scope["phases"][0]["leaves"]:
+    for l in [leaf for phase in scope["phases"] if phase["id"] in active_mission["active_phase_ids"] for leaf in phase["leaves"]]:
         ident=l["id"][:7]
         issue=next((i for i in parent_issues if i["title"].startswith(ident+" ")),None)
         rs.append({"id":ident,"name":l["result"],"status":"Closed completed" if issue and issue.get("state_reason")=="completed" else "Open" if issue else "Not scheduled","url":issue.get("html_url") if issue else None})
