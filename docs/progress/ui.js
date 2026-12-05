@@ -8,7 +8,7 @@ const cacheKey="dashboard-progress-v42-central";
 let inboxState=null,inboxBusy=false;
 const inboxKey="dashboard-owner-inbox-v1";
 try{inboxState=JSON.parse(localStorage.getItem(inboxKey)||"null");}catch{}
-function renderOwnerPage(){renderOwner({...last,ownerInbox:inboxState});}
+function renderOwnerPage(){renderOwner({...last,ownerInbox:inboxState,liveCentral:hasFreshCentralReport});}
 async function refreshInbox(){if(inboxBusy)return;inboxBusy=true;try{inboxState=await collectOwnerInbox(inboxState);try{localStorage.setItem(inboxKey,JSON.stringify(inboxState));}catch{}renderOwnerInbox(inboxState);}finally{inboxBusy=false;}}
 try{const cached=JSON.parse(localStorage.getItem(cacheKey)||"null");if(cached&&cached.fetchedAt>last.fetchedAt)last=cached;}catch{}
 function element(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
