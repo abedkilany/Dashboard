@@ -19,6 +19,7 @@ import re
 from typing import Protocol
 from uuid import UUID, uuid4
 
+from .catalog_contract import CatalogObjectType
 from dashboard_api.security.tenant_authorization import TenantScope
 
 
@@ -540,15 +541,14 @@ class MappingService:
             scope=scope, source_id=source_id, source_revision=source_revision,
             object_id=object_id, field_id=field_id, schema_fingerprint=schema_fingerprint,
         )
-        metadata = SuggestionMetadata(
-            schema_name=binding.schema_name,
-            object_name=binding.object_name,
-            object_type=binding.object_type,
-            field_name=binding.field_name,
-            native_type=binding.native_type,
-            nullable=binding.nullable,
-            schema_fingerprint=binding.schema_fingerprint,
-        )
+        try:
+            metadata = _suggestion_metadata_from_binding(binding)
+        except ValueError:
+            await self._audit_suggestion_denial(
+                scope=scope, binding=binding, request_id=request_id,
+                reason_code="catalog_metadata_invalid",
+            )
+            raise MappingServiceError(MappingErrorCode.INVALID) from None
         metadata_fingerprint = _suggestion_input_fingerprint(metadata)
         try:
             envelope_size = _suggestion_envelope_size(
@@ -1357,8 +1357,7 @@ class MappingService:
                 event=event,
             )
         except Exception:
-            # Suggestion remains denied even if its safe audit append fails.
-            pass
+            raise MappingServiceError(MappingErrorCode.PERSISTENCE_FAILED) from None
 
     def _new_revision(
         self,
@@ -1512,6 +1511,36 @@ def _suggestion_input_fingerprint(metadata: SuggestionMetadata) -> str:
         separators=(",", ":"),
     ).encode("utf-8")
     return "sfp1_" + sha256(material).hexdigest()
+
+
+def _suggestion_metadata_from_binding(binding: CatalogFieldBinding) -> SuggestionMetadata:
+    """Build provider metadata only from a validated current catalog binding."""
+    allowed_object_types = {
+        CatalogObjectType.TABLE.value,
+        CatalogObjectType.VIEW.value,
+        CatalogObjectType.MATERIALIZED_VIEW.value,
+        CatalogObjectType.FOREIGN_TABLE.value,
+    }
+    if (
+        not isinstance(binding.schema_name, str) or not 1 <= len(binding.schema_name) <= 128
+        or not isinstance(binding.object_name, str) or not 1 <= len(binding.object_name) <= 128
+        or binding.object_type not in allowed_object_types
+        or not isinstance(binding.field_name, str) or not 1 <= len(binding.field_name) <= 128
+        or not isinstance(binding.native_type, str) or not 1 <= len(binding.native_type) <= 256
+        or type(binding.nullable) is not bool
+        or not isinstance(binding.schema_fingerprint, str)
+        or not _FINGERPRINT.fullmatch(binding.schema_fingerprint)
+    ):
+        raise ValueError("catalog metadata is not valid for suggestion")
+    return SuggestionMetadata(
+        schema_name=binding.schema_name,
+        object_name=binding.object_name,
+        object_type=binding.object_type,
+        field_name=binding.field_name,
+        native_type=binding.native_type,
+        nullable=binding.nullable,
+        schema_fingerprint=binding.schema_fingerprint,
+    )
 
 
 def _request_fingerprint(*values: object) -> str:

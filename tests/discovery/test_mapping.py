@@ -606,7 +606,7 @@ def test_suggestions_use_only_minimized_metadata_and_remain_untrusted_drafts():
     provider = FakeProvider()
     suggest_auth = FakeSuggestionAuthorizer()
     provider.timeline = suggest_auth.order
-    service, _, _, repository, _ = make_service(
+    service, catalog, _, repository, _ = make_service(
         provider=provider, suggestion_authorizer=suggest_auth
     )
 
@@ -623,6 +623,15 @@ def test_suggestions_use_only_minimized_metadata_and_remain_untrusted_drafts():
     assert all(row.input_fingerprint.startswith("sfp1_") for row in suggested)
     assert not repository.decisions
     metadata = provider.requests[0].metadata
+    assert metadata == SuggestionMetadata(
+        schema_name=catalog.binding.schema_name,
+        object_name=catalog.binding.object_name,
+        object_type=catalog.binding.object_type,
+        field_name=catalog.binding.field_name,
+        native_type=catalog.binding.native_type,
+        nullable=catalog.binding.nullable,
+        schema_fingerprint=catalog.binding.schema_fingerprint,
+    )
     assert metadata.schema_name == "synthetic_schema"
     assert metadata.object_name == "accounts" and metadata.object_type == "table"
     assert metadata.field_name == "balance" and metadata.native_type == "decimal"
@@ -677,6 +686,9 @@ def test_missing_or_denied_suggest_action_never_dispatches_provider():
         ))
     assert missing.value.code is MappingErrorCode.DENIED
     assert not provider.requests and not no_auth_repo.rows
+    assert no_auth_repo.events[-1].action == "mapping.suggest"
+    assert no_auth_repo.events[-1].outcome == "denied"
+    assert no_auth_repo.events[-1].reason_code == "authorizer_unavailable"
 
     export_denied = FakeSuggestionAuthorizer(metadata_export_approved=False)
     export_service, _, _, export_repo, _ = make_service(
@@ -718,6 +730,47 @@ def test_missing_or_denied_suggest_action_never_dispatches_provider():
     assert destination_failure.value.code is MappingErrorCode.DENIED
     assert not provider.requests
     assert destination_repo.events[-1].reason_code == "metadata_export_not_approved"
+
+
+def test_suggestion_rejects_non_catalog_object_type_before_authorization_or_dispatch():
+    catalog = FakeCatalog()
+    catalog.binding = replace(catalog.binding, object_type="unsupported")
+    provider = FakeProvider()
+    authorizer = FakeSuggestionAuthorizer()
+    service, _, _, repository, _ = make_service(
+        provider=provider, suggestion_authorizer=authorizer, catalog=catalog
+    )
+    with pytest.raises(MappingServiceError) as failure:
+        run(service.create_suggestion_drafts(
+            scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
+            object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
+            request_id=REQUEST_ID,
+        ))
+    assert failure.value.code is MappingErrorCode.INVALID
+    assert not authorizer.calls and not provider.requests and not repository.rows
+    assert repository.events[-1].outcome == "denied"
+    assert repository.events[-1].reason_code == "catalog_metadata_invalid"
+
+
+def test_suggestion_denial_fails_closed_when_required_audit_cannot_be_written():
+    class BrokenDenialAuditRepository(MemoryMappingRepository):
+        async def append_authorization_denial(self, *, tenant_id, event):
+            raise RuntimeError("synthetic audit store unavailable")
+
+    provider = FakeProvider()
+    service, _, _, repository, _ = make_service(
+        provider=provider,
+        suggestion_authorizer=FakeSuggestionAuthorizer(allowed=False),
+        repository=BrokenDenialAuditRepository(),
+    )
+    with pytest.raises(MappingServiceError) as failure:
+        run(service.create_suggestion_drafts(
+            scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
+            object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
+            request_id=REQUEST_ID,
+        ))
+    assert failure.value.code is MappingErrorCode.PERSISTENCE_FAILED
+    assert not provider.requests and not repository.rows and not repository.events
 
 
 def test_suggestion_provider_failure_is_sanitized_and_persists_nothing():
@@ -893,6 +946,48 @@ def test_cancellation_during_target_authorization_releases_reservation():
 
     run(scenario())
     assert len(provider.requests) == 1
+    assert not repository.reservations and not repository.rows and not repository.events
+
+
+def test_cancellation_while_create_reservation_is_acquired_releases_owner_and_skips_provider():
+    class BlockingReservationRepository(MemoryMappingRepository):
+        def __init__(self):
+            super().__init__()
+            self.acquired = asyncio.Event()
+            self.return_reservation = asyncio.Event()
+
+        async def reserve_create_request(self, **kwargs):
+            reservation = await super().reserve_create_request(**kwargs)
+            self.acquired.set()
+            await self.return_reservation.wait()
+            return reservation
+
+    provider = FakeProvider()
+    repository = BlockingReservationRepository()
+    service, _, _, _, _ = make_service(
+        provider=provider,
+        suggestion_authorizer=FakeSuggestionAuthorizer(),
+        repository=repository,
+    )
+
+    async def scenario():
+        task = asyncio.create_task(service.create_suggestion_drafts(
+            scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
+            object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
+            request_id=REQUEST_ID,
+        ))
+        await repository.acquired.wait()
+        key = (TENANT_A, SOURCE_ID, REQUEST_ID)
+        assert repository.reservations[key].state is CreateReservationState.ACQUIRED
+        task.cancel()
+        await asyncio.sleep(0)
+        assert not task.done()
+        repository.return_reservation.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    run(scenario())
+    assert not provider.requests
     assert not repository.reservations and not repository.rows and not repository.events
 
 
