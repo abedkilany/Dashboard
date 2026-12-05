@@ -32,7 +32,7 @@ Dependency sequence: completed P01/P02/P03 prerequisites → P07-T04 → (P07-T0
 
 ## Initial worker and manager ledger
 
-Checkpoint timestamp: `2026-12-05T22:51:01Z`.
+Checkpoint timestamp: `2026-12-05T22:56:20Z`.
 
 Manager model selection/runtime evidence: this execution context does not expose a manager model selection or runtime identity. No explicit manager `gpt-6-luna` selection is claimed; runtime is `RUNTIME_UNVERIFIED`. All three worker launches explicitly requested `gpt-6-luna` and were accepted; each worker runtime remains `RUNTIME_UNVERIFIED`. No alternative model was selected.
 
@@ -42,7 +42,7 @@ Manager model selection/runtime evidence: this execution context does not expose
 | `progress_dashboard` | P04-T06-L01 delivered, source-reviewed PASS, merged (25 pts); available. P04-T02-L01 source-reviewed PASS and merged; separate reporting PR #59 source-reviewed PASS. | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | P04-T02 initial `36423c3896be4529d5599d478abde3bce18aa5fa`, corrections `caf6a108388d9b9f12ae6c7aedcc364a7aeebe09`, `32a7cdd2524d9303a264ab501726edf8aca94b70`; PR #60 merge `c4a8f096dfc037ab54b5e15498dd37a06d86b282`. P04-T06 delivered `53e039a83a97fdec83def2baea8d27b8517d60a8` at 2026-12-05T21:07:06Z; PR #64 merge `dbd49e0c6e76a44c0e658e65a59df3ce158b6268` |
 | `acceptance_readiness` | P04-T05-L01 delivered, source-reviewed PASS, merged (20 pts); available. P04-T04-L01 source-reviewed PASS and merged; P04-T01-L01 comparative ADR reviewed PASS. | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | P04-T05 head `7711244173cb8bb756e7598e64579f3bd192d5ae`, delivered 2026-12-05T21:02:00Z; PR #63 merge `a94e4fd16618aafcd22c9669d38addd02a6a770a` |
 
-Manager status: W04 closure HOLD. Three zero-credit corrective assignments were frozen on Issue #56 comment #7447064828 and dispatched in parallel by checkpoint `2026-12-05T22:49:28Z`, all from exact base `d06d798af45f5145119f3dedda4d35405ac9f7e0`; no correction is integrated yet. `integration_foundation` owns coordinator-entry limits; `acceptance_readiness` owns deadline/cancellation/fencing; `progress_dashboard` owns receipt/checkpoint validation. W04 remains 170/170 and project development 530/1,000; acceptance remains 25/1,000. No tests or validation were run. The workers' initial requested model selection was `gpt-6-luna`/accepted; resumed runtime identity is `RUNTIME_UNVERIFIED`. Manager model/runtime introspection is unavailable. PR #57 is draft/open at the completed baseline; PR #59 remains unmerged/undeployed and live reporting has not changed. No main/publisher edits; no W05.
+Manager status: W04 closure HOLD. Three zero-credit corrective assignments were frozen on Issue #56 comment #7447064828 and dispatched in parallel from exact base `d06d798af45f5145119f3dedda4d35405ac9f7e0`. Worker 1 delivered at `2026-12-05T22:52:24Z`; independent source review PASS at `2026-12-05T22:54:32Z`; the exact reviewed commit was cherry-picked as `03c99fa` at `2026-12-05T22:56:20Z`. Worker 2 remains in progress. Worker 3 delivered on `2026-12-05T22:54:22Z` at `94a7de2b23c04d1cf6497f4afcf6c23860e17ab3`; manager review is pending. Current integration head is `03c99fa` (before this checkpoint commit). `integration_foundation` owns coordinator-entry limits; `acceptance_readiness` owns deadline/cancellation/fencing; `progress_dashboard` owns receipt/checkpoint validation. W04 remains 170/170 and project development 530/1,000; acceptance remains 25/1,000. No tests or validation were run. The workers' initial requested model selection was `gpt-6-luna`/accepted; resumed runtime identity is `RUNTIME_UNVERIFIED`. Manager model/runtime introspection is unavailable. PR #57 remains draft/open and on HOLD; PR #59 remains unmerged/undeployed and live reporting has not changed. No main/publisher edits; no W05.
 
 ### Authored tests currently in reviewed scope
 
@@ -61,10 +61,19 @@ Manager status: W04 closure HOLD. Three zero-credit corrective assignments were 
 | `acceptance_readiness` | Bound cancellation-resistant waits, fence late results, retain unresolved-commit key until settle; new `tests/analytics/test_sync_cancellation.py`; no entry-limit or receipt-validator edits | Assigned/in progress | `d06d798af45f5145119f3dedda4d35405ac9f7e0` / `task/w04-correction-sync-cancellation` |
 | `progress_dashboard` | Total receipt/nested-checkpoint validation, controlled `INVALID_RECEIPT`, freshness chronology; new `tests/analytics/test_sync_receipts.py`; no entry-limit/deadline edits | Assigned/in progress | `d06d798af45f5145119f3dedda4d35405ac9f7e0` / `task/w04-correction-sync-receipts` |
 
+## Corrective delivery and review ledger
+
+| Worker | Delivery | Independent source review | Integration / disposition |
+|---|---|---|---|
+| `integration_foundation` | `de7ff5b003a824b57f3a5796e748c7101d1f3e3e`, delivered `2026-12-05T22:52:24Z`; `sync.py`, new `sync_limits.py`, new `test_sync_limits.py` | PASS `2026-12-05T22:54:32Z`: exact control/limits are revalidated before cancellation/auth/provider boundaries; strict reconstruction preserves inherited hard ceilings | Cherry-picked as `03c99fa` at `2026-12-05T22:56:20Z`; zero points |
+| `acceptance_readiness` | In progress; deadline/cancellation/fence implementation and targeted authored tests being finalized | Pending | No integration |
+| `progress_dashboard` | `94a7de2b23c04d1cf6497f4afcf6c23860e17ab3`, delivered `2026-12-05T22:54:22Z`; receipt/checkpoint models and validator changes plus new `test_sync_receipts.py` | Pending | No integration |
+
 Tests are to be authored but never executed/discovered. Builds, lint, type checks, benchmarks, CI, database/container/live-source and validation commands are prohibited. All canonical worker assignments are recorded on Issue #10; frozen contracts and boundaries are on Issue #56. Manager must independently review each exact head, integrate only reviewed changes and update records after each delivery/review/integration.
 
 ## Next actions
 
-1. Source-review the three correction deliveries independently; record findings before integration.
-2. Integrate only reviewed corrections; update Issue #56, Issue #10, this checkpoint and PR #57 after each event.
-3. Keep PR #57 draft/HOLD until all three pass; keep prior stacked implementation PRs unmerged, do not deploy PR #59 and do not start W05.
+1. Push and record the reviewed Worker 1 integration at exact SHA `03c99fa`.
+2. Independently source-review Workers 2 and 3; request targeted changes if needed and integrate only reviewed commits.
+3. Update Issue #56, Issue #10, this checkpoint and PR #57 after each delivery, review and integration.
+4. Keep PR #57 draft/HOLD until all three pass; keep prior stacked implementation PRs unmerged, do not deploy PR #59 and do not start W05.
