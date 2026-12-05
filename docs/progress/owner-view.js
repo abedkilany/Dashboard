@@ -1,5 +1,5 @@
 // Owner-facing Arabic presentation. Read-only. Does not alter evidence or execution state.
-import {selectInbox} from "./owner-inbox.js";
+import {selectInbox} from "./owner-inbox.js?v=4.1";
 const BASE="https://github.com/abedkilany/Dashboard/";
 const TASKS={"P01-T01":"تأسيس المشروع وقواعد العمل","P01-T02":"تصميم النظام وخارطة التطوير","P01-T03":"تجهيز Flutter","P01-T04":"تأسيس الخادم FastAPI","P01-T05":"قاعدة البيانات PostgreSQL","P01-T06":"تجهيز Docker","P01-T07":"منظومة الاختبارات اليدوية","P01-T08":"لوحة المتابعة والإحصاءات","P01-T09":"تكامل المرحلة الأولى"};
 const PHASES=["تأسيس المشروع","الاتصال بقواعد البيانات","اكتشاف البيانات وربطها","المزامنة والتحليل","المؤشرات والتحليلات","بناء لوحات الأعمال","الأمان والجودة","التكامل والنشر","الجاهزية النهائية"];
