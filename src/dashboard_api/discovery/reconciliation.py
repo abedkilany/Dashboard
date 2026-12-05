@@ -23,6 +23,7 @@ from dashboard_api.security.tenant_authorization import TenantScope
 
 class ReconciliationState(StrEnum):
     CURRENT = "current"
+    UNKNOWN = "unknown"
     MISSING = "missing"
     CHANGED = "changed"
     AMBIGUOUS = "ambiguous"
@@ -106,6 +107,16 @@ def reconcile_mapping(
     if observation.state is DiscoveryState.UNSUPPORTED:
         return ReconciliationResult(ReconciliationState.UNSUPPORTED, False)
 
+    # Only ABSENT is emitted by discovery for an exact schema/object lookup.
+    # PRESENT is a page of positive observations and may be one page of a
+    # broader catalog; EMPTY likewise describes a broad empty listing. Neither
+    # proves that a particular previously mapped object is gone.
+    if observation.state is DiscoveryState.EMPTY:
+        return ReconciliationResult(
+            ReconciliationState.UNKNOWN,
+            effective=binding.approved and not binding.previously_stale,
+        )
+
     bound_object = next((item for item in observation.items if item.object_id == binding.object_id), None)
     observed_field_ids = set() if bound_object is None else {field.field_id for field in bound_object.fields}
     if not set(candidates) <= observed_field_ids:
@@ -113,6 +124,11 @@ def reconcile_mapping(
     objects = {item.object_id: item for item in observation.items}
     obj = objects.get(binding.object_id)
     if obj is None:
+        if observation.state is DiscoveryState.PRESENT:
+            return ReconciliationResult(
+                ReconciliationState.UNKNOWN,
+                effective=binding.approved and not binding.previously_stale,
+            )
         return _missing_or_candidates(binding, candidates)
 
     fields = {item.field_id for item in obj.fields}

@@ -75,7 +75,31 @@ def test_missing_and_changed_field_are_non_effective():
     assert not missing.effective
 
     empty = reconcile_mapping(binding, page(binding, state=DiscoveryState.EMPTY), scope=SCOPE)
-    assert empty.state is ReconciliationState.MISSING
+    assert empty.state is ReconciliationState.UNKNOWN
+    assert empty.effective is binding.approved
+
+
+def test_partial_catalog_pages_do_not_prove_a_bound_object_missing():
+    binding, *_ = make_binding()
+    unrelated = CatalogObject(
+        schema_name="sales", object_name="customers", object_type=CatalogObjectType.TABLE,
+        row_query_supported=True, object_id="cat2_" + "a" * 64,
+        fingerprint="fp2_" + "b" * 64, fields=(),
+    )
+    for next_token in ("next-page", None):
+        partial = CatalogPage(
+            TENANT, SOURCE, 4, (unrelated,), next_token, DiscoveryState.PRESENT,
+        )
+        result = reconcile_mapping(binding, partial, scope=SCOPE)
+        assert result.state is ReconciliationState.UNKNOWN
+        assert result.effective
+
+    # Exact-object ABSENT remains authoritative and invalidates effectiveness.
+    exact_absence = reconcile_mapping(
+        binding, page(binding, state=DiscoveryState.ABSENT), scope=SCOPE,
+    )
+    assert exact_absence.state is ReconciliationState.MISSING
+    assert not exact_absence.effective
 
     changed = reconcile_mapping(binding, page(binding, fingerprint="fp2_" + "b" * 64,
                                                fields=[CatalogField(
