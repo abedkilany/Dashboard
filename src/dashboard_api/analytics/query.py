@@ -225,9 +225,10 @@ class BoundedAnalyticsQueryService:
 
     Concurrency ceilings are required configuration, have no implicit default,
     and reject work immediately rather than accumulating a wait queue. They
-    apply to this service instance; a multi-process deployment needs a shared
-    admission coordinator to claim fleet-wide caps. The numeric maxima below
-    are defensive implementation ceilings, not approved performance targets.
+    apply per tenant, per `(tenant, source ID)`, and across this service
+    instance. A multi-process deployment needs a shared admission coordinator
+    to claim fleet-wide caps. Numeric maxima are defensive implementation
+    ceilings, not approved performance targets.
 
     The executor must provide snapshot-stable pages at the authorized dataset
     revision and apply a deterministic unique tie-breaker after caller sort
@@ -266,7 +267,7 @@ class BoundedAnalyticsQueryService:
         self._max_concurrent_total = max_concurrent_total
         self._cancellation_grace_seconds = float(cancellation_grace_seconds)
         self._tenant_inflight: dict[UUID, int] = {}
-        self._source_inflight: dict[str, int] = {}
+        self._source_inflight: dict[tuple[UUID, str], int] = {}
         self._total_inflight = 0
 
     async def execute_page(
@@ -317,7 +318,8 @@ class BoundedAnalyticsQueryService:
 
     def _reserve(self, scope: TenantScope, source_id: str) -> None:
         tenant_count = self._tenant_inflight.get(scope.tenant_id, 0)
-        source_count = self._source_inflight.get(source_id, 0)
+        source_key = (scope.tenant_id, source_id)
+        source_count = self._source_inflight.get(source_key, 0)
         if (
             tenant_count >= self._max_concurrent_per_tenant
             or source_count >= self._max_concurrent_per_source
@@ -325,20 +327,21 @@ class BoundedAnalyticsQueryService:
         ):
             raise QueryExecutionError(QueryExecutionCode.CONCURRENCY_LIMIT)
         self._tenant_inflight[scope.tenant_id] = tenant_count + 1
-        self._source_inflight[source_id] = source_count + 1
+        self._source_inflight[source_key] = source_count + 1
         self._total_inflight += 1
 
     def _release(self, scope: TenantScope, source_id: str) -> None:
         tenant_count = self._tenant_inflight[scope.tenant_id] - 1
-        source_count = self._source_inflight[source_id] - 1
+        source_key = (scope.tenant_id, source_id)
+        source_count = self._source_inflight[source_key] - 1
         if tenant_count:
             self._tenant_inflight[scope.tenant_id] = tenant_count
         else:
             del self._tenant_inflight[scope.tenant_id]
         if source_count:
-            self._source_inflight[source_id] = source_count
+            self._source_inflight[source_key] = source_count
         else:
-            del self._source_inflight[source_id]
+            del self._source_inflight[source_key]
         self._total_inflight -= 1
 
     def _release_after_settlement(self, scope: TenantScope, source_id: str, operation) -> None:

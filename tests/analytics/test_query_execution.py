@@ -95,6 +95,19 @@ class FakeExecutor:
             self.finished.set()
 
 
+class MultiTenantAuthorization:
+    async def authorize(self, *, scope, dataset, action, control):
+        if scope not in {TENANT_A, TENANT_B}:
+            raise AuthorizationDenied("denied")
+        return AccessGrant(
+            scope=scope,
+            dataset=dataset,
+            actions=frozenset({AccessAction.QUERY}),
+            grant_id=f"grant-{scope.tenant_id}",
+            authorization_revision=3,
+        )
+
+
 def limits(**overrides):
     values = {
         "deadline_seconds": 1.0,
@@ -651,6 +664,54 @@ def test_concurrency_limits_reject_without_queue_and_release_slots(
         executor.never.clear()
         result = await query_service.execute_page(scope=TENANT_A, request=request(), control=control())
         assert [item.row_id for item in result.rows] == ["row-1"]
+
+    asyncio.run(scenario())
+
+
+def test_source_admission_key_is_tenant_scoped_when_source_ids_collide():
+    class TenantGatedExecutor:
+        def __init__(self):
+            self.tenant_a_started = asyncio.Event()
+            self.tenant_a_release = asyncio.Event()
+            self.tenant_a_finished = False
+
+        async def execute(self, *, scope, grant, request, control):
+            if scope == TENANT_A:
+                self.tenant_a_started.set()
+                await self.tenant_a_release.wait()
+                self.tenant_a_finished = True
+                return page(rows=(row("tenant-a-row"),), dataset=request.dataset)
+            return page(rows=(row("tenant-b-row"),), dataset=request.dataset)
+
+    executor = TenantGatedExecutor()
+    query_service = service(
+        executor,
+        authorization=MultiTenantAuthorization(),
+        max_concurrent_per_tenant=1,
+        max_concurrent_per_source=1,
+        max_concurrent_total=2,
+    )
+    tenant_b_dataset = DATASET.model_copy(update={"dataset_id": "dataset-b-synthetic"})
+
+    async def scenario():
+        tenant_a_call = asyncio.create_task(
+            query_service.execute_page(scope=TENANT_A, request=request(), control=control())
+        )
+        await executor.tenant_a_started.wait()
+
+        # Both tenants deliberately use the same source ID. Tenant A's active
+        # slot must not consume tenant B's source-scoped admission capacity.
+        tenant_b_result = await query_service.execute_page(
+            scope=TENANT_B,
+            request=request(dataset=tenant_b_dataset),
+            control=control(),
+        )
+        assert [item.row_id for item in tenant_b_result.rows] == ["tenant-b-row"]
+        assert not executor.tenant_a_finished
+
+        executor.tenant_a_release.set()
+        tenant_a_result = await tenant_a_call
+        assert [item.row_id for item in tenant_a_result.rows] == ["tenant-a-row"]
 
     asyncio.run(scenario())
 
