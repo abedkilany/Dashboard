@@ -29,6 +29,12 @@ from dashboard_api.analytics.contracts import (
     assert_authorized,
     assert_operation_active,
 )
+from dashboard_api.analytics.sync_cancellation import (
+    CANCELLATION_GRACE_SECONDS,
+    FencedCancellation,
+    ProviderDeadlineExceeded,
+    run_provider_bounded,
+)
 from dashboard_api.security.tenant_authorization import (
     AuthorizationDenied as SourceAuthorizationDenied,
     TenantScope,
@@ -329,6 +335,25 @@ class IncrementalSync:
         self._source = source
         self._storage = storage
         self._clock = clock
+        self._inflight_commits: dict[tuple[UUID, str, str, int, int], asyncio.Task] = {}
+
+    @staticmethod
+    def _fence_key(
+        scope: TenantScope, dataset: AnalyticsDataset
+    ) -> tuple[UUID, str, str, int, int]:
+        return (
+            scope.tenant_id,
+            dataset.dataset_id,
+            dataset.source_id,
+            dataset.source_revision,
+            dataset.dataset_revision,
+        )
+
+    def _clear_commit_fence(
+        self, key: tuple[UUID, str, str, int, int], task: asyncio.Task
+    ) -> None:
+        if self._inflight_commits.get(key) is task:
+            self._inflight_commits.pop(key, None)
 
     async def run(
         self,
@@ -354,24 +379,43 @@ class IncrementalSync:
             dataset = AnalyticsDataset.model_validate(dataset.model_dump(), strict=True)
         except (TypeError, ValueError):
             raise AnalyticsAuthorizationDenied("analytics access denied") from None
+        fence_key = self._fence_key(scope, dataset)
+        pending_commit = self._inflight_commits.get(fence_key)
+        if pending_commit is not None:
+            if not pending_commit.done():
+                return _failed_outcome(dataset, None, SyncIssue.DESTINATION_UNAVAILABLE)
+            self._clear_commit_fence(fence_key, pending_commit)
         checkpoint: SyncCheckpoint | None = None
+        loop = asyncio.get_running_loop()
+        deadline_at = loop.time() + control.limits.deadline_seconds
+        bounded_control = AnalyticsOperationControl(
+            limits=control.limits,
+            cancellation=FencedCancellation(control.cancellation),
+        )
         try:
             async with asyncio.timeout(control.limits.deadline_seconds):
-                assert_operation_active(control)
+                assert_operation_active(bounded_control)
                 try:
-                    grant = await self._authorization.authorize(
-                        scope=scope,
-                        dataset=dataset,
-                        action=AccessAction.WRITE_ANALYTICAL,
-                        control=control,
+                    grant = await run_provider_bounded(
+                        self._authorization.authorize(
+                            scope=scope,
+                            dataset=dataset,
+                            action=AccessAction.WRITE_ANALYTICAL,
+                            control=bounded_control,
+                        ),
+                        cancellation=bounded_control.cancellation,
+                        deadline_at=deadline_at,
+                        cancellation_grace_seconds=CANCELLATION_GRACE_SECONDS,
                     )
+                except ProviderDeadlineExceeded:
+                    return _failed_outcome(dataset, None, SyncIssue.DEADLINE)
                 except asyncio.CancelledError:
                     raise
                 except AnalyticsAuthorizationDenied:
                     raise
                 except Exception:
                     return _failed_outcome(dataset, None, SyncIssue.AUTHORIZATION_UNAVAILABLE)
-                assert_operation_active(control)
+                assert_operation_active(bounded_control)
                 grant = _validate_grant(grant)
                 assert_authorized(
                     grant=grant,
@@ -380,16 +424,23 @@ class IncrementalSync:
                     action=AccessAction.WRITE_ANALYTICAL,
                 )
                 try:
-                    checkpoint = await self._storage.load_checkpoint(
-                        scope=scope, grant=grant, dataset=dataset, control=control
+                    checkpoint = await run_provider_bounded(
+                        self._storage.load_checkpoint(
+                            scope=scope, grant=grant, dataset=dataset, control=bounded_control
+                        ),
+                        cancellation=bounded_control.cancellation,
+                        deadline_at=deadline_at,
+                        cancellation_grace_seconds=CANCELLATION_GRACE_SECONDS,
                     )
+                except ProviderDeadlineExceeded:
+                    return _failed_outcome(dataset, None, SyncIssue.DEADLINE)
                 except asyncio.CancelledError:
                     raise
                 except (AnalyticsAuthorizationDenied, SourceAuthorizationDenied):
                     raise
                 except Exception:
                     return _failed_outcome(dataset, None, SyncIssue.DESTINATION_UNAVAILABLE)
-                assert_operation_active(control)
+                assert_operation_active(bounded_control)
                 try:
                     checkpoint = _validate_checkpoint(checkpoint)
                 except SyncContractError as error:
@@ -398,13 +449,20 @@ class IncrementalSync:
                     return _failed_outcome(dataset, None, SyncIssue.SOURCE_REVISION_CHANGED)
                 after_sequence = checkpoint.last_sequence if checkpoint is not None else 0
                 try:
-                    raw_page = await self._source.read_changes(
-                        scope=scope,
-                        dataset=dataset,
-                        after_sequence=after_sequence,
-                        limit=control.limits.max_page_size,
-                        control=control,
+                    raw_page = await run_provider_bounded(
+                        self._source.read_changes(
+                            scope=scope,
+                            dataset=dataset,
+                            after_sequence=after_sequence,
+                            limit=control.limits.max_page_size,
+                            control=bounded_control,
+                        ),
+                        cancellation=bounded_control.cancellation,
+                        deadline_at=deadline_at,
+                        cancellation_grace_seconds=CANCELLATION_GRACE_SECONDS,
                     )
+                except ProviderDeadlineExceeded:
+                    return _failed_outcome(dataset, checkpoint, SyncIssue.DEADLINE)
                 except asyncio.CancelledError:
                     raise
                 except (AnalyticsAuthorizationDenied, SourceAuthorizationDenied):
@@ -446,21 +504,37 @@ class IncrementalSync:
                 except SyncContractError as error:
                     return _failed_outcome(dataset, checkpoint, error.issue)
                 try:
-                    receipt = await self._storage.commit_batch(
-                        scope=scope,
-                        grant=grant,
-                        request=request,
-                        control=control,
+                    def retain_commit(task: asyncio.Task) -> None:
+                        self._inflight_commits[fence_key] = task
+                        task.add_done_callback(
+                            lambda settled: self._clear_commit_fence(fence_key, settled)
+                        )
+
+                    receipt = await run_provider_bounded(
+                        self._storage.commit_batch(
+                            scope=scope,
+                            grant=grant,
+                            request=request,
+                            control=bounded_control,
+                        ),
+                        cancellation=bounded_control.cancellation,
+                        deadline_at=deadline_at,
+                        cancellation_grace_seconds=CANCELLATION_GRACE_SECONDS,
+                        on_pending=retain_commit,
                     )
+                except ProviderDeadlineExceeded:
+                    return _failed_outcome(dataset, checkpoint, SyncIssue.DEADLINE)
                 except asyncio.CancelledError:
                     raise
                 except (AnalyticsAuthorizationDenied, SourceAuthorizationDenied):
                     raise
                 except Exception:
                     return _failed_outcome(dataset, checkpoint, SyncIssue.DESTINATION_UNAVAILABLE)
-                assert_operation_active(control)
+                assert_operation_active(bounded_control)
                 if not _valid_receipt(receipt, request, checkpoint):
                     return _failed_outcome(dataset, checkpoint, SyncIssue.INVALID_RECEIPT)
+                if loop.time() >= deadline_at:
+                    return _failed_outcome(dataset, checkpoint, SyncIssue.DEADLINE)
                 freshness = (
                     SyncFreshness.IN_PROGRESS
                     if page.has_more
