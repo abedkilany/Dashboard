@@ -1,14 +1,15 @@
 import {formatBytes,freshness,UNAVAILABLE} from "./core.js";
 import {getProjectReport} from "./project-state.js?v=4.2";
-import {renderOwner,renderOwnerInbox} from "./owner-view.js?v=4.3";
+import {renderOwner,renderOwnerInbox} from "./owner-view.js?v=5";
 import {collectOwnerInbox} from "./owner-inbox.js?v=4.1";
 const byId=id=>document.getElementById(id);
 let last=JSON.parse(byId("initial-data").textContent),busy=false;
-const cacheKey="dashboard-progress-v43-central";
+const cacheKey="dashboard-progress-v5-visual";
+let liveCentral=false;
 let inboxState=null,inboxBusy=false;
 const inboxKey="dashboard-owner-inbox-v1";
 try{inboxState=JSON.parse(localStorage.getItem(inboxKey)||"null");}catch{}
-function renderOwnerPage(){renderOwner({...last,ownerInbox:inboxState});}
+function renderOwnerPage(){renderOwner({...last,ownerInbox:inboxState,liveCentral});}
 async function refreshInbox(){if(inboxBusy)return;inboxBusy=true;try{inboxState=await collectOwnerInbox(inboxState);try{localStorage.setItem(inboxKey,JSON.stringify(inboxState));}catch{}renderOwnerInbox(inboxState);}finally{inboxBusy=false;}}
 try{const cached=JSON.parse(localStorage.getItem(cacheKey)||"null");if(cached&&cached.fetchedAt>last.fetchedAt)last=cached;}catch{}
 function element(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
@@ -104,7 +105,7 @@ function renderTelemetry(t){
  if(!(reg.workers||[]).length)byId("structured-workers").append(element("p","No new structured worker assignments reported","muted"));
 }
 function showStatus(){const el=byId("status");const errors=last.errors||[];const ts=Object.values(last.times||{}).filter(Number.isFinite);const oldest=ts.length?Math.min(...ts):null;el.textContent=(last.source||"Published snapshot")+" · "+(oldest!=null?"oldest source "+when(oldest):"source time unknown")+(errors.length?" · "+errors.join(" / "):"")+(freshness(oldest)==="Stale"?" · STALE DATA":"");el.className=errors.length||last.source!=="Central GitHub report"||freshness(oldest)==="Stale"?"warn":"muted";}
-async function refresh(){if(busy)return;busy=true;byId("refresh").disabled=true;try{const next=await getProjectReport();if(next.fetchedAt>=last.fetchedAt||last.source!=="Central GitHub report"){last=next;}render(last);renderTelemetry(last.telemetry);showStatus();renderOwnerPage();try{localStorage.setItem(cacheKey,JSON.stringify(last));}catch{}}catch(e){last={...last,errors:["Central project report: "+String(e.message||e)],source:"Last known central report",telemetry:{...last.telemetry,progressReconciliationPending:true}};showStatus();renderOwnerPage();}finally{busy=false;byId("refresh").disabled=false;}}
+async function refresh(){if(busy)return;busy=true;byId("refresh").disabled=true;try{const next=await getProjectReport();liveCentral=true;if(next.fetchedAt>=last.fetchedAt||last.source!=="Central GitHub report"){last=next;}renderOwnerPage();try{render(last);renderTelemetry(last.telemetry);showStatus();}catch(e){byId("telemetry-health").textContent="Advanced display incomplete: "+String(e.message||e);}try{localStorage.setItem(cacheKey,JSON.stringify(last));}catch{}}catch(e){liveCentral=false;last={...last,errors:["Central project report: "+String(e.message||e)],source:"Last known central report",telemetry:{...last.telemetry,progressReconciliationPending:true}};showStatus();renderOwnerPage();}finally{busy=false;byId("refresh").disabled=false;}}
 renderOwnerInbox(inboxState);refreshInbox();setInterval(()=>{if(!document.hidden)refreshInbox();},60000);
 byId("refresh").addEventListener("click",()=>{refreshInbox();refresh();});
 try{render(last);renderTelemetry(last.telemetry);showStatus();renderOwnerPage();}catch(e){byId("telemetry-health").textContent="Initial telemetry render incomplete: "+String(e.message||e);}
