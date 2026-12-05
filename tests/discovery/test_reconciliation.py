@@ -5,7 +5,9 @@ from decimal import Decimal
 
 import pytest
 
-from dashboard_api.discovery.catalog import CatalogPage, DiscoveryState
+from dashboard_api.discovery.catalog import (
+    CatalogPage, DiscoveryState, exact_lookup_object_ids, scoped_object_identity,
+)
 from dashboard_api.discovery.catalog_contract import (
     CatalogField,
     CatalogObject,
@@ -32,6 +34,8 @@ def make_binding(*, approved=True, stale=False):
         schema_name="sales", object_name="orders", object_type="table",
         fields=(("status", "text", True),),
     )
+    object_id = scoped_object_identity(tenant_id=TENANT, source_id=SOURCE,
+                                       source_revision=4, object_id=object_id)
     field_id = field_identity(tenant_id=str(TENANT), source_id=SOURCE,
                               source_revision=4, object_id=object_id, name="status")
     binding = MappingBinding(TENANT, SOURCE, 4, object_id, field_id,
@@ -49,7 +53,10 @@ def page(binding, *, fingerprint=None, fields=None, state=DiscoveryState.PRESENT
         row_query_supported=True, object_id=object_id, fingerprint=fingerprint,
         fields=tuple(fields),
     ),)
-    return CatalogPage(tenant, source, revision, items, None, state)
+    exact_ids = exact_lookup_object_ids(tenant_id=tenant, source_id=source,
+                                        source_revision=revision, schema_name="sales", object_name="orders")
+    return CatalogPage(tenant, source, revision, items, None, state,
+                       exact_ids if state is DiscoveryState.ABSENT else ())
 
 
 def unsupported_page(binding):
@@ -57,7 +64,10 @@ def unsupported_page(binding):
         schema_name="sales", object_name="orders", object_type=CatalogObjectType.UNSUPPORTED,
         row_query_supported=False, object_id=binding.object_id,
         fingerprint=binding.schema_fingerprint, fields=(),
-    ),), None, DiscoveryState.UNSUPPORTED)
+    ),), None, DiscoveryState.UNSUPPORTED, exact_lookup_object_ids(
+        tenant_id=TENANT, source_id=SOURCE, source_revision=4,
+        schema_name="sales", object_name="orders",
+    ))
 
 
 def test_matching_approved_binding_remains_effective():
@@ -108,6 +118,22 @@ def test_partial_catalog_pages_do_not_prove_a_bound_object_missing():
                                                )]), scope=SCOPE)
     assert changed.state is ReconciliationState.CHANGED
     assert not changed.effective
+
+
+def test_absence_is_bound_to_exact_object_and_cannot_invalidate_another_mapping():
+    for approved, stale in ((True, False), (False, False), (True, True)):
+        binding, *_ = make_binding(approved=approved, stale=stale)
+        other_ids = exact_lookup_object_ids(
+            tenant_id=TENANT, source_id=SOURCE, source_revision=4,
+            schema_name="sales", object_name="customers",
+        )
+        for ids in (other_ids, ()):
+            unrelated = CatalogPage(TENANT, SOURCE, 4, (), None, DiscoveryState.ABSENT, ids)
+            result = reconcile_mapping(binding, unrelated, scope=SCOPE)
+            assert result.state is ReconciliationState.UNKNOWN
+            assert result.effective is (approved and not stale)
+        exact = reconcile_mapping(binding, page(binding, state=DiscoveryState.ABSENT), scope=SCOPE)
+        assert exact.state is ReconciliationState.MISSING and not exact.effective
 
 
 def test_ambiguous_and_single_replacement_are_never_selected():

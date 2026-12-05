@@ -17,7 +17,7 @@ from dashboard_api.connectors.contract import (
 )
 from dashboard_api.connectors.limits import ConnectorLimits
 from dashboard_api.security.tenant_authorization import TenantScope
-from .catalog_contract import CatalogField, CatalogObject, CatalogObjectType, CatalogRequest, field_identity
+from .catalog_contract import CatalogField, CatalogObject, CatalogObjectType, CatalogRequest, catalog_identity, field_identity
 
 
 class DiscoveryState(StrEnum):
@@ -36,6 +36,23 @@ class CatalogPage:
     items: tuple[CatalogObject, ...]
     next_page_token: str | None
     state: DiscoveryState = DiscoveryState.PRESENT
+    exact_object_ids: tuple[str, ...] = ()
+
+
+def scoped_object_identity(*, tenant_id: UUID, source_id: str, source_revision: int, object_id: str) -> str:
+    return "cat2_" + sha256(
+        f"{tenant_id}:{source_id}:{source_revision}:{object_id}".encode("utf-8")
+    ).hexdigest()
+
+
+def exact_lookup_object_ids(*, tenant_id: UUID, source_id: str, source_revision: int,
+                            schema_name: str, object_name: str) -> tuple[str, ...]:
+    """An exact name lookup covers every supported catalog kind, including unsupported kinds."""
+    return tuple(scoped_object_identity(
+        tenant_id=tenant_id, source_id=source_id, source_revision=source_revision,
+        object_id=catalog_identity(schema_name=schema_name, object_name=object_name,
+                                   object_type=kind.value)[0],
+    ) for kind in CatalogObjectType)
 
 
 class CatalogAdapter(Protocol):
@@ -94,9 +111,10 @@ class CatalogDiscovery:
         # uniformly. Numeric offset tokens are unsigned and do not attest
         # dynamic revocation between calls (DEBT-04 remains open).
         scoped_items = tuple(item.model_copy(update={
-            "object_id": "cat2_" + sha256(
-                f"{scope.tenant_id}:{source.source_id}:{source_revision}:{item.object_id}".encode("utf-8")
-            ).hexdigest()
+            "object_id": scoped_object_identity(
+                tenant_id=scope.tenant_id, source_id=source.source_id,
+                source_revision=source_revision, object_id=item.object_id,
+            )
         }) for item in items)
         scoped_items = tuple(item.model_copy(update={
             "fields": tuple(field.model_copy(update={
@@ -108,12 +126,16 @@ class CatalogDiscovery:
             tenant_id=scope.tenant_id, source_id=source.source_id,
             source_revision=source_revision, items=scoped_items,
             next_page_token=result.next_page_token,
+            exact_object_ids=(exact_lookup_object_ids(
+                tenant_id=scope.tenant_id, source_id=source.source_id, source_revision=source_revision,
+                schema_name=expected_schema, object_name=expected_object,
+            ) if expected_schema is not None and expected_object is not None and page_token is None else ()),
             state=(
                 DiscoveryState.UNSUPPORTED
                 if request.schema_name is not None and request.object_name is not None
-                and len(items) == 1 and items[0].object_type is CatalogObjectType.UNSUPPORTED
+                and page_token is None and len(items) == 1 and items[0].object_type is CatalogObjectType.UNSUPPORTED
                 else DiscoveryState.PRESENT if items or result.next_page_token
-                else DiscoveryState.ABSENT if request.schema_name is not None and request.object_name is not None
+                else DiscoveryState.ABSENT if expected_schema is not None and expected_object is not None and page_token is None
                 else DiscoveryState.EMPTY
             ),
         )

@@ -104,8 +104,14 @@ def reconcile_mapping(
             ReconciliationState.UNAVAILABLE,
             effective=binding.approved and not binding.previously_stale,
         )
-    if observation.state is DiscoveryState.UNSUPPORTED:
-        return ReconciliationResult(ReconciliationState.UNSUPPORTED, False)
+    if observation.state in (DiscoveryState.ABSENT, DiscoveryState.UNSUPPORTED):
+        if binding.object_id not in observation.exact_object_ids:
+            return ReconciliationResult(
+                ReconciliationState.UNKNOWN,
+                effective=binding.approved and not binding.previously_stale,
+            )
+        if observation.state is DiscoveryState.UNSUPPORTED:
+            return ReconciliationResult(ReconciliationState.UNSUPPORTED, False)
 
     # Only ABSENT is emitted by discovery for an exact schema/object lookup.
     # PRESENT is a page of positive observations and may be one page of a
@@ -198,6 +204,10 @@ def _validate_observation(observation: CatalogPage) -> None:
             or type(observation.source_revision) is not int or observation.source_revision < 1
             or not isinstance(observation.state, DiscoveryState)
             or not isinstance(observation.items, tuple)
+            or not isinstance(observation.exact_object_ids, tuple)
+            or any(not isinstance(handle, str) or re.fullmatch(r"cat2_[a-f0-9]{64}", handle) is None
+                   for handle in observation.exact_object_ids)
+            or len(set(observation.exact_object_ids)) != len(observation.exact_object_ids)
             or (observation.next_page_token is not None and
                 (not isinstance(observation.next_page_token, str) or len(observation.next_page_token) > 2048))):
         raise ValueError("invalid catalog observation")

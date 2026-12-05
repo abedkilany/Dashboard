@@ -12,6 +12,7 @@ from dashboard_api.discovery.catalog import (
     CatalogRequest,
     DiscoveryState,
     state_for_error,
+    exact_lookup_object_ids,
 )
 from dashboard_api.discovery.catalog_contract import (
     catalog_identity,
@@ -82,6 +83,21 @@ def test_empty_exact_scope_is_absent_but_continuation_is_present():
         request=CatalogRequest(schema_name="sales", object_name="orders")
     ))
     assert empty.state is DiscoveryState.ABSENT
+    assert empty.exact_object_ids == exact_lookup_object_ids(
+        tenant_id=SCOPE.tenant_id, source_id=SOURCE.source_id, source_revision=1,
+        schema_name="sales", object_name="orders",
+    )
+    other = run(CatalogDiscovery(FakeAdapter()).page(
+        SOURCE, scope=SCOPE, source_revision=1,
+        request=CatalogRequest(schema_name="sales", object_name="customers"),
+    ))
+    assert set(empty.exact_object_ids).isdisjoint(other.exact_object_ids)
+    terminal = run(CatalogDiscovery(FakeAdapter()).page(
+        SOURCE, scope=SCOPE, source_revision=1, page_token="opaque",
+        request=CatalogRequest(schema_name="sales", object_name="orders"),
+    ))
+    assert terminal.state is DiscoveryState.EMPTY
+    assert terminal.exact_object_ids == ()
     continued = run(CatalogDiscovery(FakeAdapter([], next_page_token="opaque")).page(
         SOURCE, scope=SCOPE, source_revision=1, request=CatalogRequest()
     ))
