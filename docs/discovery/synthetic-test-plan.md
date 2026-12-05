@@ -9,6 +9,10 @@ Status: authored test specifications; NOT_RUN. Scope: P03-T05-L01, an integratio
 | DISC-01 | T01 discovery | Enumerate the fixture schema with deterministic object ordering and stable metadata; no source values appear in schema-only output. |
 | DISC-02 | T01 paging/filter | Page size 1 then continuation yields each object once; filter match and no-match are deterministic; reject page size 1001. |
 | DISC-03 | T01 resource bounds | Synthetic 10,001-row request is capped at 10,000; payload exactly 10 MiB is accepted by the cap and payload over 10 MiB fails closed; a request deadline at 10s returns timeout and releases/cancels work. These assert limits, they do not measure performance. |
+| DISC-04 | T01 grant separation | A row-read allowlist without a metadata-discovery grant is denied before source access; row permission alone must not grant catalog visibility. |
+| DISC-05 | T01 exact object filter | Under a schema-wide metadata grant, requesting one exact object returns only that object, not every object in the schema. |
+| DISC-06 | T01 unsupported versus absent | An existing explicitly granted but unsupported object is reported as unsupported; a nonexistent granted object is absent. These outcomes remain distinct. |
+| DISC-07 | T01 continuation scope | Replay a continuation under another tenant, source, source revision, or filter is rejected; every continuation rechecks current metadata grants and fails closed after grant revocation. |
 | MAP-01 | T02 approval | Proposed mapping is inactive until explicit authorized approval; approved version is auditable and revisioned. |
 | MAP-02 | T02 authorization | Unauthenticated, wrong-tenant, read-only source identity, and non-owner approval attempts cannot approve or mutate mappings; return stable denial codes. |
 | REC-01 | T03 reconciliation | Missing, changed, ambiguous, unavailable, null, and numeric zero remain distinct; no inferred business meaning from names. |
