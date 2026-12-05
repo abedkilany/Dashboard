@@ -1,10 +1,10 @@
 import {formatBytes,freshness,UNAVAILABLE} from "./core.js";
 import {getProjectReport} from "./project-state.js?v=4.2";
-import {renderOwner,renderOwnerInbox} from "./owner-view.js?v=4.3.1";
+import {renderOwner,renderOwnerInbox} from "./owner-view.js?v=4.3.3";
 import {collectOwnerInbox} from "./owner-inbox.js?v=4.1";
 const byId=id=>document.getElementById(id);
 let last=JSON.parse(byId("initial-data").textContent),busy=false;
-const cacheKey="dashboard-progress-v431-colors";
+const cacheKey="dashboard-progress-v433-routing";
 let liveCentral=false;
 let inboxState=null,inboxBusy=false;
 const inboxKey="dashboard-owner-inbox-v1";
@@ -34,9 +34,11 @@ function reportIsFresh(t,now=Date.now()){
 function withReportAge(status,time,stale=reportIsStale(time)){
  return stale?"STALE (>120m) · "+status+" · "+when(time):status+" · "+when(time);
 }
+const QUEUE_STATUS={completed:"مكتملة",pending_lead_review:"بانتظار مراجعة المسؤول",owner_decision:"تحتاج قرار المالك",registered:"مسجلة",active:"قيد التنفيذ",blocked:"متوقفة بسبب عقبة",ready:"جاهزة للتنفيذ",planned:"بانتظار التبعيات",stale:"تقرير قديم"};
+const queueStatus=x=>QUEUE_STATUS[x.stage||x.status]||"حالة بحاجة إلى تحديث";
 function validTaskId(value){return typeof value==="string"&&/^P\d{2}-T\d{2}-L\d{2}$/.test(value);}
 function render(s){
- const {summary,inventory,reports}=s;byId("phase-count").textContent=summary.completed+"/"+summary.total;byId("phase-bar").style.width=(summary.completed/summary.total*100)+"%";const delivered=s.telemetry?.queue?.tasks?.filter(x=>x.phase_id==="P01"&&["implemented","accepted"].includes(x.status)).length??summary.completed;byId("delivery-count").textContent=delivered+"/"+summary.total;byId("delivery-bar").style.width=(delivered/summary.total*100)+"%";byId("phase-note").textContent=summary.completed+" completed issue(s); "+(delivered-summary.completed)+" delivered and awaiting lead review. These are phase parent counts, not weighted project progress.";byId("worker-count").textContent=reports.slots.filter(w=>w&&/Delivered|Manager reviewed/i.test(w.status)).length+"/3";
+ const {summary,inventory,reports}=s;byId("phase-count").textContent=summary.completed+"/"+summary.total;byId("phase-bar").style.width=(summary.completed/summary.total*100)+"%";const delivered=s.telemetry?.queue?.tasks?.filter(x=>x.phase_id==="P01"&&["completed","pending_lead_review"].includes(x.stage||x.status)).length??summary.completed;byId("delivery-count").textContent=delivered+"/"+summary.total;byId("delivery-bar").style.width=(delivered/summary.total*100)+"%";byId("phase-note").textContent=summary.completed+" completed issue(s); "+(delivered-summary.completed)+" delivered and awaiting lead review. These are phase parent counts, not weighted project progress.";byId("worker-count").textContent=reports.slots.filter(w=>w&&/Delivered|Manager reviewed/i.test(w.status)).length+"/3";
  byId("decision-list").replaceChildren(...summary.decisions.map(i=>row(i.title,"Open",i.html_url,"warn")));byId("decisions").hidden=!summary.decisions.length;
  byId("current-task").replaceChildren(element("span","No current manager task reported","muted"));
  const m=reports.manager;byId("manager").replaceChildren(element("strong","Manager"),m?link(m.text+" · "+when(m.time),m.url):element("span","No current checkpoint","warn"));
@@ -83,12 +85,13 @@ function renderTelemetry(t){
   const activity=t.activity||{},checkpoint=activity.managerCheckpoint;
   const activeTaskId=validTaskId(activity.currentTaskId)&&checkpoint?.status==="active"&&checkpoint.task_id===activity.currentTaskId&&queue.manager_task_id===activity.currentTaskId?activity.currentTaskId:null;
   const current=activeTaskId&&(queue.tasks||[]).find(x=>x.id===activeTaskId);
-  if(current)byId("current-task").replaceChildren(link("Manager active · "+current.id+" — "+current.phase_name,"https://github.com/abedkilany/Dashboard/issues/11"));
+  if(activity.mission){const m=activity.mission,phases=(m.active_phase_ids||[]).join(", "),label=QUEUE_STATUS[m.status]||"حالة بحاجة إلى تحديث";byId("current-task").replaceChildren(link("Mission "+m.id+" · "+label+(phases?" · "+phases:""),"https://github.com/abedkilany/Dashboard/issues/"+m.parent_issue));}
+  else if(current)byId("current-task").replaceChildren(link("Manager active · "+current.id+" — "+current.phase_name,"https://github.com/abedkilany/Dashboard/issues/11"));
   else if(checkpoint&&(checkpoint.status==="expired"||checkpoint.status==="cleared"))byId("current-task").replaceChildren(element("span","No current manager task · last checkpoint "+checkpoint.status+" · "+when(checkpoint.at),"muted"));
   else byId("current-task").replaceChildren(element("span","No current manager task reported","muted"));
-  const c=queue.counts;byId("queue-summary").textContent=`${c.in_progress} in progress · ${c.ready} ready · ${c.delivered} delivered · ${c.blocked} blocked · ${c.implemented+c.accepted} implemented/accepted · scope ${queue.scope_id}`;
-  const visible=queue.tasks.filter(x=>x.phase_id==="P01"||!["planned"].includes(x.status));
-  byId("task-queue").replaceChildren(...visible.map(x=>{const stale=x.worker_stale===true||reportIsStale(x.report_time,now);return row(x.id+" · "+x.points+" pts",(stale?"STALE (>120m) · ":"")+x.status+(x.unmet_dependencies.length?" · waits for "+x.unmet_dependencies.join(", "):"")+(x.worker_ids?.length?" · "+x.worker_ids.join(", "):"")+(stale&&x.report_time?" · "+when(x.report_time):""),x.report_url,stale||x.status==="blocked"?"warn":x.status==="ready"?"good":x.status==="in_progress"?"warn":"muted")}));
+  const c=queue.counts;byId("queue-summary").textContent=`${c.active} قيد التنفيذ · ${c.registered} مسجلة · ${c.pending_lead_review} بانتظار مراجعة المسؤول · ${c.blocked} متوقفة · ${c.owner_decision} قرار مالك · ${c.completed} مكتملة · ${queue.scope_id}`;
+  const visible=queue.tasks.filter(x=>x.phase_id==="P01"||!["planned"].includes(x.stage||x.status));
+  byId("task-queue").replaceChildren(...visible.map(x=>{const stage=x.stage||x.status,stale=x.worker_stale===true||reportIsStale(x.report_time,now);return row(x.id+" · "+x.points+" pts",(stale?"STALE (>120m) · ":"")+queueStatus(x)+(x.unmet_dependencies.length?" · waits for "+x.unmet_dependencies.join(", "):"")+(x.worker_ids?.length?" · "+x.worker_ids.join(", "):"")+(stale&&x.report_time?" · "+when(x.report_time):""),x.report_url,stale||["blocked","owner_decision","pending_lead_review"].includes(stage)?"warn":stage==="completed"?"good":stage==="active"?"warn":"muted")}));
  }
  const manager=t.activity?.managerCheckpoint;
  const activity=t.activity||{};const managerIsCurrent=validTaskId(activity.currentTaskId)&&manager?.status==="active"&&manager.task_id===activity.currentTaskId&&t.queue?.manager_task_id===activity.currentTaskId;
