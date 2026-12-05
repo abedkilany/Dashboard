@@ -23,6 +23,7 @@ from dashboard_api.connectors import (
     require_capabilities,
 )
 from dashboard_api.security.tenant_authorization import TenantScope
+from dashboard_api.discovery.catalog import CatalogRequest
 
 
 def run(coroutine: Any) -> Any:
@@ -427,3 +428,31 @@ def test_exact_object_metadata_grant_is_independent_of_row_read_allowlist() -> N
             limits=ConnectorLimits(),
         ))
     assert denied_session.statement is None
+
+
+def test_catalog_discovery_enumerates_only_explicit_grants_with_revision_context():
+    session = FakeSession([{
+        "schema_name": "sales", "object_name": "orders", "object_type": "table",
+    }])
+    adapter = make_adapter(session, allowed_discovery_schemas=frozenset({"sales"}))
+    result = run(adapter.discover_catalog(
+        source(), scope=SCOPE, source_revision=8, request=CatalogRequest(schema_name="sales"),
+        page_token=None, limits=ConnectorLimits(),
+    ))
+    assert result.rows[0]["object_name"] == "orders"
+    assert result.rows[0]["row_query_supported"] is True
+    assert result.rows[0]["object_id"].startswith("cat2_")
+    assert "ROW_NUMBER() OVER (ORDER BY s.name, o.name)" in session.statement
+    assert session.parameters[0] <= 1001
+
+
+def test_catalog_discovery_rejects_ungranted_schema_before_opening_session():
+    session = FakeSession()
+    adapter = make_adapter(session, allowed_discovery_objects=frozenset({("sales", "orders")}))
+    with pytest.raises(ConnectorError) as failure:
+        run(adapter.discover_catalog(
+            source(), scope=SCOPE, source_revision=SOURCE_REVISION,
+            request=CatalogRequest(schema_name="hr"), page_token=None, limits=ConnectorLimits(),
+        ))
+    assert failure.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert session.statement is None

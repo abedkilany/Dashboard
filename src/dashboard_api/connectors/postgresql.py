@@ -35,6 +35,7 @@ from dashboard_api.security.tenant_authorization import (
     CredentialReferenceAuthorizer,
     TenantScope,
 )
+from dashboard_api.discovery.catalog import CatalogRequest, catalog_identity
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]{0,62}$")
 _METADATA_COLUMNS = """\
@@ -339,6 +340,124 @@ class PostgresConnector(ConnectorOperation):
                             task = asyncio.current_task()
                             if task is None or task.cancelling() == 0:
                                 raise
+        except TimeoutError:
+            raise ConnectorError(ConnectorErrorCode.DEADLINE_EXCEEDED, retryable=True) from None
+        except ConnectorError:
+            raise
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            raise _map_driver_error(error) from None
+
+    async def discover_catalog(
+        self, source: SourceIdentity, *, scope: TenantScope, source_revision: int,
+        request: CatalogRequest, page_token: str | None, limits: ConnectorLimits,
+    ) -> OperationResult:
+        """Enumerate object summaries under the same server-owned grants as metadata discovery."""
+        if source.engine != "postgresql" or source.read_only is not True:
+            raise ConnectorError(ConnectorErrorCode.UNSUPPORTED_CAPABILITY)
+        if not isinstance(scope, TenantScope) or type(source_revision) is not int or source_revision < 1:
+            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
+        if not isinstance(request, CatalogRequest):
+            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
+        schema, name = request.schema_name, request.object_name
+        if (schema is None and name is not None) or (schema is not None and not _IDENTIFIER.fullmatch(schema)) or (name is not None and not _IDENTIFIER.fullmatch(name)):
+            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
+        object_grants = self._discovery_objects | frozenset(self._allowed_tables)
+        if schema is not None:
+            schema_granted = schema in self._discovery_schema_grants
+            scoped = frozenset((s, o) for s, o in object_grants if s == schema)
+            if name is not None:
+                if not schema_granted and (schema, name) not in object_grants:
+                    raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
+                scoped = frozenset({(schema, name)})
+            elif not schema_granted and not scoped:
+                raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
+            schemas = (schema,) if schema_granted else ()
+        else:
+            schemas, scoped = tuple(sorted(self._discovery_schema_grants)), object_grants
+            if not schemas and not scoped:
+                raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
+        offset = self._parse_page_token(page_token, limits.max_rows)
+        page_rows = min(limits.page_size, limits.max_rows - offset)
+        if page_rows <= 0:
+            raise ConnectorError(ConnectorErrorCode.RESULT_LIMIT_EXCEEDED)
+        predicates, params = [], []
+        if schemas:
+            predicates.append("n.nspname = ANY(%s)")
+            params.append(list(schemas))
+        if scoped:
+            predicates.append("(n.nspname, c.relname) IN (SELECT * FROM unnest(%s::text[], %s::text[]))")
+            sorted_grants = sorted(scoped)
+            params.extend(([pair[0] for pair in sorted_grants], [pair[1] for pair in sorted_grants]))
+        where = " OR ".join(predicates) or "FALSE"
+        sql = (
+            "SELECT n.nspname AS schema_name,c.relname AS object_name,"
+            "CASE c.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'table' WHEN 'v' THEN 'view' "
+            "WHEN 'm' THEN 'materialized_view' WHEN 'f' THEN 'foreign_table' ELSE 'unsupported' END AS object_type, "
+            "ARRAY(SELECT a.attname FROM pg_catalog.pg_attribute a WHERE a.attrelid=c.oid "
+            "AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum) AS fields "
+            "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace "
+            f"WHERE ({where}) AND c.relkind IN ('r','p','v','m','f') "
+            "AND pg_catalog.has_schema_privilege(n.oid,'USAGE') AND pg_catalog.has_table_privilege(c.oid,'SELECT') "
+            "ORDER BY n.nspname,c.relname LIMIT %s OFFSET %s"
+        )
+        params.extend((page_rows + 1, offset))
+        try:
+            async with asyncio.timeout(limits.deadline_seconds):
+                async with self._concurrency:
+                    try:
+                        authorized = await self._credential_authorizer.is_authorized(
+                            scope=scope, source_id=source.source_id, secret_ref=source.secret_ref,
+                            action=CredentialAction.RESOLVE)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED) from None
+                    if authorized is not True:
+                        raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
+                    conninfo = await self._secrets.resolve_for_source(
+                        scope=scope, source_id=source.source_id, source_revision=source_revision,
+                        secret_ref=source.secret_ref)
+                    connection = await self._connect(conninfo)
+                    try:
+                        await connection.execute("SET TRANSACTION READ ONLY")
+                        await connection.execute("SELECT set_config('statement_timeout', %s, true)",
+                                                 (f"{max(1, int(limits.deadline_seconds * 1000))}ms",))
+                        cursor = await connection.execute(sql, params)
+                        cols = tuple(item.name for item in (cursor.description or ()))
+                        raw = []
+                        for _ in range(page_rows + 1):
+                            batch = await cursor.fetchmany(1)
+                            if not batch:
+                                break
+                            if len(batch) != 1:
+                                raise ConnectorError(ConnectorErrorCode.INTERNAL)
+                            raw.append(dict(zip(cols, batch[0], strict=True)))
+                        has_more = len(raw) > page_rows
+                        values = []
+                        for row in raw[:page_rows]:
+                            sn, on, ot = str(row["schema_name"]), str(row["object_name"]), str(row["object_type"])
+                            fields = tuple(str(value) for value in (row.get("fields") or ()))
+                            oid, fingerprint = catalog_identity(schema_name=sn, object_name=on, object_type=ot, fields=fields)
+                            values.append({"schema_name": sn, "object_name": on, "object_type": ot,
+                                           "row_query_supported": (sn, on) in self._allowed_tables,
+                                           "object_id": oid, "fingerprint": fingerprint, "fields": fields})
+                        if has_more and offset + len(values) >= limits.max_rows:
+                            raise ConnectorError(ConnectorErrorCode.RESULT_LIMIT_EXCEEDED)
+                        size = len(json.dumps(values, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+                        result = OperationResult(rows=tuple(values), row_count=len(values), result_bytes=size,
+                                                 next_page_token=str(offset + len(values)) if has_more else None)
+                        validate_result(result, limits)
+                        return result
+                    except asyncio.CancelledError:
+                        try:
+                            await connection.cancel_safe(timeout=1.0)
+                        except Exception:
+                            pass
+                        raise
+                    finally:
+                        await connection.close()
         except TimeoutError:
             raise ConnectorError(ConnectorErrorCode.DEADLINE_EXCEEDED, retryable=True) from None
         except ConnectorError:

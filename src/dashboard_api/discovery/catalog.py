@@ -29,6 +29,7 @@ class CatalogRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     schema_name: str | None = Field(default=None, min_length=1, max_length=128)
+    object_name: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class CatalogObject(BaseModel):
@@ -41,7 +42,8 @@ class CatalogObject(BaseModel):
     object_type: MetadataObjectType
     row_query_supported: bool
     object_id: str = Field(pattern=r"^cat1_[a-f0-9]{64}$")
-    fingerprint: str = Field(pattern=r"^fp1_[a-f0-9]{64}$")
+    fingerprint: str = Field(pattern=r"^fp2_[a-f0-9]{64}$")
+    fields: tuple[str, ...] = ()
 
 
 class DiscoveryState(StrEnum):
@@ -108,14 +110,23 @@ class CatalogDiscovery:
         ordered = tuple(sorted(items, key=lambda item: (item.schema_name, item.object_name)))
         if items != ordered or len({(item.schema_name, item.object_name) for item in items}) != len(items):
             raise ConnectorError(ConnectorErrorCode.INTERNAL)
+        # IDs are handles only; adding authorized scope makes them non-portable
+        # across tenants, sources, or source revisions. The adapter rechecks its
+        # grant on each page; numeric offset tokens are not signed and do not
+        # attest dynamic revocation between calls (DEBT-04 remains open).
+        scoped_items = tuple(item.model_copy(update={
+            "object_id": "cat2_" + sha256(
+                f"{scope.tenant_id}:{source.source_id}:{source_revision}:{item.object_id}".encode("utf-8")
+            ).hexdigest()
+        }) for item in items)
         return CatalogPage(
             tenant_id=scope.tenant_id, source_id=source.source_id,
-            source_revision=source_revision, items=items,
+            source_revision=source_revision, items=scoped_items,
             next_page_token=result.next_page_token,
             state=(
                 DiscoveryState.PRESENT if items or result.next_page_token
-                else DiscoveryState.ABSENT if request.schema_name is not None
-                else DiscoveryState.EMPTY
+                else DiscoveryState.ABSENT if request.schema_name is not None and request.object_name is not None
+            else DiscoveryState.EMPTY
             ),
         )
 
@@ -130,12 +141,19 @@ def state_for_error(error: ConnectorError) -> DiscoveryState:
     raise error
 
 
-def catalog_identity(*, schema_name: str, object_name: str, object_type: str) -> tuple[str, str]:
+def catalog_identity(
+    *, schema_name: str, object_name: str, object_type: str,
+    fields: tuple[str, ...] = (),
+) -> tuple[str, str]:
     """Return versioned stable identifiers derived only from normalized metadata."""
 
     material = json.dumps(
-        ["catalog-v1", schema_name, object_name, object_type],
+        ["catalog-v2", schema_name, object_name, object_type],
         ensure_ascii=False, separators=(",", ":"),
     ).encode("utf-8")
     digest = sha256(material).hexdigest()
-    return f"cat1_{digest}", f"fp1_{digest}"
+    field_material = json.dumps(
+        ["fields-v1", list(fields)], ensure_ascii=False, separators=(",", ":"),
+    ).encode("utf-8")
+    fingerprint = sha256(material + b"\0" + field_material).hexdigest()
+    return f"cat2_{digest}", f"fp2_{fingerprint}"

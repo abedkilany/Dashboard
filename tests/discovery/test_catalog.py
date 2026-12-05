@@ -128,5 +128,5 @@ def test_catalog_outcomes_keep_unsupported_and_unavailable_distinct():
 def test_catalog_identity_is_stable_versioned_and_fingerprint_sensitive():
     first = catalog_identity(schema_name="sales", object_name="orders", object_type="table")
     assert first == catalog_identity(schema_name="sales", object_name="orders", object_type="table")
-    assert first[0].startswith("cat1_") and first[1].startswith("fp1_")
+    assert first[0].startswith("cat2_") and first[1].startswith("fp2_")
     assert first != catalog_identity(schema_name="sales", object_name="orders", object_type="view")

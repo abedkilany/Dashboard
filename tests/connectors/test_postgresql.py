@@ -29,6 +29,7 @@ from dashboard_api.connectors.postgresql import (
     RowReadRequest,
     TableReadPolicy,
 )
+from dashboard_api.discovery.catalog import CatalogRequest
 
 
 SECRET_REF = "secret://synthetic/postgres"
@@ -141,6 +142,45 @@ def make_row_connector(connection: FakeConnection):
         connect=connect,
     )
     return connector, resolver, connections
+
+
+def test_catalog_discovery_enumerates_only_grants_and_qualifies_revision():
+    connection = FakeConnection(
+        rows=[("public", "orders", "table", ["order_id", "amount"])],
+        description=("schema_name", "object_name", "object_type", "fields"),
+    )
+    connector, resolver, _ = make_connector(connection, discovery_schema_grants=frozenset({"public"}))
+    result = run(connector.discover_catalog(
+        SOURCE, scope=SCOPE, source_revision=9, request=CatalogRequest(schema_name="public"),
+        page_token=None, limits=ConnectorLimits(),
+    ))
+    assert result.rows[0]["object_name"] == "orders"
+    assert result.rows[0]["object_id"].startswith("cat2_")
+    assert result.rows[0]["fields"] == ("order_id", "amount")
+    assert resolver.references[0][2] == 9
+    assert any("ORDER BY n.nspname,c.relname" in sql for sql, _ in connection.calls)
+
+
+def test_catalog_discovery_denies_ungranted_scope_before_connection():
+    connection = FakeConnection(description=("schema_name", "object_name", "object_type", "fields"))
+    connector, _, connections = make_connector(connection, discovery_schema_grants=frozenset())
+    with pytest.raises(ConnectorError) as failure:
+        run(connector.discover_catalog(
+            SOURCE, scope=SCOPE, source_revision=1, request=CatalogRequest(schema_name="secret"),
+            page_token=None, limits=ConnectorLimits(),
+        ))
+    assert failure.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert connections == []
+
+
+def test_catalog_discovery_continuation_is_strictly_bounded():
+    connection = FakeConnection(description=("schema_name", "object_name", "object_type", "fields"))
+    connector, _, _ = make_connector(connection)
+    with pytest.raises(ConnectorError):
+        run(connector.discover_catalog(
+            SOURCE, scope=SCOPE, source_revision=1, request=CatalogRequest(schema_name="public"),
+            page_token="999999999999999999999999999", limits=ConnectorLimits(),
+        ))
 
 
 def read_page(connector, source=SOURCE, *, scope=SCOPE, source_revision=1, **kwargs):
