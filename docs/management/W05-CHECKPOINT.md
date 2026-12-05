@@ -45,7 +45,7 @@ Manager model selection and runtime identity are not exposed by this session. No
 ## Progress, reporting and integration
 
 - Current cumulative reviewed checkpoint: 530/1,000 implementation; 25/1,000 final acceptance; W05 reviewed points 0/125.
-- Current integration head at initialization: `ee1ab61684f9d2d483ba939f1de98d0b6657bf0b`.
+- Current exact integration head: `569ac84013697419be31ca86a18beafb496c1abc` (checkpoint-only commit; no W05 implementation points). The frozen base remains `ee1ab61684f9d2d483ba939f1de98d0b6657bf0b`.
 - Canonical `mission_route`, initial manager checkpoint and all three worker statuses are on Issue #10 comment #7447717800. Follow-up assignment, delivery, review, integration, blocker and status events must be posted there using `docs/progress/REPORTING.md` schema.
 - The central publisher and displayed percentage are not modified. The mission issue and stacked PR must track the same branch/base and cumulative reviewed state.
 - Every delivery will receive an independent manager source review before integration. P05-T02/T03 start after P05-T01 review. P05-T04 waits for reviewed P05-T01/T02 and P07-T01. P05-T05 waits for reviewed P05-T01 through T04.
