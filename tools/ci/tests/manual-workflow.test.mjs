@@ -10,8 +10,10 @@ const workflowPath = resolve(
   repoRoot,
   ".github/workflows/manual-tests.yml",
 );
+const smokeRunnerPath = resolve(repoRoot, "tests/containers/run-smoke.sh");
 const flutterTestPath = resolve(repoRoot, "apps/dashboard/test");
 const workflow = readFileSync(workflowPath, "utf8");
+const smokeRunner = readFileSync(smokeRunnerPath, "utf8");
 
 function sectionAfterTopLevelHeading(source, heading) {
   const escapedHeading = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -91,4 +93,18 @@ test("execution uses least privilege, bounded jobs, safe checkout, and the app t
   assert.match(workflow, /^        run: python -m pytest tests$/m);
   assert.match(workflow, /^        run: flutter test apps\/dashboard\/test$/m);
   assert.equal(existsSync(flutterTestPath), true);
+});
+
+test("T06 smoke runner rejects existing project resources before cleanup ownership", () => {
+  assert.match(smokeRunner, /docker ps --all --quiet --filter "\$label"/);
+  assert.match(smokeRunner, /docker volume ls --quiet --filter "\$label"/);
+  assert.match(smokeRunner, /docker network ls --quiet --filter "\$label"/);
+  assert.match(smokeRunner, /label=com\.docker\.compose\.project=\$project/);
+
+  const healthyPreflight = smokeRunner.indexOf('assert_project_absent "$healthy_project"');
+  const unhealthyPreflight = smokeRunner.indexOf('assert_project_absent "$unhealthy_project"');
+  const healthyCleanupOwnership = smokeRunner.indexOf("healthy_attempted=1");
+  const unhealthyCleanupOwnership = smokeRunner.indexOf("unhealthy_attempted=1");
+  assert.ok(healthyPreflight >= 0 && healthyPreflight < healthyCleanupOwnership);
+  assert.ok(unhealthyPreflight > healthyPreflight && unhealthyPreflight < unhealthyCleanupOwnership);
 });

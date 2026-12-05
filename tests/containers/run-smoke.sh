@@ -62,6 +62,19 @@ cleanup_project() {
     >/dev/null 2>&1
 }
 
+assert_project_absent() {
+  local project="$1"
+  local containers volumes networks
+  local label="label=com.docker.compose.project=$project"
+  containers="$(docker ps --all --quiet --filter "$label")"
+  volumes="$(docker volume ls --quiet --filter "$label")"
+  networks="$(docker network ls --quiet --filter "$label")"
+  if [[ -n "$containers" || -n "$volumes" || -n "$networks" ]]; then
+    printf 'Refusing smoke run: generated project %s already owns Docker resources.\n' "$project" >&2
+    return 1
+  fi
+}
+
 cleanup() {
   local result=$?
   trap - EXIT INT TERM
@@ -157,6 +170,11 @@ if [[ "$docker_version" != "29.10.1" || "$compose_version" != "5.8.1" ]]; then
   printf 'Refusing smoke run: expected Docker Engine 29.10.1 and Compose 5.8.1.\n' >&2
   exit 2
 fi
+
+# Refuse a random-name collision before either project is marked for cleanup.
+# This keeps the exit trap from ever removing resources from an earlier run.
+assert_project_absent "$healthy_project"
+assert_project_absent "$unhealthy_project"
 
 # C2/C3/C5/C6 healthy path — all resources belong to the generated project.
 healthy_attempted=1
