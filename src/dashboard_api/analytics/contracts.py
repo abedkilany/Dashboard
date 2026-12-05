@@ -572,10 +572,10 @@ def validate_storage_write(
         action=AccessAction.WRITE_ANALYTICAL,
     )
     assert_operation_active(control)
-        if (
-            len(request.rows) > control.limits.max_rows
-            or _serialized_size(request) > control.limits.max_bytes
-        ):
+    if (
+        len(request.rows) > control.limits.max_rows
+        or _serialized_size(request) > control.limits.max_bytes
+    ):
         raise ContractViolation(ContractViolationCode.REQUEST_LIMIT)
     if any(len(row.fields) > control.limits.max_fields for row in request.rows):
         raise ContractViolation(ContractViolationCode.REQUEST_LIMIT)
