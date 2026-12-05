@@ -1,6 +1,8 @@
 -- SYNTHETIC FIXTURE ONLY. Authoring artifact; NOT RUN during W02 development.
 -- Values below are fabricated test inputs, including an injection-shaped literal.
 
+\set ON_ERROR_STOP on
+
 DO $$
 BEGIN
     IF current_database() !~ '^dashboard_test_[a-z0-9][a-z0-9_]*$' THEN

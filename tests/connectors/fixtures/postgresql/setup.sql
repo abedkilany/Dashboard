@@ -1,6 +1,8 @@
 -- SYNTHETIC FIXTURE ONLY. Authoring artifact; NOT RUN during W02 development.
 -- Provision only in a disposable PostgreSQL test database. Never use customer data.
 
+\set ON_ERROR_STOP on
+
 DO $$
 BEGIN
     IF current_database() !~ '^dashboard_test_[a-z0-9][a-z0-9_]*$' THEN

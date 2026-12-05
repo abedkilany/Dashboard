@@ -12,3 +12,17 @@ For a future owner-authorized synthetic trial, apply `setup.sql`, then
 schema and database in place. Review the target database and preserve any
 operator-owned objects before running teardown. No script should be run against
 a development, staging, production, or customer database.
+
+Run each file through `psql` with stop-on-error enabled and a target name that
+matches the guard, for example:
+
+```sh
+psql -v ON_ERROR_STOP=1 -d dashboard_test_connectors -f tests/connectors/fixtures/postgresql/setup.sql
+psql -v ON_ERROR_STOP=1 -d dashboard_test_connectors -f tests/connectors/fixtures/postgresql/seed.sql
+# Only after reviewing the disposable target and fixture-owned objects:
+psql -v ON_ERROR_STOP=1 -d dashboard_test_connectors -f tests/connectors/fixtures/postgresql/teardown.sql
+```
+
+The scripts also issue `\set ON_ERROR_STOP on` before their guards, so psql
+stops before processing later statements if the guard raises an exception. The
+commands above are documentation only; no script was executed.

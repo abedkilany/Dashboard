@@ -1,6 +1,8 @@
 -- SYNTHETIC FIXTURE ONLY. Authoring artifact; NOT RUN during W02 development.
 -- Drops only named connector_fixture objects; never drops the schema or database.
 
+\set ON_ERROR_STOP on
+
 DO $$
 BEGIN
     IF current_database() !~ '^dashboard_test_[a-z0-9][a-z0-9_]*$' THEN
