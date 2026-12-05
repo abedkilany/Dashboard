@@ -184,11 +184,19 @@ class SyncCheckpoint(_SyncModel):
             raise ValueError("complete watermark cannot exceed committed progress")
         if (self.fresh_source_as_of is None) != (self.fresh_committed_at is None):
             raise ValueError("freshness time and completion time must be paired")
+        if self.complete_through_sequence > 0 and self.fresh_source_as_of is None:
+            raise ValueError("completed progress requires freshness timestamps")
         if (
             self.fresh_source_as_of is not None
             and self.observed_source_as_of < self.fresh_source_as_of
         ):
             raise ValueError("observed source time cannot predate completed freshness")
+        if (
+            self.fresh_source_as_of is not None
+            and self.fresh_committed_at is not None
+            and self.fresh_committed_at < self.fresh_source_as_of
+        ):
+            raise ValueError("freshness cannot be committed before its source observation")
         return self
 
 
@@ -218,6 +226,8 @@ class SyncCommitRequest(_SyncModel):
 
     @model_validator(mode="after")
     def request_matches_changes(self) -> SyncCommitRequest:
+        if self.source_as_of > self.committed_at:
+            raise ValueError("source observation cannot be later than authoritative commit time")
         if self.next_sequence != self.expected_sequence + len(self.changes):
             raise ValueError("checkpoint movement must match change count")
         if self.next_sequence > self.source_watermark:
@@ -485,14 +495,33 @@ def _validate_page(raw_page: SourceChangePage) -> SourceChangePage:
         raise SyncContractError(SyncIssue.SOURCE_GAP) from None
 
 
-def _validate_checkpoint(raw_checkpoint: SyncCheckpoint | None) -> SyncCheckpoint | None:
-    if raw_checkpoint is None:
-        return None
-    if type(raw_checkpoint) is not SyncCheckpoint:
-        raise SyncContractError(SyncIssue.CHECKPOINT_INVALID)
+def _validate_checkpoint(
+    raw_checkpoint: SyncCheckpoint | None,
+    *,
+    not_after: datetime | None = None,
+) -> SyncCheckpoint | None:
     try:
-        return SyncCheckpoint.model_validate(raw_checkpoint.model_dump(), strict=True)
-    except (TypeError, ValueError):
+        if raw_checkpoint is None:
+            return None
+        if type(raw_checkpoint) is not SyncCheckpoint:
+            raise ValueError("checkpoint must be an exact SyncCheckpoint")
+        checkpoint = SyncCheckpoint.model_validate(raw_checkpoint.model_dump(), strict=True)
+        if not_after is not None:
+            _require_utc(not_after)
+            if checkpoint.observed_source_as_of > not_after:
+                raise ValueError("observed source time is in the future")
+            if (
+                checkpoint.fresh_source_as_of is not None
+                and checkpoint.fresh_source_as_of > not_after
+            ):
+                raise ValueError("freshness source time is in the future")
+            if (
+                checkpoint.fresh_committed_at is not None
+                and checkpoint.fresh_committed_at > not_after
+            ):
+                raise ValueError("freshness commit time is in the future")
+        return checkpoint
+    except Exception:
         raise SyncContractError(SyncIssue.CHECKPOINT_INVALID) from None
 
 
@@ -577,50 +606,54 @@ def _valid_receipt(
     request: SyncCommitRequest,
     previous: SyncCheckpoint | None,
 ) -> bool:
-    if type(receipt) is not SyncCommitReceipt:
-        return False
     try:
-        validated = SyncCommitReceipt(
-            checkpoint=_validate_checkpoint(receipt.checkpoint),
-            processed_changes=receipt.processed_changes,
-            applied_changes=receipt.applied_changes,
-            duplicate=receipt.duplicate,
+        if type(receipt) is not SyncCommitReceipt or type(request) is not SyncCommitRequest:
+            return False
+        request = SyncCommitRequest.model_validate(request.model_dump(), strict=True)
+        previous = _validate_checkpoint(previous, not_after=request.committed_at)
+        receipt_data = receipt.model_dump()
+        validated = SyncCommitReceipt.model_validate(receipt_data, strict=True)
+        checkpoint = _validate_checkpoint(
+            validated.checkpoint,
+            not_after=request.committed_at,
         )
-    except (TypeError, ValueError):
+        if checkpoint is None:
+            return False
+    except Exception:
         return False
     common = (
-        validated.checkpoint.dataset == request.dataset
-        and validated.checkpoint.last_sequence == request.next_sequence
+        checkpoint.dataset == request.dataset
+        and checkpoint.last_sequence == request.next_sequence
         and validated.processed_changes == len(request.changes)
         and validated.applied_changes <= validated.processed_changes
-        and validated.checkpoint.observed_source_as_of == request.source_as_of
+        and checkpoint.observed_source_as_of == request.source_as_of
     )
     if not common:
         return False
     if request.next_sequence == request.source_watermark:
         freshness_time_valid = (
-            validated.checkpoint.fresh_committed_at is not None
+            checkpoint.fresh_committed_at is not None
             if validated.duplicate
-            else validated.checkpoint.fresh_committed_at == request.committed_at
+            else checkpoint.fresh_committed_at == request.committed_at
         )
         return (
-            validated.checkpoint.complete_through_sequence == request.source_watermark
-            and validated.checkpoint.fresh_source_as_of == request.source_as_of
+            checkpoint.complete_through_sequence == request.source_watermark
+            and checkpoint.fresh_source_as_of == request.source_as_of
             and freshness_time_valid
             and (
                 previous is None
                 or previous.fresh_committed_at is None
-                or validated.checkpoint.fresh_committed_at >= previous.fresh_committed_at
+                or checkpoint.fresh_committed_at >= previous.fresh_committed_at
             )
         )
     previous_complete = previous.complete_through_sequence if previous is not None else 0
     previous_fresh_as_of = previous.fresh_source_as_of if previous is not None else None
     previous_fresh_committed_at = previous.fresh_committed_at if previous is not None else None
     return (
-        validated.checkpoint.complete_through_sequence == previous_complete
-        and validated.checkpoint.complete_through_sequence <= request.expected_sequence
-        and validated.checkpoint.fresh_source_as_of == previous_fresh_as_of
-        and validated.checkpoint.fresh_committed_at == previous_fresh_committed_at
+        checkpoint.complete_through_sequence == previous_complete
+        and checkpoint.complete_through_sequence <= request.expected_sequence
+        and checkpoint.fresh_source_as_of == previous_fresh_as_of
+        and checkpoint.fresh_committed_at == previous_fresh_committed_at
     )
 
 
