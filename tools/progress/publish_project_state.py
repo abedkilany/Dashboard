@@ -199,6 +199,7 @@ def inventory(sha, get, prior=None):
                 out["endpoints"]+=len(re.findall(r"(?m)^\s*@\w+\.(?:get|post|put|patch|delete|head|options)\s*\(",text))
             if ext not in (".py",".dart",".js",".mjs",".ts",".tsx"):
                 out["unsupportedSource"]+=1
+                out["complete"]=False
         if kind=="test":
             out["tests"]+=len(re.findall(r"(?m)^\s*(?:async\s+)?def\s+test_\w+\s*\(|\b(?:test|testWidgets|it)\s*\(\s*['\"]",text))
     return out
@@ -281,10 +282,10 @@ def main():
     rows=records(comments)
     progress,warnings=reconcile(scope,rows,get)
     now=ms()
-    old=previous.get("state",{}).get("telemetry",{})
+    old=(previous.get("state") or {}).get("telemetry",{})
     progress_at=now
     # A genuine product change requires renewed review; preserve a clearly dated prior total.
-    if warnings and old.get("progress",{}).get("implemented",0)>progress["implemented"]:
+    if warnings and old.get("progress",{}).get("scopeId")==progress["scopeId"] and old.get("progress",{}).get("implemented",0)>progress["implemented"]:
         progress=old["progress"]
         progress_at=old.get("timestamps",{}).get("progress",0)
         warnings.append("Prior progress retained; current integration requires renewed review")
