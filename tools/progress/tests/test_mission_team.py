@@ -44,3 +44,15 @@ class MissionTests(unittest.TestCase):
     def test_terminal_checkpoint_does_not_claim_manager_active(self):
         rows=[checkpoint("W01-FINAL",T1),checkpoint("W01-FINAL",T2,"completed")]
         self.assertEqual(p.team(rows,[],{},NOW)[2]["managerCheckpoint"]["status"],"cleared")
+
+    def test_future_dated_in_progress_worker_is_not_active(self):
+        scope={"phases":[{"id":"P01","name":"Foundation","leaves":[
+            {"id":"P01-T03-L01","points":10,"depends_on":[]}
+        ]}]}
+        progress={"evidence":[]}
+        workers=[worker("W01-FINAL","new","P01-T03-L01","in_progress","2026-12-05T15:00:00Z")]
+
+        result=p.queue(scope,progress,workers,{"currentTaskId":None},NOW)
+
+        self.assertEqual(result["tasks"][0]["status"],"stale")
+        self.assertTrue(result["tasks"][0]["worker_stale"])
