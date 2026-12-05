@@ -23,6 +23,7 @@ from dashboard_api.connectors import (
     require_capabilities,
 )
 from dashboard_api.security.tenant_authorization import TenantScope
+from dashboard_api.discovery.catalog import CatalogRequest
 
 
 def run(coroutine: Any) -> Any:
@@ -361,14 +362,10 @@ def test_discovery_reads_metadata_only_for_allowlisted_objects() -> None:
     assert denied.statement is None
 
 
-def test_schema_wide_discovery_requires_explicit_grant_and_pages_unsupported_relations() -> None:
+def test_schema_wide_column_discovery_requires_explicit_grant_and_limits_to_tabular_objects() -> None:
     first = FakeSession([{
         "schema_name": "sales", "object_name": "orders_view", "object_type": "view",
         "column_name": "order_id", "native_type": "uniqueidentifier", "nullable": True,
-        "ordinal_position": 1,
-    }, {
-        "schema_name": "sales", "object_name": "orders_function", "object_type": "unsupported",
-        "column_name": "value", "native_type": "sql_variant", "nullable": True,
         "ordinal_position": 1,
     }])
     ungranted = make_adapter(first)
@@ -388,10 +385,12 @@ def test_schema_wide_discovery_requires_explicit_grant_and_pages_unsupported_rel
         page_token=None, limits=ConnectorLimits(page_size=1, max_rows=2),
     ))
     assert page.row_count == 1
-    assert page.next_page_token == "1"
+    assert page.next_page_token is None
     assert page.rows[0]["object_type"] == "view"
     assert page.rows[0]["logical_type"] == "uuid"
     assert page.rows[0]["row_query_supported"] is False
+    assert "o.type IN ('U', 'V', 'ET')" in first.statement
+    assert "'IF'" not in first.statement
 
 
 def test_exact_object_metadata_grant_is_independent_of_row_read_allowlist() -> None:
@@ -427,3 +426,74 @@ def test_exact_object_metadata_grant_is_independent_of_row_read_allowlist() -> N
             limits=ConnectorLimits(),
         ))
     assert denied_session.statement is None
+
+
+def test_catalog_discovery_enumerates_only_explicit_grants_with_revision_context():
+    session = FakeSession([{
+        "schema_name": "sales", "object_name": "orders", "object_type": "table",
+    }])
+    adapter = make_adapter(session, allowed_discovery_schemas=frozenset({"sales"}))
+    result = run(adapter.discover_catalog(
+        source(), scope=SCOPE, source_revision=8, request=CatalogRequest(schema_name="sales"),
+        page_token=None, limits=ConnectorLimits(),
+    ))
+    assert result.rows[0]["object_name"] == "orders"
+    assert result.rows[0]["row_query_supported"] is True
+    assert result.rows[0]["object_id"].startswith("cat2_")
+    assert "fields_json" in session.statement
+    assert "field_names" not in session.statement
+    assert "ROW_NUMBER() OVER (ORDER BY s.name, o.name)" in session.statement
+    assert session.parameters[0] <= 1001
+
+
+def test_catalog_discovery_rejects_ungranted_schema_before_opening_session():
+    session = FakeSession()
+    adapter = make_adapter(session, allowed_discovery_objects=frozenset({("sales", "orders")}))
+    with pytest.raises(ConnectorError) as failure:
+        run(adapter.discover_catalog(
+            source(), scope=SCOPE, source_revision=SOURCE_REVISION,
+            request=CatalogRequest(schema_name="hr"), page_token=None, limits=ConnectorLimits(),
+        ))
+    assert failure.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert session.statement is None
+
+
+def test_row_allowlist_does_not_imply_metadata_discovery_grant():
+    session = FakeSession()
+    adapter = make_adapter(session)
+    with pytest.raises(ConnectorError) as failure:
+        run(adapter.discover_catalog(
+            source(), scope=SCOPE, source_revision=SOURCE_REVISION,
+            request=CatalogRequest(schema_name="sales", object_name="orders"),
+            page_token=None, limits=ConnectorLimits(),
+        ))
+    assert failure.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert session.statement is None
+
+
+def test_catalog_exact_object_lookup_narrows_a_schema_wide_grant():
+    session = FakeSession([{"schema_name": "sales", "object_name": "orders", "object_type": "table"}])
+    adapter = make_adapter(session, allowed_discovery_schemas=frozenset({"sales"}))
+    run(adapter.discover_catalog(
+        source(), scope=SCOPE, source_revision=1,
+        request=CatalogRequest(schema_name="sales", object_name="orders"),
+        page_token=None, limits=ConnectorLimits(),
+    ))
+    assert "s.name IN" not in session.statement
+    assert "og.object_name=o.name" in session.statement
+
+
+def test_explicit_synonym_catalog_grant_is_reported_as_unsupported():
+    session = FakeSession([{
+        "schema_name": "sales", "object_name": "legacy_orders", "object_type": "unsupported",
+        "fields_json": "[]",
+    }])
+    adapter = make_adapter(session, allowed_discovery_objects=frozenset({("sales", "legacy_orders")}))
+    result = run(adapter.discover_catalog(
+        source(), scope=SCOPE, source_revision=1,
+        request=CatalogRequest(schema_name="sales", object_name="legacy_orders"),
+        page_token=None, limits=ConnectorLimits(),
+    ))
+    assert result.rows[0]["object_type"] == "unsupported"
+    assert "'SN'" in session.statement
+    assert "'IF'" not in session.statement and "'TF'" not in session.statement and "'FT'" not in session.statement

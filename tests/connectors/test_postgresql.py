@@ -29,6 +29,7 @@ from dashboard_api.connectors.postgresql import (
     RowReadRequest,
     TableReadPolicy,
 )
+from dashboard_api.discovery.catalog import CatalogDiscovery, CatalogRequest, DiscoveryState
 
 
 SECRET_REF = "secret://synthetic/postgres"
@@ -104,6 +105,7 @@ def make_connector(
     authorizer: FakeCredentialAuthorizer | None = None,
     discovery_schema_grants: frozenset[str] = frozenset({"public"}),
     discovery_objects: frozenset[tuple[str, str]] = frozenset(),
+    allowed_tables: dict[tuple[str, str], TableReadPolicy] | None = None,
 ):
     resolver = FakeResolver()
     connections: list[str] = []
@@ -117,6 +119,7 @@ def make_connector(
         secrets=resolver, credential_authorizer=authorizer,
         discovery_schema_grants=discovery_schema_grants,
         discovery_objects=discovery_objects, pool=pool, connect=connect,
+        allowed_tables=allowed_tables,
     )
     return connector, resolver, connections
 
@@ -141,6 +144,97 @@ def make_row_connector(connection: FakeConnection):
         connect=connect,
     )
     return connector, resolver, connections
+
+
+def test_catalog_discovery_enumerates_only_grants_and_qualifies_revision():
+    connection = FakeConnection(
+        rows=[("public", "orders", "table", [
+            {"name": "order_id", "native_type": "bigint", "nullable": False},
+            {"name": "amount", "native_type": "numeric", "nullable": True},
+        ])],
+        description=("schema_name", "object_name", "object_type", "fields"),
+    )
+    connector, resolver, _ = make_connector(connection, discovery_schema_grants=frozenset({"public"}))
+    result = run(connector.discover_catalog(
+        SOURCE, scope=SCOPE, source_revision=9, request=CatalogRequest(schema_name="public"),
+        page_token=None, limits=ConnectorLimits(),
+    ))
+    assert result.rows[0]["object_name"] == "orders"
+    assert result.rows[0]["object_id"].startswith("cat2_")
+    assert result.rows[0]["fields"][0]["name"] == "order_id"
+    assert result.rows[0]["fields"][0]["native_type"] == "bigint"
+    assert resolver.references[0][2] == 9
+    assert any("ORDER BY n.nspname,c.relname" in sql for sql, _ in connection.calls)
+
+
+def test_catalog_discovery_denies_ungranted_scope_before_connection():
+    connection = FakeConnection(description=("schema_name", "object_name", "object_type", "fields"))
+    connector, _, connections = make_connector(connection, discovery_schema_grants=frozenset())
+    with pytest.raises(ConnectorError) as failure:
+        run(connector.discover_catalog(
+            SOURCE, scope=SCOPE, source_revision=1, request=CatalogRequest(schema_name="secret"),
+            page_token=None, limits=ConnectorLimits(),
+        ))
+    assert failure.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert connections == []
+
+
+def test_row_allowlist_does_not_imply_metadata_discovery_grant():
+    connection = FakeConnection(description=("schema_name", "object_name", "object_type", "fields"))
+    connector, _, connections = make_connector(
+        connection, discovery_schema_grants=frozenset(),
+        allowed_tables={("public", "orders"): TableReadPolicy(columns=frozenset({"id"}), unique_key=("id",))},
+    )
+    with pytest.raises(ConnectorError) as failure:
+        run(connector.discover_catalog(
+            SOURCE, scope=SCOPE, source_revision=1,
+            request=CatalogRequest(schema_name="public", object_name="orders"),
+            page_token=None, limits=ConnectorLimits(),
+        ))
+    assert failure.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert connections == []
+
+
+def test_catalog_exact_object_lookup_narrows_a_schema_wide_grant():
+    connection = FakeConnection(description=("schema_name", "object_name", "object_type", "fields"))
+    connector, _, _ = make_connector(connection, discovery_schema_grants=frozenset({"public"}))
+    run(connector.discover_catalog(
+        SOURCE, scope=SCOPE, source_revision=1,
+        request=CatalogRequest(schema_name="public", object_name="orders"),
+        page_token=None, limits=ConnectorLimits(),
+    ))
+    query = next(sql for sql, _ in connection.calls if "FROM pg_catalog.pg_class" in sql)
+    assert "n.nspname = ANY" not in query
+    assert "c.relname" in query
+
+
+def test_exact_granted_sequence_is_reported_as_unsupported_not_absent():
+    connection = FakeConnection(
+        rows=[("public", "orders_seq", "unsupported", [])],
+        description=("schema_name", "object_name", "object_type", "fields"),
+    )
+    connector, _, _ = make_connector(
+        connection, discovery_schema_grants=frozenset(),
+        discovery_objects=frozenset({("public", "orders_seq")}),
+    )
+    page = run(CatalogDiscovery(connector).page(
+        SOURCE, scope=SCOPE, source_revision=1,
+        request=CatalogRequest(schema_name="public", object_name="orders_seq"),
+    ))
+    assert page.state is DiscoveryState.UNSUPPORTED
+    assert page.items[0].object_type.value == "unsupported"
+    query = next(sql for sql, _ in connection.calls if "FROM pg_catalog.pg_class" in sql)
+    assert "'S'" in query
+
+
+def test_catalog_discovery_continuation_is_strictly_bounded():
+    connection = FakeConnection(description=("schema_name", "object_name", "object_type", "fields"))
+    connector, _, _ = make_connector(connection)
+    with pytest.raises(ConnectorError):
+        run(connector.discover_catalog(
+            SOURCE, scope=SCOPE, source_revision=1, request=CatalogRequest(schema_name="public"),
+            page_token="999999999999999999999999999", limits=ConnectorLimits(),
+        ))
 
 
 def read_page(connector, source=SOURCE, *, scope=SCOPE, source_revision=1, **kwargs):

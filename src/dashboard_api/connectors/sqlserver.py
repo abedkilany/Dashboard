@@ -42,6 +42,7 @@ from .contract import (
 )
 from .limits import ConnectorLimits, PoolConfig
 from dashboard_api.security.tenant_authorization import TenantScope
+from dashboard_api.discovery.catalog_contract import CatalogRequest, catalog_identity, decode_catalog_token, encode_catalog_token, field_identity
 
 
 class SqlServerFilter(BaseModel):
@@ -277,10 +278,7 @@ class SqlServerAdapter:
         if object_name is not None:
             _validate_identifier_or_error(object_name)
         schema_grant = schema_name in self._allowed_discovery_schemas
-        object_grant = object_name is not None and (
-            (schema_name, object_name) in self._allowed_objects
-            or (schema_name, object_name) in self._allowed_discovery_objects
-        )
+        object_grant = object_name is not None and (schema_name, object_name) in self._allowed_discovery_objects
         if not schema_grant and not object_grant:
             raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
         offset = _decode_page_token(page_token, max_rows=limits.max_rows)
@@ -300,7 +298,7 @@ class SqlServerAdapter:
             "FROM sys.objects AS o "
             "JOIN sys.schemas AS s ON s.schema_id = o.schema_id "
             "JOIN sys.columns AS c ON c.object_id = o.object_id "
-            "WHERE s.name = ? AND o.type IN ('U', 'V', 'ET', 'IF', 'TF', 'FT')"
+            "WHERE s.name = ? AND o.type IN ('U', 'V', 'ET')"
             f"{object_predicate}"
             ") AS catalog_rows WHERE rn > ? ORDER BY rn"
         )
@@ -341,6 +339,109 @@ class SqlServerAdapter:
                 result_bytes=result_bytes,
                 next_page_token=str(offset + len(page_rows)) if has_more else None,
             )
+            validate_result(result, limits)
+            return result
+        finally:
+            await _close_session(session, deadline=deadline)
+
+    async def discover_catalog(
+        self, source: SourceIdentity, *, scope: TenantScope, source_revision: int,
+        request: CatalogRequest, page_token: str | None, limits: ConnectorLimits,
+    ) -> OperationResult:
+        """Enumerate the explicit catalog surface (U/V/ET/SO/SN) under metadata grants.
+
+        SO sequences and SN synonyms are returned as unsupported; routine types
+        and other sys.objects kinds are outside this catalog contract.
+        """
+        if source.engine != "sqlserver" or source.read_only is not True or not isinstance(scope, TenantScope):
+            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
+        if type(source_revision) is not int or source_revision < 1:
+            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
+        if not isinstance(request, CatalogRequest):
+            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
+        if request.schema_name is not None:
+            _validate_identifier_or_error(request.schema_name)
+        if request.object_name is not None:
+            _validate_identifier_or_error(request.object_name)
+        schema_grants = self._allowed_discovery_schemas
+        object_grants = self._allowed_discovery_objects
+        if request.schema_name is not None:
+            scoped_objects = frozenset((s, o) for s, o in object_grants if s == request.schema_name)
+            has_schema_grant = request.schema_name in schema_grants
+            if request.object_name is not None:
+                if not has_schema_grant and (request.schema_name, request.object_name) not in object_grants:
+                    raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
+                scoped_objects = frozenset({(request.schema_name, request.object_name)})
+            elif not has_schema_grant and not scoped_objects:
+                raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
+            schema_values = (request.schema_name,) if has_schema_grant and request.object_name is None else ()
+        else:
+            if request.object_name is not None:
+                raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
+            schema_values = tuple(sorted(schema_grants))
+            scoped_objects = object_grants
+            if not schema_values and not scoped_objects:
+                raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
+        token_context = (str(scope.tenant_id), source.source_id, source_revision, request.schema_name,
+                         request.object_name, tuple(sorted(schema_values)), tuple(sorted(scoped_objects)))
+        try:
+            offset = decode_catalog_token(page_token, max_rows=limits.max_rows, context=token_context)
+        except ValueError:
+            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST) from None
+        page_count = min(limits.page_size, limits.max_rows - offset)
+        if page_count <= 0:
+            raise ConnectorError(ConnectorErrorCode.RESULT_LIMIT_EXCEEDED)
+        schema_values_clause = ", ".join("(?)" for _ in schema_values)
+        object_values_clause = ", ".join("(?, ?)" for _ in scoped_objects)
+        params: tuple[Any, ...] = (page_count + 1,)
+        if schema_values:
+            params += tuple(schema_values)
+        if scoped_objects:
+            params += tuple(v for pair in sorted(scoped_objects) for v in pair)
+        params += (offset,)
+        grant_predicate = "1 = 0"
+        if schema_values:
+            grant_predicate = f"s.name IN (SELECT schema_name FROM (VALUES {schema_values_clause}) AS sg(schema_name))"
+        if scoped_objects:
+            object_pred = f"EXISTS (SELECT 1 FROM (VALUES {object_values_clause}) AS og(schema_name, object_name) WHERE og.schema_name=s.name AND og.object_name=o.name)"
+            grant_predicate = f"({grant_predicate} OR {object_pred})"
+        statement = (
+            "SELECT TOP (?) schema_name, object_name, object_type, fields_json FROM ("
+            "SELECT s.name AS schema_name, o.name AS object_name, "
+            "CASE WHEN o.type='U' THEN 'table' WHEN o.type='V' THEN 'view' "
+            "WHEN o.type='ET' THEN 'foreign_table' ELSE 'unsupported' END AS object_type, "
+            "(SELECT c.name AS name, TYPE_NAME(c.user_type_id) AS native_type, "
+            "c.is_nullable AS nullable FROM sys.columns AS c WHERE c.object_id=o.object_id "
+            "ORDER BY c.column_id FOR JSON PATH) AS fields_json, "
+            "ROW_NUMBER() OVER (ORDER BY s.name, o.name) AS rn "
+            "FROM sys.objects AS o JOIN sys.schemas AS s ON s.schema_id=o.schema_id "
+            f"WHERE o.type IN ('U','V','ET','SO','SN') AND {grant_predicate}"
+            ") AS catalog_rows WHERE rn > ? ORDER BY rn"
+        )
+        deadline, cleanup_reserve = _operation_deadlines(limits)
+        work_deadline = deadline - cleanup_reserve
+        session = await self._open_session(source, scope=scope, source_revision=source_revision, deadline=work_deadline)
+        try:
+            rows = await self._fetch_with_limits(session, statement, params, limits, work_deadline, deadline, cleanup_reserve / 2)
+            has_more = len(rows) > page_count
+            page = []
+            for raw in rows[:page_count]:
+                row = {str(k).lower(): v for k, v in raw.items()}
+                schema, name, kind = str(row["schema_name"]), str(row["object_name"]), str(row["object_type"])
+                field_values = json.loads(str(row.get("fields_json") or "[]"))
+                fields = tuple((str(f["name"]), str(f["native_type"]), bool(f["nullable"])) for f in field_values)
+                object_id, fingerprint = catalog_identity(schema_name=schema, object_name=name, object_type=kind, fields=fields)
+                field_records = tuple({"name": field_name, "native_type": native_type, "nullable": nullable,
+                                       "field_id": field_identity(tenant_id=str(scope.tenant_id), source_id=source.source_id,
+                                                                  source_revision=source_revision, object_id=object_id, name=field_name)}
+                                      for field_name, native_type, nullable in fields)
+                page.append({"schema_name": schema, "object_name": name, "object_type": kind,
+                             "row_query_supported": (schema, name) in self._allowed_objects,
+                             "object_id": object_id, "fingerprint": fingerprint, "fields": field_records})
+            if has_more and offset + len(page) >= limits.max_rows:
+                raise ConnectorError(ConnectorErrorCode.RESULT_LIMIT_EXCEEDED)
+            result = OperationResult(rows=tuple(page), row_count=len(page), result_bytes=_serialized_size(page),
+                                     next_page_token=encode_catalog_token(offset=offset + len(page), context=token_context) if has_more else None)
             validate_result(result, limits)
             return result
         finally:
