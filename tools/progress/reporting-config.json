@@ -3,7 +3,7 @@
   "repository": "abedkilany/Dashboard",
   "report_registry_issue": 10,
   "scope_path": "docs/roadmap/scope-v1.json",
-  "active_mission_id": "W02",
+  "active_mission_id": "W04",
   "mission_history": [
     {
       "id": "W01-FINAL",
@@ -24,7 +24,28 @@
       "integration_pr_number": 52,
       "integration_ref": "integration/w02-connectors",
       "integration_base_ref": "integration/w01-foundation"
+    },
+    {
+      "id": "W03",
+      "parent_issue": 53,
+      "active_phase_ids": ["P03"],
+      "report_scope_id": "W03",
+      "authorized_worker_roles": ["integration_foundation", "progress_dashboard", "acceptance_readiness"],
+      "integration_pr_number": 54,
+      "integration_ref": "integration/w03-discovery-mapping",
+      "integration_base_ref": "integration/w02-connectors"
+    },
+    {
+      "id": "W04",
+      "parent_issue": 56,
+      "active_phase_ids": ["P04", "P07"],
+      "report_scope_id": "W04",
+      "authorized_worker_roles": ["integration_foundation", "progress_dashboard", "acceptance_readiness"],
+      "integration_pr_number": null,
+      "integration_pr_status": "pending",
+      "integration_ref": "integration/w04-sync-analytics",
+      "integration_base_ref": "integration/w03-discovery-mapping"
     }
   ],
-  "stacked_pr_bases": ["integration/w01-foundation"]
+  "stacked_pr_bases": ["integration/w01-foundation", "integration/w02-connectors", "integration/w03-discovery-mapping"]
 }
