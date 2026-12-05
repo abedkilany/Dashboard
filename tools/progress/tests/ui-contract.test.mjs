@@ -102,7 +102,11 @@ test("Arabic owner view exposes mission status and recorded-task ratio separatel
   assert.doesNotMatch(index, /class="mission-status-panel"/);
   assert.match(index, /html\[dir=rtl\] body\{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;line-height:1\.65\}/);
   assert.match(index, /main\{max-width:1040px;padding:18px 16px 48px\}/);
+  assert.match(index, /h1\{font-size:clamp\(27px,5vw,40px\);letter-spacing:0\}/);
+  assert.match(index, /h2\{font-size:20px;margin:0 0 9px\}/);
   assert.match(index, /\.owner-section\{padding:17px;margin:14px 0;border:1px solid var\(--border\);border-radius:16px;background:var\(--panel\)\}/);
+  assert.match(index, /\.owner-progress-grid,\.worker-grid\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\);gap:10px;margin:9px 0\}/);
+  assert.match(index, /@media\(max-width:680px\)\{\.owner-progress-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\.owner-progress-grid \.acceptance\{grid-column:1\/-1\}\.worker-grid\{grid-template-columns:1fr\}/);
   assert.match(ownerView, /missionModel\(t\.activity\?\.mission,now\)/);
   assert.match(ownerView, /integrated_pending_review:"متكاملة، بانتظار المراجعة"/);
   assert.match(ownerView, /integrated_pending_final_review:"متكاملة، بانتظار المراجعة النهائية"/);
