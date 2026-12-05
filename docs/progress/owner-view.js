@@ -24,13 +24,13 @@ export function ownerModel(s,now=Date.now()){
  const recordsCurrent=isFresh(t.timestamps?.records,now)&&!(t.errors||[]).some(e=>/^records:/i.test(e));
  const managerCurrent=cp?.status==="active"&&isFresh(cp.at,now)&&cp.task_id===t.activity?.currentTaskId;
  const manager={name:managerCurrent?taskName(cp.task_id):cp?.status==="cleared"?"أنهى تكليفه الحالي":cp?"لا يوجد تقرير حديث عن نشاط المدير":"لم يصل تقرير عن المدير",state:managerCurrent?"active":cp?.status==="cleared"?"done":"unknown",at:cp?.at,url:cp?.url};
- const workers=(reg.workers||[]).map((w,i)=>({id:w.worker_id,name:/p01_t03/.test(w.worker_id)?"العامل 1":/p01_t04/.test(w.worker_id)?"العامل 2":/p01_t07/.test(w.worker_id)?"العامل 3":"عامل "+(i+1),task:taskName(w.task_id),state:isFresh(w.timestamp_utc,now)?w.status:"stale",at:w.timestamp_utc,url:w.evidence}));
+ const workers=(reg.workers||[]).map((w,i)=>({id:w.worker_id,name:/p01_t03/.test(w.worker_id)?"العامل 1":/p01_t04/.test(w.worker_id)?"العامل 2":/p01_t07/.test(w.worker_id)?"العامل 3":"عامل "+(i+1),task:taskName(w.task_id),state:["delivered","reviewed"].includes(w.status)||isFresh(w.timestamp_utc,now)?w.status:"stale",at:w.timestamp_utc,url:w.evidence}));
  const active=workers.filter(w=>["assigned","in_progress"].includes(w.state)).length;
  const tasks=(q?.tasks||[]).filter(x=>x.phase_id==="P01").map(x=>({id:x.id,name:taskName(x.id),state:x.status,points:x.points,url:x.report_url,unmet:x.unmet_dependencies||[]}));
  const phase=p?.phases?.find(x=>x.id==="P01");
  const blockers=tasks.filter(x=>x.state==="blocked");
  const pendingReview=tasks.filter(x=>x.state==="implemented"||x.state==="delivered");
- return {p,phase,requests,decisionCurrent,recordsCurrent,manager,workers,active,tasks,blockers,pendingReview,progressAt:t.timestamps?.progress||t.observedAt,progressStale:!isFresh(t.timestamps?.progress||t.observedAt,now)||(t.errors||[]).some(e=>/progress|verification|scope|records/i.test(e)),reportedRuns:reg.runReports,verifiedExecuted:reg.verifiedExecuted,verifiedPassed:reg.verifiedPassed,verifiedFailed:reg.verifiedFailed,previewTests:t.preview?.tests,mainTests:t.main?.tests,scopeId:p?.scopeId,phases:p?.phases||[],dataAt:issueTime,errors:[...(s.errors||[]),...(t.errors||[])],flutter:t.flutterRelease};
+ return {p,phase,requests,decisionCurrent,recordsCurrent,manager,workers,active,tasks,blockers,pendingReview,progressAt:t.timestamps?.progress||t.observedAt,progressStale:t.progressReconciliationPending===true||!isFresh(t.timestamps?.progress||t.observedAt,now)||(t.errors||[]).some(e=>/progress|verification|scope|records/i.test(e)),reportedRuns:reg.runReports,verifiedExecuted:reg.verifiedExecuted,verifiedPassed:reg.verifiedPassed,verifiedFailed:reg.verifiedFailed,previewTests:t.integration?.tests??t.preview?.tests,mainTests:t.main?.tests,scopeId:p?.scopeId,phases:p?.phases||[],dataAt:issueTime,errors:[...(s.errors||[]),...(t.errors||[])],flutter:t.flutterRelease};
 }
 function node(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
 function anchor(label,url){const e=node(safe(url)?"a":"span",label);if(safe(url))e.href=url;return e}
