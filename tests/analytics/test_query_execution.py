@@ -71,6 +71,9 @@ class FakeExecutor:
         self.cancelled = False
         self.started = asyncio.Event()
         self.never = asyncio.Event()
+        self.release = asyncio.Event()
+        self.finished = asyncio.Event()
+        self.suppress_cancellation = False
         self.fail = None
 
     async def execute(self, *, scope, grant, request, control):
@@ -80,11 +83,16 @@ class FakeExecutor:
             raise self.fail
         if self.never.is_set():
             try:
-                await asyncio.Event().wait()
+                await self.release.wait()
             except asyncio.CancelledError:
                 self.cancelled = True
-                raise
-        return self.pages.pop(0)
+                if not self.suppress_cancellation:
+                    raise
+                await self.release.wait()
+        try:
+            return self.pages.pop(0)
+        finally:
+            self.finished.set()
 
 
 def limits(**overrides):
@@ -446,6 +454,81 @@ def test_timeout_cancels_storage_and_returns_stable_deadline_error():
             )
         assert raised.value.code is QueryExecutionCode.DEADLINE_EXCEEDED
         assert executor.cancelled
+
+    asyncio.run(scenario())
+
+
+def test_nonsettling_executor_is_fenced_and_holds_its_slot_until_settlement():
+    executor = FakeExecutor(page(rows=(row("late-row"),)))
+    executor.never.set()
+    executor.suppress_cancellation = True
+    authorization = FakeAuthorization()
+    query_service = service(
+        executor,
+        authorization=authorization,
+        max_concurrent_per_tenant=1,
+        max_concurrent_per_source=1,
+        max_concurrent_total=1,
+        cancellation_grace_seconds=0.01,
+    )
+
+    async def scenario():
+        with pytest.raises(QueryExecutionError) as raised:
+            await query_service.execute_page(
+                scope=TENANT_A,
+                request=request(),
+                control=control(deadline_seconds=0.01),
+            )
+        assert raised.value.code is QueryExecutionCode.CANCELLATION_UNSETTLED
+        assert executor.cancelled
+
+        with pytest.raises(QueryExecutionError) as capacity:
+            await query_service.execute_page(scope=TENANT_A, request=request(), control=control())
+        assert capacity.value.code is QueryExecutionCode.CONCURRENCY_LIMIT
+
+        executor.release.set()
+        await executor.finished.wait()
+        await asyncio.sleep(0)
+        executor.never.clear()
+        executor.pages.append(page(rows=(row("after-settlement"),)))
+        recovered = await query_service.execute_page(scope=TENANT_A, request=request(), control=control())
+        assert [item.row_id for item in recovered.rows] == ["after-settlement"]
+
+    asyncio.run(scenario())
+
+
+def test_caller_cancellation_of_nonsettling_executor_returns_promptly_and_keeps_slot():
+    executor = FakeExecutor(page(rows=(row("late-row"),)))
+    executor.never.set()
+    executor.suppress_cancellation = True
+    query_service = service(
+        executor,
+        max_concurrent_per_tenant=1,
+        max_concurrent_per_source=1,
+        max_concurrent_total=1,
+        cancellation_grace_seconds=0.01,
+    )
+
+    async def scenario():
+        operation = asyncio.create_task(
+            query_service.execute_page(scope=TENANT_A, request=request(), control=control())
+        )
+        await executor.started.wait()
+        operation.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await operation
+        assert executor.cancelled
+        with pytest.raises(QueryExecutionError) as capacity:
+            await query_service.execute_page(scope=TENANT_A, request=request(), control=control())
+        assert capacity.value.code is QueryExecutionCode.CONCURRENCY_LIMIT
+
+        executor.release.set()
+        await executor.finished.wait()
+        await asyncio.sleep(0)
+        executor.never.clear()
+        executor.pages.append(page(rows=(row("after-caller-cancel"),)))
+        recovered = await query_service.execute_page(scope=TENANT_A, request=request(), control=control())
+        assert [item.row_id for item in recovered.rows] == ["after-caller-cancel"]
 
     asyncio.run(scenario())
 

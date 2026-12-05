@@ -12,6 +12,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import time
 from collections.abc import Awaitable
 from dataclasses import dataclass
@@ -52,13 +53,15 @@ class QueryExecutionCode(StrEnum):
     EXECUTION_UNAVAILABLE = "ANALYTICS_EXECUTION_UNAVAILABLE"
     ORDER_REQUIRED = "ANALYTICS_DETERMINISTIC_ORDER_REQUIRED"
     CONCURRENCY_LIMIT = "ANALYTICS_CONCURRENCY_LIMIT_EXCEEDED"
+    CANCELLATION_UNSETTLED = "ANALYTICS_CANCELLATION_UNSETTLED"
 
 
 class QueryExecutionError(Exception):
     """Stable, diagnostic-free query failure suitable for API error mapping."""
 
-    def __init__(self, code: QueryExecutionCode) -> None:
+    def __init__(self, code: QueryExecutionCode, *, pending_operation=None) -> None:
         self.code = code
+        self.pending_operation = pending_operation
         super().__init__(code.value)
 
     def __str__(self) -> str:
@@ -76,6 +79,28 @@ class _CursorState:
     rows_returned: int
     storage_cursor: str
     expires_at: int
+
+
+class _OperationPendingCancellation(asyncio.CancelledError):
+    """Caller cancellation whose child operation still holds its admission slot."""
+
+    def __init__(self, operation) -> None:
+        self.operation = operation
+        super().__init__()
+
+
+class _FencedCancellation:
+    """Combines caller cancellation with an internal timeout/cancel fence."""
+
+    def __init__(self, caller_signal) -> None:
+        self._caller_signal = caller_signal
+        self._fenced = asyncio.Event()
+
+    def is_set(self) -> bool:
+        return self._fenced.is_set() or self._caller_signal.is_set()
+
+    def fence(self) -> None:
+        self._fenced.set()
 
 
 class QueryCursorCodec:
@@ -219,6 +244,7 @@ class BoundedAnalyticsQueryService:
         max_concurrent_per_tenant: int,
         max_concurrent_per_source: int,
         max_concurrent_total: int,
+        cancellation_grace_seconds: float = 0.1,
     ) -> None:
         if (
             type(max_concurrent_per_tenant) is not int
@@ -227,6 +253,9 @@ class BoundedAnalyticsQueryService:
             or not 1 <= max_concurrent_per_tenant <= 32
             or not 1 <= max_concurrent_per_source <= 32
             or not 1 <= max_concurrent_total <= 256
+            or type(cancellation_grace_seconds) not in (int, float)
+            or not math.isfinite(cancellation_grace_seconds)
+            or not 0.01 <= cancellation_grace_seconds <= 1.0
         ):
             raise ValueError("query concurrency limits are invalid or exceed implementation ceilings")
         self._authorization = authorization
@@ -235,8 +264,9 @@ class BoundedAnalyticsQueryService:
         self._max_concurrent_per_tenant = max_concurrent_per_tenant
         self._max_concurrent_per_source = max_concurrent_per_source
         self._max_concurrent_total = max_concurrent_total
+        self._cancellation_grace_seconds = float(cancellation_grace_seconds)
         self._tenant_inflight: dict[UUID, int] = {}
-        self._source_inflight: dict[tuple[UUID, str], int] = {}
+        self._source_inflight: dict[str, int] = {}
         self._total_inflight = 0
 
     async def execute_page(
@@ -253,9 +283,10 @@ class BoundedAnalyticsQueryService:
             raise AuthorizationDenied("analytics access denied")
         bounded_control = AnalyticsOperationControl(
             limits=validated_limits,
-            cancellation=control.cancellation,
+            cancellation=_FencedCancellation(control.cancellation),
         )
         self._reserve(scope, validated_request.dataset.source_id)
+        retain_slot = False
         try:
             return await self._execute_page(
                 scope=scope,
@@ -263,13 +294,30 @@ class BoundedAnalyticsQueryService:
                 control=bounded_control,
                 started_at=started_at,
             )
+        except _OperationPendingCancellation as error:
+            retain_slot = True
+            self._release_after_settlement(
+                scope,
+                validated_request.dataset.source_id,
+                error.operation,
+            )
+            raise
+        except QueryExecutionError as error:
+            if error.pending_operation is not None:
+                retain_slot = True
+                self._release_after_settlement(
+                    scope,
+                    validated_request.dataset.source_id,
+                    error.pending_operation,
+                )
+            raise
         finally:
-            self._release(scope, validated_request.dataset.source_id)
+            if not retain_slot:
+                self._release(scope, validated_request.dataset.source_id)
 
     def _reserve(self, scope: TenantScope, source_id: str) -> None:
         tenant_count = self._tenant_inflight.get(scope.tenant_id, 0)
-        source_key = (scope.tenant_id, source_id)
-        source_count = self._source_inflight.get(source_key, 0)
+        source_count = self._source_inflight.get(source_id, 0)
         if (
             tenant_count >= self._max_concurrent_per_tenant
             or source_count >= self._max_concurrent_per_source
@@ -277,22 +325,25 @@ class BoundedAnalyticsQueryService:
         ):
             raise QueryExecutionError(QueryExecutionCode.CONCURRENCY_LIMIT)
         self._tenant_inflight[scope.tenant_id] = tenant_count + 1
-        self._source_inflight[source_key] = source_count + 1
+        self._source_inflight[source_id] = source_count + 1
         self._total_inflight += 1
 
     def _release(self, scope: TenantScope, source_id: str) -> None:
         tenant_count = self._tenant_inflight[scope.tenant_id] - 1
-        source_key = (scope.tenant_id, source_id)
-        source_count = self._source_inflight[source_key] - 1
+        source_count = self._source_inflight[source_id] - 1
         if tenant_count:
             self._tenant_inflight[scope.tenant_id] = tenant_count
         else:
             del self._tenant_inflight[scope.tenant_id]
         if source_count:
-            self._source_inflight[source_key] = source_count
+            self._source_inflight[source_id] = source_count
         else:
-            del self._source_inflight[source_key]
+            del self._source_inflight[source_id]
         self._total_inflight -= 1
+
+    def _release_after_settlement(self, scope: TenantScope, source_id: str, operation) -> None:
+        operation.add_done_callback(_consume_detached_result)
+        operation.add_done_callback(lambda _: self._release(scope, source_id))
 
     async def _execute_page(
         self,
@@ -319,6 +370,7 @@ class BoundedAnalyticsQueryService:
                 ),
                 cancellation=bounded_control.cancellation,
                 deadline_seconds=remaining,
+                cancellation_grace_seconds=self._cancellation_grace_seconds,
             )
         except (AuthorizationDenied, ContractViolation, QueryExecutionError):
             raise
@@ -375,6 +427,7 @@ class BoundedAnalyticsQueryService:
                 ),
                 cancellation=bounded_control.cancellation,
                 deadline_seconds=remaining,
+                cancellation_grace_seconds=self._cancellation_grace_seconds,
             )
         except (asyncio.CancelledError, AuthorizationDenied, ContractViolation, QueryExecutionError):
             raise
@@ -394,6 +447,7 @@ class BoundedAnalyticsQueryService:
                 ),
                 cancellation=bounded_control.cancellation,
                 deadline_seconds=remaining,
+                cancellation_grace_seconds=self._cancellation_grace_seconds,
             )
         except (AuthorizationDenied, ContractViolation, QueryExecutionError, asyncio.CancelledError):
             raise
@@ -469,6 +523,7 @@ async def _run_bounded(
     *,
     cancellation,
     deadline_seconds: float,
+    cancellation_grace_seconds: float,
 ) -> _Result:
     operation = asyncio.create_task(awaitable)
     cancellation_watch = asyncio.create_task(_wait_for_cancellation(cancellation))
@@ -479,21 +534,56 @@ async def _run_bounded(
             return_when=asyncio.FIRST_COMPLETED,
         )
         if cancellation_watch in done or cancellation.is_set():
+            cancellation.fence()
             operation.cancel()
-            await asyncio.gather(operation, return_exceptions=True)
+            if not await _settle_cancelled_operation(operation, cancellation_grace_seconds):
+                raise _OperationPendingCancellation(operation)
             raise asyncio.CancelledError
         if operation not in done:
+            cancellation.fence()
             operation.cancel()
-            await asyncio.gather(operation, return_exceptions=True)
+            if not await _settle_cancelled_operation(operation, cancellation_grace_seconds):
+                raise QueryExecutionError(
+                    QueryExecutionCode.CANCELLATION_UNSETTLED,
+                    pending_operation=operation,
+                )
             raise QueryExecutionError(QueryExecutionCode.DEADLINE_EXCEEDED)
         return operation.result()
+    except _OperationPendingCancellation:
+        raise
     except asyncio.CancelledError:
+        if operation.done():
+            raise
+        cancellation.fence()
         operation.cancel()
-        await asyncio.gather(operation, return_exceptions=True)
+        if not await _settle_cancelled_operation(operation, cancellation_grace_seconds):
+            raise _OperationPendingCancellation(operation) from None
         raise
     finally:
         cancellation_watch.cancel()
         await asyncio.gather(cancellation_watch, return_exceptions=True)
+
+
+async def _settle_cancelled_operation(operation: asyncio.Task, grace_seconds: float) -> bool:
+    """Wait only for the configured grace; never expose a late operation result."""
+
+    if operation.done():
+        await asyncio.gather(operation, return_exceptions=True)
+        return True
+    done, _ = await asyncio.wait({operation}, timeout=grace_seconds)
+    if not done:
+        return False
+    await asyncio.gather(operation, return_exceptions=True)
+    return True
+
+
+def _consume_detached_result(operation: asyncio.Task) -> None:
+    """Consume a fenced task's late result/exception without surfacing details."""
+
+    try:
+        operation.result()
+    except BaseException:
+        pass
 
 
 async def _wait_for_cancellation(signal) -> None:
