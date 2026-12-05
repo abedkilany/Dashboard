@@ -1,0 +1,44 @@
+# W02 Connector Test Inventory
+
+**Revision context:** W02 synthetic authoring only. All connector test execution,
+test discovery, database/container operations, builds, lint/typechecks, benchmarks,
+and CI remain **NOT_RUN**. The inventory is based on source review, not a test
+runner or collection command. These files do not establish engine or driver support.
+
+## Authored behavior cases
+
+| File | Behavior covered by authored source | Execution |
+|---|---|---|
+| [`tests/connectors/test_contract.py`](../../tests/connectors/test_contract.py) | Connector contract version compatibility; read-only secret references; hard limit boundaries and result accounting; bounded pool settings; missing/unknown capabilities; stable normalized errors; async cancellation signal. | NOT_RUN |
+| [`tests/connectors/test_source_lifecycle.py`](../../tests/connectors/test_source_lifecycle.py) | Synthetic tenant ownership, cross-tenant denial, source CRUD and secret rotation boundaries, and audit records that exclude secret references. | NOT_RUN |
+| [`tests/connectors/test_postgresql.py`](../../tests/connectors/test_postgresql.py) | Fake-resolver/connection metadata and structured row reads; bound values and identifier allowlists; raw SQL and unsupported request rejection; read-only transaction; deterministic key ordering and bounded paging; row/byte/deadline/concurrency ceilings; cancellation/close; sanitized driver/secret errors and source-reference isolation. | NOT_RUN |
+| [`tests/connectors/test_sqlserver.py`](../../tests/connectors/test_sqlserver.py) | Fake-session row reads and metadata discovery; bound values and identifier allowlists; raw SQL rejection; deterministic paging; row/byte/deadline/pool bounds; cancellation/close; stable normalized errors and capability declarations. | NOT_RUN |
+
+The PostgreSQL adapter regression cases use in-memory fake resolver, connection,
+and cursor boundaries. SQL fixtures are provisioning artifacts only and are not
+invoked by these tests. Source tenant authorization and audit behavior is covered
+at the lifecycle policy boundary; adapter operations accept an already selected
+`SourceIdentity` and do not perform tenant authorization themselves.
+
+## PostgreSQL synthetic fixture scripts
+
+- [`tests/connectors/fixtures/postgresql/setup.sql`](../../tests/connectors/fixtures/postgresql/setup.sql)
+  defines synthetic accounts, orders, composite-key order lines, a nullable empty
+  table, a denied-object probe, a view, and reserved/mixed-case identifiers.
+- [`tests/connectors/fixtures/postgresql/seed.sql`](../../tests/connectors/fixtures/postgresql/seed.sql)
+  inserts fabricated records, including an injection-shaped value used as data.
+
+Both scripts are **NOT_RUN**. They contain no customer schema or credentials and
+are intended only for a disposable synthetic PostgreSQL test database. The
+`permission_probe` object must remain outside a source's allowlist/read grant in
+any later authorized integration setup. No fixture database has been provisioned.
+
+## Remaining evidence and limits
+
+- The proposed engine/version, driver/license and deployment matrix remains
+  unapproved; see [`database-capability-design.md`](database-capability-design.md).
+- Adapter fake-boundary tests cannot establish actual server/driver compatibility,
+  permission grants, TLS behavior, source resource usage, or cancellation cleanup
+  over a live protocol.
+- Owner authorization is required for any later execution at an exact revision.
+  Authored tests are not execution evidence, acceptance, or a support claim.

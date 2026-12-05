@@ -164,6 +164,7 @@ def test_structured_row_read_binds_filter_values_and_orders_by_unique_key() -> N
 
     sql, params = connection.calls[-1]
     assert result.rows == ({"id": 7, "label": "synthetic result"},)
+    assert connection.calls[0][0] == "SET TRANSACTION READ ONLY"
     assert 'FROM "public"."orders"' in sql
     assert 'ORDER BY "id" LIMIT %s OFFSET %s' in sql
     assert malicious_literal not in sql
@@ -203,6 +204,45 @@ def test_row_query_builder_rejects_unlisted_or_injected_operator() -> None:
         RowFilter(column="status", operator="= %s OR 1=1 --", value="open")
     with pytest.raises(ValidationError):
         RowReadRequest(table_name="orders; DROP TABLE x", columns=("id",))
+
+
+def test_reserved_and_mixed_case_identifiers_are_quoted_after_allowlist() -> None:
+    class QuotedIdentifierConnection(FakeConnection):
+        async def execute(self, query: str, params=()):
+            self.calls.append((query, tuple(params)))
+            if query.startswith('SELECT "row_id", "MixedCase"'):
+                return FakeCursor(description=("row_id", "MixedCase"), rows=[(1, "synthetic")])
+            return FakeCursor()
+
+    connection = QuotedIdentifierConnection()
+    resolver = FakeResolver()
+
+    async def connect(conninfo: str) -> QuotedIdentifierConnection:
+        return connection
+
+    connector = PostgresConnector(
+        secrets=resolver,
+        allowed_tables={
+            ("public", "select"): TableReadPolicy(
+                columns=frozenset({"row_id", "MixedCase"}),
+                unique_key=("row_id",),
+            )
+        },
+        connect=connect,
+    )
+    result = run(
+        connector.read_page(
+            SOURCE,
+            query=RowReadRequest(table_name="select", columns=("row_id", "MixedCase")),
+            page_token=None,
+            limits=ConnectorLimits(),
+        )
+    )
+
+    statement = connection.calls[-1][0]
+    assert result.row_count == 1
+    assert 'FROM "public"."select"' in statement
+    assert 'ORDER BY "row_id"' in statement
 
 
 def test_row_result_pagination_respects_page_and_total_row_caps() -> None:
@@ -331,6 +371,87 @@ def test_wrong_engine_is_unsupported_and_no_connection_is_opened() -> None:
     assert failure.value.code is ConnectorErrorCode.UNSUPPORTED_CAPABILITY
     assert resolver.references == []
     assert connections == []
+
+
+def test_secret_references_are_resolved_per_source_without_cross_source_reuse() -> None:
+    first = SourceIdentity(
+        source_id="synthetic-source-a",
+        engine="postgresql",
+        secret_ref="secret://synthetic/source-a",
+    )
+    second = SourceIdentity(
+        source_id="synthetic-source-b",
+        engine="postgresql",
+        secret_ref="secret://synthetic/source-b",
+    )
+
+    class MappedResolver:
+        references: list[str] = []
+
+        async def resolve(self, secret_ref: str) -> str:
+            self.references.append(secret_ref)
+            return {
+                first.secret_ref: "host=synthetic-a password=fixture-a",
+                second.secret_ref: "host=synthetic-b password=fixture-b",
+            }[secret_ref]
+
+    resolver = MappedResolver()
+    opened: list[str] = []
+    connections: dict[str, FakeConnection] = {}
+
+    async def connect(conninfo: str) -> FakeConnection:
+        opened.append(conninfo)
+        connection = FakeConnection()
+        connections[conninfo] = connection
+        return connection
+
+    connector = PostgresConnector(secrets=resolver, connect=connect)
+
+    async def read_both() -> None:
+        for source in (first, second):
+            await connector.read_page(
+                source,
+                query=MetadataRequest(),
+                page_token=None,
+                limits=ConnectorLimits(),
+            )
+
+    run(read_both())
+    assert resolver.references == [first.secret_ref, second.secret_ref]
+    assert opened == [
+        "host=synthetic-a password=fixture-a",
+        "host=synthetic-b password=fixture-b",
+    ]
+    assert all(connection.closed for connection in connections.values())
+
+
+def test_secret_resolution_failure_has_stable_error_without_secret_diagnostics() -> None:
+    credential_string = "postgresql://synthetic-user:synthetic-password@fixture.invalid/db"
+
+    class FailingResolver:
+        async def resolve(self, secret_ref: str) -> str:
+            raise RuntimeError(credential_string)
+
+    opened: list[str] = []
+
+    async def connect(conninfo: str) -> FakeConnection:
+        opened.append(conninfo)
+        return FakeConnection()
+
+    connector = PostgresConnector(secrets=FailingResolver(), connect=connect)
+    with pytest.raises(ConnectorError) as failure:
+        run(
+            connector.read_page(
+                SOURCE,
+                query=MetadataRequest(),
+                page_token=None,
+                limits=ConnectorLimits(),
+            )
+        )
+
+    assert failure.value.code is ConnectorErrorCode.INTERNAL
+    assert credential_string not in str(failure.value)
+    assert opened == []
 
 
 def test_result_byte_limit_fails_closed_and_connection_is_closed() -> None:
