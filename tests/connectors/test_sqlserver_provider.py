@@ -65,11 +65,20 @@ class FakeCursor:
         permissions: Sequence[tuple[str]] = (("SELECT",),),
         select_allowed: bool = True,
         unapproved_select: bool = False,
+        server_permission: bool = False,
+        database_metadata_permission: str | None = None,
+        unapproved_schema_metadata: bool = False,
+        schema_view_definition: bool = False,
     ) -> None:
         self.roles = roles
         self.permissions = permissions
         self.select_allowed = select_allowed
         self.unapproved_select = unapproved_select
+        self.server_permission = server_permission
+        self.database_metadata_permission = database_metadata_permission
+        self.unapproved_schema_metadata = unapproved_schema_metadata
+        self.schema_view_definition = schema_view_definition
+        self.schema_grant_allowed = True
         self.query = ""
         self.closed = False
         self.executions = 0
@@ -88,9 +97,20 @@ class FakeCursor:
         if "IS_ROLEMEMBER" in self.query:
             return self.roles
         if "sys.fn_my_permissions" in self.query:
+            if "NULL, 'SERVER'" in self.query and self.server_permission:
+                return ("CONTROL SERVER",)
+            if "NULL, 'DATABASE'" in self.query and self.database_metadata_permission:
+                return (self.database_metadata_permission,)
+            if "'SCHEMA')" in self.query and (
+                self.unapproved_schema_metadata
+                or (self.schema_view_definition and not self.schema_grant_allowed)
+            ):
+                return ("VIEW DEFINITION",)
+            if "'SCHEMA')" in self.query and self.schema_view_definition:
+                return None
             if self.unapproved_select and "SELECT outside approved objects" in self.query:
                 return ("SELECT",)
-            allowed = {"CONNECT", "SELECT", "VIEW DEFINITION", "VIEW DATABASE STATE"}
+            allowed = {"CONNECT", "SELECT"}
             return next((permission for permission in self.permissions if permission[0].upper() not in allowed), None)
         if "HAS_PERMS_BY_NAME" in self.query:
             return None if self.select_allowed else (1,)
@@ -122,10 +142,18 @@ class FakeConnection:
         permissions: Sequence[tuple[str]] = (("SELECT",),),
         select_allowed: bool = True,
         unapproved_select: bool = False,
+        server_permission: bool = False,
+        database_metadata_permission: str | None = None,
+        unapproved_schema_metadata: bool = False,
+        schema_view_definition: bool = False,
     ) -> None:
         self.cursor_value = FakeCursor(
             roles=roles, permissions=permissions, select_allowed=select_allowed,
             unapproved_select=unapproved_select,
+            server_permission=server_permission,
+            database_metadata_permission=database_metadata_permission,
+            unapproved_schema_metadata=unapproved_schema_metadata,
+            schema_view_definition=schema_view_definition,
         )
         self.closed = False
 
@@ -144,10 +172,15 @@ def make_provider(
     connection: FakeConnection | None = None,
     connect=None,
     readable_objects: frozenset[tuple[str, str]] | None = None,
+    discoverable_schemas: frozenset[str] | None = None,
 ) -> tuple[OdbcSqlServerSessionProvider, FakeAuthorizer, FakeSecrets, FakeConnection, list[str]]:
     selected_authorizer = authorizer or FakeAuthorizer()
     selected_secrets = secrets or FakeSecrets()
     selected_connection = connection or FakeConnection()
+    configured_schemas = (
+        frozenset({"sales"}) if discoverable_schemas is None else discoverable_schemas
+    )
+    selected_connection.cursor_value.schema_grant_allowed = "sales" in configured_schemas
     connection_strings: list[str] = []
 
     def dbapi_connect(connection_string: str, **kwargs: Any) -> FakeConnection:
@@ -164,6 +197,7 @@ def make_provider(
                 if readable_objects is None
                 else readable_objects
             ),
+            discoverable_schemas=configured_schemas,
         )},
         secret_resolver=selected_secrets,
         credential_authorizer=selected_authorizer,
@@ -348,6 +382,87 @@ def test_empty_object_allowlist_rejects_any_object_select_grant() -> None:
         ))
 
     assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert connection.closed
+
+
+def test_provider_rejects_explicit_server_level_escalation_permission() -> None:
+    connection = FakeConnection(server_permission=True)
+    provider, _, _, _, _ = make_provider(connection=connection)
+
+    with pytest.raises(ConnectorError) as denied:
+        run(provider.open(
+            SOURCE,
+            scope=SCOPE,
+            source_revision=7,
+            pool=PoolConfig(max_concurrency=1),
+            acquire_timeout_seconds=1,
+        ))
+
+    assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert connection.closed
+
+
+@pytest.mark.parametrize("permission", ["VIEW DEFINITION", "VIEW DATABASE STATE"])
+def test_database_wide_metadata_and_state_permissions_are_rejected(permission: str) -> None:
+    connection = FakeConnection(database_metadata_permission=permission)
+    provider, _, _, _, _ = make_provider(connection=connection)
+
+    with pytest.raises(ConnectorError) as denied:
+        run(provider.open(
+            SOURCE,
+            scope=SCOPE,
+            source_revision=7,
+            pool=PoolConfig(max_concurrency=1),
+            acquire_timeout_seconds=1,
+        ))
+
+    assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert connection.closed
+
+
+def test_view_definition_is_permitted_only_for_discoverable_schemas() -> None:
+    connection = FakeConnection(schema_view_definition=True)
+    provider, _, _, _, _ = make_provider(
+        connection=connection,
+        readable_objects=frozenset(),
+        discoverable_schemas=frozenset(),
+    )
+
+    with pytest.raises(ConnectorError) as denied:
+        run(provider.open(
+            SOURCE,
+            scope=SCOPE,
+            source_revision=7,
+            pool=PoolConfig(max_concurrency=1),
+            acquire_timeout_seconds=1,
+        ))
+
+    assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert connection.closed
+
+
+def test_metadata_only_identity_can_have_schema_scoped_discovery() -> None:
+    connection = FakeConnection(
+        permissions=(("CONNECT",),),
+        schema_view_definition=True,
+    )
+    provider, _, _, _, _ = make_provider(
+        connection=connection,
+        readable_objects=frozenset(),
+        discoverable_schemas=frozenset({"sales"}),
+    )
+
+    async def open_close() -> None:
+        session = await provider.open(
+            SOURCE,
+            scope=SCOPE,
+            source_revision=7,
+            pool=PoolConfig(max_concurrency=1),
+            acquire_timeout_seconds=1,
+        )
+        await session.close(timeout_seconds=1)
+
+    run(open_close())
     assert connection.closed
 
 

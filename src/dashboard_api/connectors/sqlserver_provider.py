@@ -38,6 +38,7 @@ class SqlServerEndpoint:
     driver: str = "ODBC Driver 18 for SQL Server"
     port: int = 1433
     readable_objects: frozenset[tuple[str, str]] = frozenset()
+    discoverable_schemas: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if not self.server or any(ch in self.server for ch in "{};\x00"):
@@ -50,11 +51,15 @@ class SqlServerEndpoint:
             raise ValueError("invalid SQL Server port")
         if len(self.readable_objects) > 256:
             raise ValueError("read-only object grant list is too large")
+        if len(self.discoverable_schemas) > 256:
+            raise ValueError("metadata schema grant list is too large")
         for schema_name, object_name in self.readable_objects:
             if not schema_name or not object_name or any(
                 ch in schema_name + object_name for ch in ";\x00"
             ):
                 raise ValueError("invalid read-only object grant")
+        if any(not schema_name or any(ch in schema_name for ch in ";\x00") for schema_name in self.discoverable_schemas):
+            raise ValueError("invalid metadata schema grant")
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,6 +234,7 @@ class OdbcSqlServerSessionProvider:
                     connection,
                     verification_timeout,
                     endpoint.readable_objects,
+                    endpoint.discoverable_schemas,
                 ),
                 timeout=verification_timeout,
             )
@@ -420,14 +426,16 @@ def _verify_read_only_principal(
     connection: DbApiConnection,
     timeout_seconds: float,
     readable_objects: frozenset[tuple[str, str]],
+    discoverable_schemas: frozenset[str],
 ) -> None:
     """Require a constrained SQL Server reader identity before returning it.
 
     SQL Server permissions remain the security boundary. It rejects broad
     reader/writer/owner/admin roles, checks for unexpected
-    effective write permissions, and verifies scoped SELECT on each configured
-    readable object. Deployment must still use a dedicated principal with no
-    custom permissions or metadata-hidden write grants.
+    effective server/database/object permissions, verifies scoped SELECT on
+    configured readable objects, and limits metadata visibility to configured
+    schemas. Deployment must still use a dedicated principal with no custom
+    permissions or metadata-hidden write grants.
     """
 
     cursor = connection.cursor()
@@ -450,42 +458,55 @@ def _verify_read_only_principal(
             raise ReadOnlyPrincipalRejected("SQL Server principal is not read-only")
         approved_values = ", ".join("(?, ?)" for _ in readable_objects)
         if approved_values:
-            approved_cte = (
+            approved_objects_cte = (
                 "SELECT schema_name, object_name FROM (VALUES "
                 + approved_values
                 + ") AS configured(schema_name, object_name)"
             )
         else:
-            approved_cte = (
+            approved_objects_cte = (
                 "SELECT CAST(NULL AS sysname) AS schema_name, "
                 "CAST(NULL AS sysname) AS object_name WHERE 1 = 0"
+            )
+        approved_schema_values = ", ".join("(?)" for _ in discoverable_schemas)
+        if approved_schema_values:
+            approved_schemas_cte = (
+                "SELECT schema_name FROM (VALUES "
+                + approved_schema_values
+                + ") AS configured(schema_name)"
+            )
+        else:
+            approved_schemas_cte = (
+                "SELECT CAST(NULL AS sysname) AS schema_name WHERE 1 = 0"
             )
         approved_parameters = tuple(
             value
             for schema_name, object_name in sorted(readable_objects)
             for value in (schema_name, object_name)
-        )
+        ) + tuple(sorted(discoverable_schemas))
         cursor.execute(
-            "WITH approved_objects AS (" + approved_cte + ") "
+            "WITH approved_objects AS (" + approved_objects_cte + "), "
+            "approved_schemas AS (" + approved_schemas_cte + ") "
             "SELECT TOP (1) violation FROM ("
-            "SELECT 'database permission' AS violation "
+            "SELECT 'server permission' AS violation "
+            "FROM sys.fn_my_permissions(NULL, 'SERVER') "
+            "WHERE UPPER(permission_name) NOT IN ('CONNECT SQL') "
+            "UNION ALL SELECT 'database permission' "
             "FROM sys.fn_my_permissions(NULL, 'DATABASE') "
-            "WHERE UPPER(permission_name) NOT IN "
-            "('CONNECT', 'SELECT', 'VIEW DEFINITION', 'VIEW DATABASE STATE') "
-            "UNION ALL SELECT 'database-wide SELECT' "
-            "FROM sys.fn_my_permissions(NULL, 'DATABASE') "
-            "WHERE UPPER(permission_name) = 'SELECT' "
-            "UNION ALL SELECT 'schema-wide SELECT' "
+            "WHERE UPPER(permission_name) NOT IN ('CONNECT') "
+            "UNION ALL SELECT 'schema permission' "
             "FROM sys.schemas AS sch "
             "CROSS APPLY sys.fn_my_permissions(QUOTENAME(sch.name), 'SCHEMA') AS perm "
-            "WHERE UPPER(perm.permission_name) = 'SELECT' "
+            "LEFT JOIN approved_schemas AS approved "
+            "ON approved.schema_name = sch.name "
+            "WHERE UPPER(perm.permission_name) NOT IN ('CONNECT', 'VIEW DEFINITION') "
+            "OR (UPPER(perm.permission_name) = 'VIEW DEFINITION' AND approved.schema_name IS NULL) "
             "UNION ALL SELECT 'object permission' "
             "FROM sys.objects AS obj "
             "CROSS APPLY sys.fn_my_permissions("
             "QUOTENAME(SCHEMA_NAME(obj.schema_id)) + '.' + QUOTENAME(obj.name), 'OBJECT'"
             ") AS perm "
-            "WHERE UPPER(perm.permission_name) NOT IN "
-            "('CONNECT', 'SELECT', 'VIEW DEFINITION', 'VIEW DATABASE STATE') "
+            "WHERE UPPER(perm.permission_name) NOT IN ('CONNECT', 'SELECT') "
             "UNION ALL SELECT 'SELECT outside approved objects' "
             "FROM sys.objects AS obj "
             "JOIN sys.schemas AS sch ON sch.schema_id = obj.schema_id "
