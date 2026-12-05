@@ -6,6 +6,7 @@ it does not demonstrate production persistence or service wiring.
 """
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -326,7 +327,7 @@ def test_unavailable_absent_null_and_numeric_zero_keep_distinct_states():
     unavailable = reconcile_mapping(binding, None, scope=SCOPE_A)
     assert unavailable.state is ReconciliationState.UNAVAILABLE and unavailable.effective
 
-    absent_page = page.model_copy(update={"items": (), "state": DiscoveryState.ABSENT})
+    absent_page = replace(page, items=(), state=DiscoveryState.ABSENT)
     absent = reconcile_mapping(binding, absent_page, scope=SCOPE_A)
     assert absent.state is ReconciliationState.MISSING and not absent.effective
 
