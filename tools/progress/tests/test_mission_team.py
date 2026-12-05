@@ -91,3 +91,32 @@ class MissionTests(unittest.TestCase):
         self.assertEqual(workers,[])
         self.assertEqual(events,[])
         self.assertEqual(activity["mission"]["registered"],0)
+
+
+class DynamicRouteTests(unittest.TestCase):
+    def test_new_route_needs_no_static_config_edit_and_late_checkpoint_does_not_revert(self):
+        cfg={**CONFIG,"schema_version":"1.0","repository":p.REPO,"report_registry_issue":10,
+             "scope_path":"docs/roadmap/scope-v1.json","stacked_pr_bases":["integration/w01-foundation"],
+             "mission_history":[{**CONFIG["mission_history"][0],"integration_pr_number":21,
+                 "integration_ref":"integration/w01-foundation","integration_base_ref":"main"},
+                 {**CONFIG["mission_history"][1],"integration_pr_number":52,
+                 "integration_ref":"integration/w02-connectors","integration_base_ref":"integration/w01-foundation"}]}
+        route={"id":"W03","parent_issue":53,"active_phase_ids":["P03"],"active_leaf_ids":["P03-T01-L01"],
+               "report_scope_id":"W03","authorized_worker_roles":ROLES,"integration_ref":"integration/w03-discovery",
+               "integration_base_ref":"integration/w02-connectors"}
+        rows=[dict(type="mission_route",timestamp_utc=T1,route=route),
+              checkpoint("W03",T2),checkpoint("W02",T3)]
+        issues=[{"number":53,"title":"W03 — discovery","user":{"login":"abedkilany"}}]
+        scope={"phases":[{"leaves":[{"id":"P03-T01-L01"}]}]}
+        def get(path):
+            if path.startswith("/branches/"): return {"commit":{"sha":"a"*40}}
+            if path.startswith("/compare/"): return {"status":"identical","behind_by":0}
+            if path.startswith("/pulls?"): return []
+            raise AssertionError(path)
+        effective,warnings=p.resolve_mission_routes(cfg,rows,issues,scope,get,NOW)
+        self.assertEqual(warnings,[])
+        self.assertEqual(effective["active_mission_id"],"W03")
+        self.assertIsNone(effective["mission_history"][-1]["integration_pr_number"])
+        self.assertEqual(p.mission_state(rows,NOW,effective)["id"],"W03")
+        bad,_=p.resolve_mission_routes(cfg,rows,[{**issues[0],"user":{"login":"stranger"}}],scope,get,NOW)
+        self.assertEqual(bad["active_mission_id"],"W02")
