@@ -444,7 +444,11 @@ class IncrementalSync:
                     return _failed_outcome(dataset, None, SyncIssue.DESTINATION_UNAVAILABLE)
                 assert_operation_active(bounded_control)
                 try:
-                    checkpoint = _validate_checkpoint(checkpoint)
+                    committed_at = _now_utc(self._clock)
+                except SyncContractError as error:
+                    return _failed_outcome(dataset, None, error.issue)
+                try:
+                    checkpoint = _validate_checkpoint(checkpoint, not_after=committed_at)
                 except SyncContractError as error:
                     return _failed_outcome(dataset, None, error.issue)
                 if checkpoint is not None and checkpoint.dataset != dataset:
@@ -476,10 +480,6 @@ class IncrementalSync:
                 assert_operation_active(control)
                 try:
                     page = _validate_page(raw_page)
-                except SyncContractError as error:
-                    return _failed_outcome(dataset, checkpoint, error.issue)
-                try:
-                    committed_at = _now_utc(self._clock)
                 except SyncContractError as error:
                     return _failed_outcome(dataset, checkpoint, error.issue)
                 issue = _page_issue(

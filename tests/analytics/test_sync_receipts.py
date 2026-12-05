@@ -326,3 +326,50 @@ def test_malformed_nested_receipt_flows_to_invalid_receipt_outcome() -> None:
     assert result.issue is SyncIssue.INVALID_RECEIPT
     assert result.freshness is SyncFreshness.UNAVAILABLE
     assert result.checkpoint is None
+
+
+def test_future_loaded_checkpoint_is_invalid_before_source_access() -> None:
+    future_checkpoint = SyncCheckpoint(
+        dataset=DATASET,
+        last_sequence=0,
+        observed_source_as_of=NOW + timedelta(seconds=1),
+        complete_through_sequence=0,
+        fresh_source_as_of=None,
+        fresh_committed_at=None,
+    )
+
+    class Authorization:
+        async def authorize(self, *, scope, dataset, action, control):
+            return AccessGrant(
+                scope=SCOPE,
+                dataset=DATASET,
+                actions=frozenset({AccessAction.WRITE_ANALYTICAL}),
+                grant_id="future-checkpoint-grant",
+                authorization_revision=1,
+            )
+
+    class Source:
+        calls = 0
+
+        async def read_changes(self, *, scope, dataset, after_sequence, limit, control):
+            self.calls += 1
+            raise AssertionError("future checkpoint must fail before source access")
+
+    class Storage:
+        async def load_checkpoint(self, *, scope, grant, dataset, control):
+            return future_checkpoint
+
+    source = Source()
+    result = asyncio.run(
+        IncrementalSync(
+            authorization=Authorization(),
+            source=source,
+            storage=Storage(),
+            clock=lambda: NOW,
+        ).run(scope=SCOPE, dataset=DATASET, control=control())
+    )
+
+    assert result.issue is SyncIssue.CHECKPOINT_INVALID
+    assert result.freshness is SyncFreshness.UNAVAILABLE
+    assert result.checkpoint is None
+    assert source.calls == 0
