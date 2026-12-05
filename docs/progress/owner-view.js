@@ -7,7 +7,7 @@ const STATUS={accepted:"معتمدة نهائياً",implemented:"منجزة ب�
 const FINAL_TASKS={"W01F-W1":"دمج التأسيس مع الفرع الرئيسي","W01F-W2":"توحيد لوحة المتابعة","W01F-W3":"تجهيز القبول النهائي","W01F-W5":"مراجعة التأسيس","W01F-W6":"تدقيق الاختبارات والقبول","W01F-W7":"كتابة اختبار الحاويات اليدوي","W01F-W9":"مراجعة دمج اللوحة","W01F-W10":"تنظيف نظام التقارير","W01F-W11":"مراجعة سلامة اختبار الحاويات","W01F-W12":"تحديث وثائق القبول","W01F-W13":"مراجعة التكامل النهائي","W01F-W14":"كتابة اختبارات التقارير","W01F-W15":"مراجعة التقارير المركزية","W01F-W17":"مراجعة وثائق القبول"};
 const roleOrder={"integration_foundation":1,"progress_dashboard":2,"acceptance_readiness":3,"p01_t03_flutter":1,"p01_t04_fastapi":2,"p01_t07_manual_ci":3};
 const roleSlot=id=>roleOrder[String(id||"").replace(/^\/root\//,"")];
-const missionName=id=>id==="W01-FINAL"?"تجهيز إغلاق المرحلة الأولى":id==="W02"?"الاتصال بقواعد البيانات":id;
+const missionName=id=>id==="W01-FINAL"?"تجهيز إغلاق المرحلة الأولى":/^W\d{2}$/.test(id||"")?PHASES[Number(id.slice(1))-1]||id:id;
 export const missionStatusLabel=v=>({active:"قيد التنفيذ",registered:"مسجلة",pending_lead_review:"بانتظار مراجعة المسؤول",owner_decision:"تحتاج قرار المالك",owner_decision_required:"تحتاج قرار المالك",decision_required:"تحتاج قرار المالك",integrated_pending_review:"تم الدمج — المراجعة جارية",integrated_pending_final_review:"تم الدمج — المراجعة النهائية جارية",ready_for_lead_review:"جاهزة لمراجعة المسؤول",awaiting_lead_review:"بانتظار مراجعة المسؤول",completed:"مكتملة",delivered:"سلّم التكليف",cleared:"أنهى التكليف",blocked:"متوقفة",paused:"متوقفة مؤقتاً"})[v]||"حالة بحاجة إلى تحديث";
 const missionStatus=missionStatusLabel;
 const freshMs=120*60*1000;
@@ -31,13 +31,14 @@ export function ownerModel(s,now=Date.now()){
  const recordsCurrent=isFresh(t.timestamps?.records,now)&&!(t.errors||[]).some(e=>/^records:/i.test(e));
  const managerCurrent=cp?.status==="active"&&isFresh(cp.at,now)&&cp.task_id===t.activity?.currentTaskId;
  const currentMission=t.activity?.mission;
- const manager={name:currentMission?(managerCurrent?missionStatus(currentMission.checkpoint_status):["cleared","pending_lead_review"].includes(cp?.status)?"أنهى التكليف — بانتظار المراجعة":cp?.status==="blocked"||cp?.status==="paused"?missionStatus(cp.status):"لا يوجد تقرير حديث عن نشاط المدير"):managerCurrent?taskName(cp.task_id):cp?.status==="cleared"?"أنهى تكليفه الحالي":cp?"لا يوجد تقرير حديث عن نشاط المدير":"لم يصل تقرير عن المدير",state:currentMission?.status==="owner_decision"?"owner_decision":managerCurrent?"active":["cleared","pending_lead_review"].includes(cp?.status)?"done":"unknown",at:cp?.at,url:cp?.url};
+ const manager={name:currentMission?(managerCurrent?missionStatus(currentMission.checkpoint_status):cp?.status==="cleared"?"أنهى التكليف البرمجي":cp?.status==="pending_lead_review"?"أنهى التكليف — بانتظار المراجعة":cp?.status==="blocked"||cp?.status==="paused"?missionStatus(cp.status):"لا يوجد تقرير حديث عن نشاط المدير"):managerCurrent?taskName(cp.task_id):cp?.status==="cleared"?"أنهى تكليفه الحالي":cp?"لا يوجد تقرير حديث عن نشاط المدير":"لم يصل تقرير عن المدير",state:currentMission?.status==="owner_decision"?"owner_decision":managerCurrent?"active":["cleared","pending_lead_review"].includes(cp?.status)?"done":"unknown",at:cp?.at,url:cp?.url};
  const slots=new Map();
  for(const w of reg.workers||[]){if(currentMission&&w.scope_id!==currentMission.id)continue;const slot=roleSlot(w.worker_id);if(!slot)continue;const previous=slots.get(slot);if(!previous||validTime(w.timestamp_utc)>=validTime(previous.timestamp_utc))slots.set(slot,w);}
  const workers=[1,2,3].map(slot=>{const w=slots.get(slot);return {id:w?.worker_id,name:"العامل "+slot,task:w?taskName(w.task_id):"لا يوجد تقرير مطابق",state:w?(["delivered","reviewed","completed"].includes(w.status)||isFresh(w.timestamp_utc,now)?w.status:"stale"):"unknown",at:w?.timestamp_utc,url:w?.evidence};});
  const active=workers.filter(w=>w.state==="in_progress").length;
  const phaseIds=Array.isArray(currentMission?.active_phase_ids)?currentMission.active_phase_ids:[];
- const tasks=(q?.tasks||[]).filter(x=>phaseIds.includes(x.phase_id)).map(x=>({id:x.id,name:taskName(x.id),state:x.stage||x.status,points:x.points,url:x.report_url,unmet:x.unmet_dependencies||[]}));
+ const leafIds=currentMission?.active_leaf_ids||[];
+ const tasks=(q?.tasks||[]).filter(x=>leafIds.length?leafIds.includes(x.id):phaseIds.includes(x.phase_id)).map(x=>({id:x.id,name:taskName(x.id),state:x.stage||x.status,points:x.points,url:x.report_url,unmet:x.unmet_dependencies||[]}));
  const phase=p?.phases?.find(x=>x.id===phaseIds[0]);
  const blockers=tasks.filter(x=>x.state==="blocked");
  const pendingReview=tasks.filter(x=>["implemented","delivered","pending_lead_review"].includes(x.state));

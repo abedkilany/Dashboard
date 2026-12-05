@@ -138,12 +138,109 @@ def valid_reporting_config(config):
             and isinstance(config.get("stacked_pr_bases"),list)
             and all(isinstance(b,str) and re.fullmatch(r"integration/[A-Za-z0-9][A-Za-z0-9._/-]*",b)
                     and ".." not in b and "//" not in b for b in config["stacked_pr_bases"])
-            and all(type(m.get("integration_pr_number")) is int and m["integration_pr_number"] > 0
+            and all((m.get("integration_pr_number") is None or (type(m.get("integration_pr_number")) is int and m["integration_pr_number"] > 0))
                     and isinstance(m.get("integration_ref"), str) and REF.fullmatch(m["integration_ref"])
                     and isinstance(m.get("integration_base_ref"), str)
                     and (m["integration_base_ref"] == "main" or m["integration_base_ref"] in config.get("stacked_pr_bases", []))
                     for m in missions)
-            and len({m.get("integration_pr_number") for m in missions}) == len(missions))
+            and len({m["integration_pr_number"] for m in missions if m.get("integration_pr_number") is not None}) == sum(m.get("integration_pr_number") is not None for m in missions))
+
+
+def resolve_mission_routes(config, rows, issues, scope, get, now):
+    """Register new missions from trusted structured registry events, not code changes.
+
+    A route can be active before its integration PR exists; it cannot earn
+    delivery credit without a verified PR. Historical routes cannot take
+    over the roster again. Only the existing repository-owner record parser
+    may supply these events.
+    """
+    result = {**config, "mission_history": [dict(m) for m in config["mission_history"]],
+              "stacked_pr_bases": list(config["stacked_pr_bases"])}
+    known = {m["id"]: m for m in result["mission_history"]}
+    valid_leaves = {l["id"] for p in scope["phases"] for l in p["leaves"]}
+    issue_map = {i.get("number"): i for i in issues if not i.get("pull_request")}
+    warnings = []
+    def ordinal(value):
+        match = re.fullmatch(r"W(\d{2})(?:-FINAL)?", str(value))
+        return int(match[1]) if match else -1
+    for event in sorted((r for r in rows if r["type"] == "mission_route"),
+                        key=lambda r: timestamp(r["timestamp_utc"])):
+        route = event.get("route")
+        if timestamp(event["timestamp_utc"]) * 1000 > now:
+            continue
+        if not isinstance(route, dict):
+            warnings.append("Invalid mission route record")
+            continue
+        ident = route.get("id")
+        if not isinstance(ident, str) or not re.fullmatch(r"W\d{2}", ident):
+            warnings.append("Invalid mission route identifier")
+            continue
+        if ident in known:
+            continue
+        previous = result["mission_history"][-1]
+        issue_number = route.get("parent_issue")
+        issue = issue_map.get(issue_number) if type(issue_number) is int else None
+        head, base = route.get("integration_ref"), route.get("integration_base_ref")
+        leaves = route.get("active_leaf_ids")
+        phases = route.get("active_phase_ids")
+        roles = route.get("authorized_worker_roles")
+        if (ordinal(ident) != ordinal(previous["id"]) + 1
+                or not issue or issue.get("user", {}).get("login") != "abedkilany"
+                or not re.match(r"^" + ident + r"(?:\s|$)", issue.get("title", ""))
+                or not isinstance(head, str) or not REF.fullmatch(head)
+                or ".." in head or "//" in head or not head.startswith("integration/" + ident.lower() + "-")
+                or base != previous["integration_ref"]
+                or route.get("report_scope_id") != ident
+                or roles != previous["authorized_worker_roles"]
+                or not isinstance(leaves, list) or not leaves
+                or any(not isinstance(x, str) or x not in valid_leaves for x in leaves)
+                or len(set(leaves)) != len(leaves)
+                or not isinstance(phases, list) or not phases
+                or sorted(set(x[:3] for x in leaves)) != sorted(phases)
+                or phases[0] != "P" + ident[1:]):
+            warnings.append("Rejected mission route: " + ident)
+            continue
+        candidate = {k: route[k] for k in ("id", "parent_issue", "active_phase_ids",
+                     "active_leaf_ids", "report_scope_id", "authorized_worker_roles",
+                     "integration_ref", "integration_base_ref")}
+        candidate["integration_pr_number"] = None
+        try:
+            head_sha = get("/branches/" + urllib.parse.quote(head, safe=""))["commit"]["sha"]
+            base_sha = get("/branches/" + urllib.parse.quote(base, safe=""))["commit"]["sha"]
+            comparison = get("/compare/" + base_sha + "..." + head_sha)
+            if comparison.get("status") not in ("ahead", "identical") or comparison.get("behind_by") != 0:
+                raise ValueError("Unrelated integration")
+        except Exception:
+            warnings.append("Unverified mission route: " + ident)
+            continue
+        result["stacked_pr_bases"] = list(dict.fromkeys(result["stacked_pr_bases"] + [base]))
+        result["mission_history"].append(candidate)
+        known[ident] = candidate
+        result["active_mission_id"] = ident
+    # Discover the exact same-repository stacked PR once it exists.
+    for mission in result["mission_history"]:
+        if mission.get("integration_pr_number") is not None:
+            continue
+        head, base = mission["integration_ref"], mission["integration_base_ref"]
+        try:
+            prs = get("/pulls?state=open&per_page=100&head=" +
+                      urllib.parse.quote(REPO.split("/")[0] + ":" + head, safe=""))
+            if not isinstance(prs, list):
+                raise ValueError("Invalid PR collection")
+            matches = [pr for pr in prs if (pr.get("head") or {}).get("ref") == head
+                       and ((pr.get("head") or {}).get("repo") or {}).get("full_name") == REPO
+                       and (pr.get("base") or {}).get("ref") == base
+                       and ((pr.get("base") or {}).get("repo") or {}).get("full_name") == REPO
+                       and type(pr.get("number")) is int and pr["number"] > 0]
+            if len(matches) == 1:
+                mission["integration_pr_number"] = matches[0]["number"]
+            elif len(matches) > 1:
+                warnings.append("Ambiguous integration PR: " + mission["id"])
+        except Exception:
+            warnings.append("Integration PR lookup unavailable: " + mission["id"])
+    if not valid_reporting_config(result):
+        raise ValueError("Invalid effective mission configuration")
+    return result, warnings
 
 
 def valid_note(url, marker, leaf, sha, get):
@@ -182,7 +279,7 @@ def reconcile(scope, rows, get, config=None):
                    and m.get("leaf_id") == leaf and m.get("scope_id") == scope["scope_id"]
                    and m.get("integration_sha") == old and m.get("integration_ref") == ref
                    and m.get("manager_review_evidence") == r.get("manager_review_evidence")]
-        if not matches or r.get("manager_review_status") != "reviewed" or not valid_note(r.get("manager_review_evidence"), "MANAGER REVIEW: REVIEWED", leaf, old, get):
+        if not matches or r.get("manager_review_status") != "reviewed" or not (valid_note(r.get("manager_review_evidence"), "MANAGER REVIEW: REVIEWED", leaf, old, get) or valid_note(r.get("manager_review_evidence"), "LEAD DEVELOPMENT REVIEW: REVIEWED", leaf, old, get)):
             warnings.append("Review evidence not verified: " + leaf)
             continue
         pr = get("/pulls/" + str(number))
@@ -375,6 +472,7 @@ def mission_state(rows, now, config=None):
                     "fresh":0<=now-int(timestamp(cp["timestamp_utc"])*1000)<=7200000})
     current["parent_issue"]=route.get("parent_issue")
     current["active_phase_ids"]=route.get("active_phase_ids",[])
+    current["active_leaf_ids"]=route.get("active_leaf_ids",[])
     status=current["checkpoint_status"]
     current["status"]=("completed" if status in ("completed","cleared","final_delivered","final_delivery") else
                         "blocked" if status in ("blocked","paused") else
@@ -428,7 +526,10 @@ def team(rows, now, config=None):
 
 def queue(scope, progress, workers, activity, now):
     ev={r["leaf_id"]:r for r in progress["evidence"]}
-    task_reports=activity.get("mission",{}).get("tasks") or workers
+    mission=activity.get("mission") or {}
+    task_reports=mission.get("tasks") or workers
+    active_leaves=set(mission.get("active_leaf_ids",[]))
+    active_phases=set(mission.get("active_phase_ids",[]))
     tasks,counts=[],dict.fromkeys(("completed","pending_lead_review","blocked","owner_decision","registered","active","ready","planned","stale"),0)
     for p in scope["phases"]:
         for l in p["leaves"]:
@@ -450,7 +551,7 @@ def queue(scope, progress, workers, activity, now):
                 status="blocked" if unmet else "active"
             elif fresh and w.get("status") in ("implemented","reviewed","delivered","pending_lead_review","awaiting_lead_review"):
                 status="pending_lead_review"
-            elif unmet or p["id"]!="P01":
+            elif unmet or (ident not in active_leaves if active_leaves else p["id"] not in active_phases):
                 status="planned"
             elif w and not fresh:
                 status="stale"
@@ -484,9 +585,11 @@ def main():
     issues=paged("/issues?state=all&per_page=100",token)
     comments=paged("/issues/10/comments?per_page=100",token,(10,))
     rows=records(comments)
-    progress,warnings=reconcile(scope,rows,get,config)
-    reconciliation_pending=bool(warnings)
     now=ms()
+    config,route_warnings=resolve_mission_routes(config,rows,issues,scope,get,now)
+    progress,warnings=reconcile(scope,rows,get,config)
+    reconciliation_pending=bool(warnings or route_warnings)
+    warnings.extend(route_warnings)
     old=(previous.get("state") or {}).get("telemetry",{})
     progress_at=now
     # A genuine product change requires renewed review; preserve a clearly dated prior total.
@@ -512,6 +615,10 @@ def main():
     integration_refs={}
     for mission in config["mission_history"]:
         key=integration_key(mission)
+        if mission.get("integration_pr_number") is None:
+            integration_refs[mission["id"]]={"number":None,"headRef":mission["integration_ref"],
+                "baseRef":mission["integration_base_ref"],"verified":False,"status":"pending_pr"}
+            continue
         try:
             pr=get("/pulls/"+str(mission["integration_pr_number"]))
             head_ref=mission["integration_ref"]
@@ -532,16 +639,17 @@ def main():
     active_integration_key=integration_key(active_mission)
     if inv.get(active_integration_key):
         inv["integration"]=inv[active_integration_key]
-    parent_issues=[i for i in issues if not i.get("pull_request") and re.match(r"^P\d{2}-T\d{2}(?:\s|$)",i.get("title",""))]
+    task_queue=queue(scope,progress,workers,activity,now)
+    queue_by_id={x["id"]:x for x in task_queue["tasks"]}
+    active_leaves=set(active_mission.get("active_leaf_ids",[]))
     rs=[]
-    for l in [leaf for phase in scope["phases"] if phase["id"] in active_mission["active_phase_ids"] for leaf in phase["leaves"]]:
-        ident=l["id"][:7]
-        issue=next((i for i in parent_issues if i["title"].startswith(ident+" ")),None)
-        rs.append({"id":ident,"name":l["result"],"status":"Closed completed" if issue and issue.get("state_reason")=="completed" else "Open" if issue else "Not scheduled","url":issue.get("html_url") if issue else None})
+    for l in [leaf for phase in scope["phases"] if phase["id"] in active_mission["active_phase_ids"] for leaf in phase["leaves"] if not active_leaves or leaf["id"] in active_leaves]:
+        q=queue_by_id[l["id"]]
+        rs.append({"id":l["id"],"name":l["result"],"status":"Closed completed" if q["status"]=="completed" else q["status"],"url":q["report_url"]})
     summary={"rows":rs,"total":len(rs),"completed":sum(x["status"]=="Closed completed" for x in rs),"active":None,"decisions":[],
              "openIssues":sum(i["state"]=="open" and not i.get("pull_request") for i in issues),"openPRs":sum(i["state"]=="open" and bool(i.get("pull_request")) for i in issues)}
     mi=inv.get("main") or {}
-    telemetry={"progress":progress,"queue":queue(scope,progress,workers,activity,now),"registry":registry,"activity":activity,"integrationRefs":integration_refs,**inv,
+    telemetry={"progress":progress,"queue":task_queue,"registry":registry,"activity":activity,"integrationRefs":integration_refs,**inv,
                "observedAt":now,"progressReconciliationPending":reconciliation_pending,"timestamps":{"scope":now,"progress":progress_at,"records":now,"activity":now,**{k:v["observedAt"] for k,v in inv.items() if v}},
                "errors":warnings}
     sdk=next((r for r in registry["sdk"] if r.get("tool","").lower()=="flutter"),None)
