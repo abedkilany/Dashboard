@@ -7,8 +7,8 @@
 - W04 branch: `integration/w04-sync-analytics`, created directly from that SHA.
 - Starting progress: 360/1,000 development points; 25/1,000 final acceptance points.
 - W04 target after review/integration: 530/1,000 development points. Acceptance remains separate.
-- Current integration head: `dbd49e0c6e76a44c0e658e65a59df3ce158b6268`; stacked PR #57 targets W03 at the exact baseline above and is ready for lead review.
-- Current reviewed W04 progress: 170/170 mission points; 530/1,000 overall implementation points; final acceptance remains 25/1,000.
+- Current integration head: `d06d798af45f5145119f3dedda4d35405ac9f7e0`; stacked PR #57 is open/draft and closure is on HOLD pending three corrections.
+- Current reviewed W04 progress: 170/170 mission points; 530/1,000 overall implementation points; final acceptance remains 25/1,000. Corrective work adds 0 points.
 - W03 development closure: Issue #53 / PR #54. All previous implementation PRs stay open and unmerged.
 - Tests, discovery, builds, lint, type checks, benchmarks, CI, database/container work and live-source work are prohibited. All test execution is `NOT_RUN`.
 - Analytics engine remains undecided. Use synthetic data exclusively. W02-DEBT-01–04 remain OPEN absent genuine resolution evidence.
@@ -32,7 +32,7 @@ Dependency sequence: completed P01/P02/P03 prerequisites → P07-T04 → (P07-T0
 
 ## Initial worker and manager ledger
 
-Checkpoint timestamp: `2026-12-05T21:09:08Z`.
+Checkpoint timestamp: `2026-12-05T22:51:01Z`.
 
 Manager model selection/runtime evidence: this execution context does not expose a manager model selection or runtime identity. No explicit manager `gpt-6-luna` selection is claimed; runtime is `RUNTIME_UNVERIFIED`. All three worker launches explicitly requested `gpt-6-luna` and were accepted; each worker runtime remains `RUNTIME_UNVERIFIED`. No alternative model was selected.
 
@@ -42,7 +42,7 @@ Manager model selection/runtime evidence: this execution context does not expose
 | `progress_dashboard` | P04-T06-L01 delivered, source-reviewed PASS, merged (25 pts); available. P04-T02-L01 source-reviewed PASS and merged; separate reporting PR #59 source-reviewed PASS. | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | P04-T02 initial `36423c3896be4529d5599d478abde3bce18aa5fa`, corrections `caf6a108388d9b9f12ae6c7aedcc364a7aeebe09`, `32a7cdd2524d9303a264ab501726edf8aca94b70`; PR #60 merge `c4a8f096dfc037ab54b5e15498dd37a06d86b282`. P04-T06 delivered `53e039a83a97fdec83def2baea8d27b8517d60a8` at 2026-12-05T21:07:06Z; PR #64 merge `dbd49e0c6e76a44c0e658e65a59df3ce158b6268` |
 | `acceptance_readiness` | P04-T05-L01 delivered, source-reviewed PASS, merged (20 pts); available. P04-T04-L01 source-reviewed PASS and merged; P04-T01-L01 comparative ADR reviewed PASS. | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | P04-T05 head `7711244173cb8bb756e7598e64579f3bd192d5ae`, delivered 2026-12-05T21:02:00Z; PR #63 merge `a94e4fd16618aafcd22c9669d38addd02a6a770a` |
 
-Manager status: W04 implementation complete at the delivery gate; awaiting lead review. Worker assignment and P07-T04/P04-T01/P07-T02/P04-T02/P04-T03/P04-T04/P04-T05/P04-T06 delivery/review evidence are in Issue #56 and PRs #57/#60–#64. P07-T04/P04-T01/P04-T06 and reporting configuration are documentation-only; no behavior tests apply. P07-T02 authored three connector regression tests; P04-T02 authored 15 contract test functions; P04-T03 authored synthetic sync cases; P04-T04 authored bounded query cases; P04-T05 authored four composed cross-interface cases and a coverage map. All tests remain `NOT_RUN`; no prohibited validation or product operation occurred. P04-T03 through P04-T06 passed source review and were integrated. P04-T06's written plan authors no benchmark/test/generator/instrumentation. PR #59 remains unmerged/undeployed; live reporting still follows main configuration. A shared-clone branch-switch race put P07-T04 on integration before review; it was tracked as delivered/unreviewed until review PASS. Subsequent manager integration uses an isolated manager worktree.
+Manager status: W04 closure HOLD. Three zero-credit corrective assignments were frozen on Issue #56 comment #7447064828 and dispatched in parallel by checkpoint `2026-12-05T22:49:28Z`, all from exact base `d06d798af45f5145119f3dedda4d35405ac9f7e0`; no correction is integrated yet. `integration_foundation` owns coordinator-entry limits; `acceptance_readiness` owns deadline/cancellation/fencing; `progress_dashboard` owns receipt/checkpoint validation. W04 remains 170/170 and project development 530/1,000; acceptance remains 25/1,000. No tests or validation were run. The workers' initial requested model selection was `gpt-6-luna`/accepted; resumed runtime identity is `RUNTIME_UNVERIFIED`. Manager model/runtime introspection is unavailable. PR #57 is draft/open at the completed baseline; PR #59 remains unmerged/undeployed and live reporting has not changed. No main/publisher edits; no W05.
 
 ### Authored tests currently in reviewed scope
 
@@ -53,7 +53,18 @@ Manager status: W04 implementation complete at the delivery gate; awaiting lead 
 - P04-T05: four composed synthetic cross-interface cases in `tests/analytics/test_sync_query_acceptance.py` plus coverage map in `docs/testing/P04-T05-L01-coverage.md`; all `NOT_RUN`.
 - P04-T06: no tests authored; documentation-only performance measurement/evidence plan. Benchmarks and all other execution/validation remain `NOT_RUN`.
 
+## Focused corrective mission (zero additional points)
+
+| Worker | Corrective boundary | Status | Exact base / isolated branch |
+|---|---|---|---|
+| `integration_foundation` | Validate control/limits before authorization or providers; new `tests/analytics/test_sync_limits.py`; no later I/O or receipt-validator edits | Assigned/in progress | `d06d798af45f5145119f3dedda4d35405ac9f7e0` / `task/w04-correction-sync-limits` |
+| `acceptance_readiness` | Bound cancellation-resistant waits, fence late results, retain unresolved-commit key until settle; new `tests/analytics/test_sync_cancellation.py`; no entry-limit or receipt-validator edits | Assigned/in progress | `d06d798af45f5145119f3dedda4d35405ac9f7e0` / `task/w04-correction-sync-cancellation` |
+| `progress_dashboard` | Total receipt/nested-checkpoint validation, controlled `INVALID_RECEIPT`, freshness chronology; new `tests/analytics/test_sync_receipts.py`; no entry-limit/deadline edits | Assigned/in progress | `d06d798af45f5145119f3dedda4d35405ac9f7e0` / `task/w04-correction-sync-receipts` |
+
+Tests are to be authored but never executed/discovered. Builds, lint, type checks, benchmarks, CI, database/container/live-source and validation commands are prohibited. All canonical worker assignments are recorded on Issue #10; frozen contracts and boundaries are on Issue #56. Manager must independently review each exact head, integrate only reviewed changes and update records after each delivery/review/integration.
+
 ## Next actions
 
-1. All W04 tasks are source-reviewed and integrated. Update PR #57 to the final branch SHA and request lead review.
-2. Await lead review. Keep prior stacked implementation PRs unmerged; do not deploy reporting PR #59; do not start W05.
+1. Source-review the three correction deliveries independently; record findings before integration.
+2. Integrate only reviewed corrections; update Issue #56, Issue #10, this checkpoint and PR #57 after each event.
+3. Keep PR #57 draft/HOLD until all three pass; keep prior stacked implementation PRs unmerged, do not deploy PR #59 and do not start W05.
