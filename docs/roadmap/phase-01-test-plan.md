@@ -8,7 +8,7 @@ Status: authored plan only; all execution is `NOT_RUN`.
 |---|---|
 | Scope | `DASHBOARD-DEV-v1` |
 | Scope manifest | `docs/roadmap/scope-v1.json` (blob SHA `34acb504537b875f323396b1abf58a0566f498f4` at the frozen code snapshot) |
-| Code snapshot for this plan | `9528f3292efac2ededb7f49c53e95521042af17b` (`integration/w01-foundation`) |
+| Code snapshot for this plan | `2dd12126c57918325e67ffcd3337dad9bc1917b1` (`integration/w01-foundation`; T04–T08 behavior sources are unchanged from `9528f3292efac2ededb7f49c53e95521042af17b`) |
 | Leaf | `P01-T09-L01` (10 points) |
 | Dependencies | Manager-reviewed integrations for `P01-T03-L01` through `P01-T08-L01` |
 | Test / final acceptance state | `NOT_RUN` / not granted by this plan |
@@ -37,16 +37,15 @@ Do not use customer, production, staging, or shared data or credentials.
   `7a625ddf6a3370342e36e9a8b81092150f02455457ba81a17286e1ad0fd71462`.
   Official release metadata, archive documentation, and pub.dev returned HTTP
   200 under enforced unrestricted access on 2026-12-05 ([Issue #12 evidence](https://github.com/abedkilany/Dashboard/issues/12#issuecomment-7432145072)); the earlier
-  3.50.1 metadata attempt returned HTTP 403. T03 provisioning is now in
-  progress on a separate worker branch. No worker completion report yet
-  confirms archive verification/download/install, `pubspec.lock`, or generated
-  localization output. The existing tracked SDK pin still needs the T03
-  worker's versioned update. Follow only the official archive/provenance path
-  in `apps/dashboard/SDK-SETUP.md`; no mirror, floating channel, or upgrade is
-  in scope. Resolve packages using the exact verified SDK, generate and review
-  `pubspec.lock` and localization output, then commit them before testing.
-  Until those artifacts are delivered and integrated, Flutter test results
-  cannot be produced reproducibly.
+  3.50.1 metadata attempt returned HTTP 403. T03 provisioning and its
+  versioned SDK pin, `pubspec.lock`, direct `intl` dependency, and generated
+  localization outputs are complete and manager-reviewed in PR #42 at
+  integration SHA `2dd12126c57918325e67ffcd3337dad9bc1917b1`. Worker-reported
+  setup commands and review are linked in the T03 test row below. Follow only
+  the official archive/provenance path in `apps/dashboard/SDK-SETUP.md`; no
+  mirror, floating channel, or upgrade is in scope. These setup artifacts do
+  not constitute widget-test results; execution remains `NOT_RUN` until
+  separately authorized for the exact revision.
 - PostgreSQL: use a fresh local disposable database named
   `dashboard_test_<name>` and separate migration/app login principals. Apply
   `db/roles.sql`, grant only the documented memberships and `CONNECT`, and
@@ -74,7 +73,7 @@ only after a matching owner-authored issue comment and approval through the
 
 | Area / scope leaf | Authored coverage and future command | Preconditions / expected evidence |
 |---|---|---|
-| Flutter shell / `P01-T03-L01` | `cd apps/dashboard && flutter test` (the manual workflow invokes `flutter test apps/dashboard/test`). Two widget cases in `apps/dashboard/test/widget/dashboard_home_page_test.dart` cover localized shell labels, metric accessibility semantics, inherited RTL direction, and sample metric rendering. | Provisioning is in progress for official Flutter 3.50.2 / Dart 3.14.2 at revision `7ba05ddf9b7af365a5d690bd7c42718d74a17a75`; verify the Linux x64 archive SHA-256 above. The frozen integration snapshot still lacks `pubspec.lock` and generated localization output, and no T03 worker report yet confirms their completion. After the exact SDK is verified, resolve packages with `flutter pub get`, commit the lockfile, run `flutter gen-l10n`, and review generated resources before any test execution. Capture exact SDK/Dart versions, revision, command, exit status, and sanitized logs. |
+| Flutter shell / `P01-T03-L01` | `cd apps/dashboard && flutter test` (the manual workflow invokes `flutter test apps/dashboard/test`). Two widget cases in `apps/dashboard/test/widget/dashboard_home_page_test.dart` cover localized shell labels, metric accessibility semantics, inherited RTL direction, and sample metric rendering. | Integrated and manager-reviewed at `2dd12126c57918325e67ffcd3337dad9bc1917b1` via PR #42: official Flutter 3.50.2 / Dart 3.14.2, revision `7ba05ddf9b7af365a5d690bd7c42718d74a17a75`, archive SHA-256 `7a625ddf6a3370342e36e9a8b81092150f02455457ba81a17286e1ad0fd71462`, `pubspec.lock`, direct `intl` dependency locked at 0.20.3, and generated localization outputs. Worker-reported setup evidence is `flutter --version`, `flutter pub get`, and `flutter gen-l10n`; `pub get` was repeated after the direct dependency correction. These are setup/artifact commands, not test results. Capture exact SDK/Dart versions, revision, command, exit status, and sanitized logs for future owner-authorized widget tests. See [PR #42](https://github.com/abedkilany/Dashboard/pull/42) and [exact-snapshot manager review](https://github.com/abedkilany/Dashboard/issues/12#issuecomment-7432340084). |
 | FastAPI / `P01-T04-L01` | `python -m pytest tests`. `tests/test_api_contract.py` has six cases for liveness/request ID, stable unknown-route errors, validation input redaction, unexpected error redaction/correlation, and settings bounds. | Use repository dependencies pinned by `uv.lock`; synthetic test settings only. The test runner's Python/pytest availability and versions are not established by the workflow. Capture Python/dependency versions, exact revision, command, exit status, and sanitized logs. The `/health` route proves process liveness only. |
 | PostgreSQL migration and RLS / `P01-T05-L01` | Included in `python -m pytest tests`; focused authored file: `tests/test_metadata_migrations.py` (six integration cases). | Fresh local `dashboard_test_<name>`, PostgreSQL, `db/roles.sql`, two distinct login URLs, required role grants, and explicit schema-reset opt-in. Evidence should show migration/up-down behavior, role posture, tenant isolation with missing context, and denied cross-tenant writes/DDL/history mutation. Record DB version and safe setup metadata; do not log URLs or credentials. |
 | Container smoke C1–C6 / `P01-T06-L01` | Follow `docs/containers/SMOKE-TEST-SPEC.md` using Docker Engine `29.10.1` and Compose `5.8.1`, with `docker compose --project-name dashboard-smoke up --build -d`, `docker compose --project-name dashboard-smoke ps`, and the documented loopback health request; C4 uses `tests/containers/compose-db-unhealthy.override.yaml` and a separate disposable project. Cleanup targets only that synthetic project/volume. | C1 verifies digest pins, frozen uv lock, and file-backed secret reference; C2 DB health and initializer roles; C3 API startup ordering and liveness; C4 dependency startup gate; C5 secret/loopback boundary; C6 records the known ongoing dependency-health limitation. Host tool availability/version verification is unknown and must be evidenced before run. Record CLI versions, project name, per-case outcome, and sanitized logs. No run currently demonstrates these behaviors. |
@@ -92,12 +91,12 @@ failed run without a new owner grant for the new exact revision/run.
 The scope manifest makes T09 depend on T03–T08. Before phase-gate review,
 record the exact integration SHA and verified manager-review evidence for
 each dependency, then map each row above to the actual authored files and any
-authorized result artifacts. T03 provisioning is in progress after official
-release metadata and endpoints became reachable; source review alone does not
-resolve its lockfile or generated localization debt, and no completion report
-has been recorded. T08 telemetry's review or queue state does not constitute
-final acceptance. Do not infer passing tests from source review, a merged
-branch, authored tests, or an unrun manual workflow.
+authorized result artifacts. T03 provisioning, `pubspec.lock`, and generated
+localization artifacts are complete and manager-reviewed at `2dd12126` (PR
+#42); its two widget tests remain `NOT_RUN` pending exact owner authorization.
+T08 telemetry's review or queue state does not constitute final acceptance.
+Do not infer passing tests from source review, a merged branch, authored tests,
+or an unrun manual workflow.
 
 The evidence bundle for any later authorized execution should identify:
 
@@ -158,7 +157,7 @@ was run.
 
 | Item | Current evidence / impact | Owner action or exit condition |
 |---|---|---|
-| Flutter provisioning and reproducibility | T03 provisioning is in progress. On 2026-12-05 the official endpoints returned HTTP 200 and official metadata identified Flutter 3.50.2 / Dart 3.14.2, revision `7ba05ddf9b7af365a5d690bd7c42718d74a17a75`, archive SHA-256 `7a625ddf6a3370342e36e9a8b81092150f02455457ba81a17286e1ad0fd71462` ([Issue #12](https://github.com/abedkilany/Dashboard/issues/12#issuecomment-7432145072)). The frozen integration snapshot lacks `pubspec.lock` and generated localization output; no completion report is recorded. | Verify the exact official archive provenance, complete provisioning, and deliver the lockfile and generated localization output on the T03 branch. Only then may the refreshed artifacts be integrated; request owner authorization separately for exact tests. No mirror or upgrade. |
+| Flutter provisioning and reproducibility | T03 is complete and manager-reviewed via PR #42 at integration SHA `2dd12126c57918325e67ffcd3337dad9bc1917b1`. The official Flutter 3.50.2 / Dart 3.14.2 metadata identifies revision `7ba05ddf9b7af365a5d690bd7c42718d74a17a75` and archive SHA-256 `7a625ddf6a3370342e36e9a8b81092150f02455457ba81a17286e1ad0fd71462`; official endpoint evidence is [Issue #12](https://github.com/abedkilany/Dashboard/issues/12#issuecomment-7432145072). The lockfile and generated localization outputs are integrated and reviewed ([manager review](https://github.com/abedkilany/Dashboard/issues/12#issuecomment-7432340084)). | Keep the verified SDK pin and generated artifacts with the reviewed source. The remaining T03 widget tests require separate owner authorization for the exact scope/revision and remain `NOT_RUN`; no mirror or upgrade. |
 | API is not dependency-ready | Health reports process liveness and Compose C6 documents that later DB health loss may not affect API health; API does not currently connect to Postgres. | Keep readiness claims bounded to liveness; design and review dependency-aware readiness before treating the 60s proposal as measurable API readiness. |
 | PostgreSQL prerequisites | Migration/RLS cases require an isolated local PostgreSQL instance, bootstrap roles, two login principals and opt-in schema reset. No database was provisioned or contacted. | Provision only a fresh local synthetic database under the documented guard before any authorized run. |
 | Compose host prerequisite | Docker Engine `29.10.1` / Compose `5.8.1` are reference targets from official release metadata in `DEV-STACK.md`; no install or binary verification occurred. Other-architecture emulation is unexercised. | Verify exact host tools/architecture and retain safe evidence before authorized C1–C6 run; do not substitute floating versions. |
@@ -170,17 +169,17 @@ was run.
 
 | Gate | Evidence required | Snapshot status |
 |---|---|---|
-| Scope and revision | Approved `DASHBOARD-DEV-v1`, scope manifest, exact integration SHA | Frozen for plan at `9528f3292efac2ededb7f49c53e95521042af17b`; recheck before future run |
+| Scope and revision | Approved `DASHBOARD-DEV-v1`, scope manifest, exact integration SHA | Frozen for plan at `2dd12126c57918325e67ffcd3337dad9bc1917b1`; T04–T08 behavior sources remain as reviewed at `9528f3292efac2ededb7f49c53e95521042af17b`; recheck before future run |
 | Dependency closure | Manager-reviewed T03–T08 integration records on the same integration revision | Assignment says prerequisites integrated; verify exact leaf records at the eventual gate |
 | Authored functional coverage | T03 Flutter widget tests; T04 FastAPI tests; T05 PostgreSQL migration/RLS tests; T06 C1–C6 smoke specification; T07 static workflow contract tests; T08 Node static tests | Authored coverage mapped above; not execution evidence |
-| Tool and fixture reproducibility | SDK/lock/generated localization; Python lock; isolated PostgreSQL; Docker/Compose versions; Node/runner versions; synthetic-only setup | Flutter provisioning in progress; lockfile/generated output completion unreported. DB and Docker hosts unverified; runner/environment settings external; no run |
+| Tool and fixture reproducibility | SDK/lock/generated localization; Python lock; isolated PostgreSQL; Docker/Compose versions; Node/runner versions; synthetic-only setup | T03's pinned Flutter SDK, lockfile, and generated localization are integrated and manager-reviewed. DB and Docker hosts unverified; runner/environment settings external; no behavioral test run |
 | Authorized execution | Owner-authored exact scope/suite/full-SHA grant and required manual-workflow environment approval | Not supplied by this plan; no dispatch or execution |
 | Test evidence | Per-case results, exact SHA, tool versions, safe logs/artifacts, failures/limitations | `NOT_RUN` for Flutter, FastAPI, PostgreSQL, Compose C1–C6, workflow, and Node suites |
 | Final acceptance | Separate lead/owner acceptance record for exact leaf/SHA after evidence review | Not performed; T09 issue remains open until manager review and explicit gate disposition |
 
 This document is authored on top of the frozen code snapshot. No tests,
-discovery, builds, SDK/package operations, database operations, Docker
-operations, workflow dispatch, lint, typecheck, validation, or benchmark were
-run as part of authoring this plan. T03 SDK provisioning is tracked separately
-and remains in progress pending worker completion evidence. All test-execution
-status remains `NOT_RUN`.
+discovery, builds, database operations, Docker operations, workflow dispatch,
+lint, typecheck, validation, or benchmark were run as part of authoring this
+plan. T03 worker-reported SDK/package setup commands are recorded above as
+delivery evidence; no test execution is reported. All test-execution status
+remains `NOT_RUN`.
