@@ -1,6 +1,7 @@
 """Pure reconciliation behavior; synthetic metadata only, authored NOT_RUN."""
 
 from uuid import UUID
+from decimal import Decimal
 
 import pytest
 
@@ -159,7 +160,9 @@ def test_current_unapproved_binding_is_not_effective_and_field_states_stay_disti
     assert classify_field_data_state(present=False, available=True) is FieldDataState.MISSING
     assert classify_field_data_state(present=True, available=True, value=None) is FieldDataState.NULL
     assert classify_field_data_state(present=True, available=True, value=0) is FieldDataState.ZERO
+    assert classify_field_data_state(present=True, available=True, value=Decimal("0")) is FieldDataState.ZERO
     assert classify_field_data_state(present=True, available=True, value="0") is FieldDataState.VALUE
+    assert classify_field_data_state(present=True, available=True, value=False) is FieldDataState.VALUE
     assert classify_field_data_state(present=True, available=False, value=0) is FieldDataState.UNAVAILABLE
 
 

@@ -11,6 +11,7 @@ define matcher behavior.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import StrEnum
 import re
 from uuid import UUID
@@ -154,7 +155,7 @@ def classify_field_data_state(*, present: bool, available: bool, value: object =
         return FieldDataState.MISSING
     if value is None:
         return FieldDataState.NULL
-    if type(value) in (int, float) and value == 0:
+    if type(value) in (int, float, Decimal) and value == 0:
         return FieldDataState.ZERO
     return FieldDataState.VALUE
 
