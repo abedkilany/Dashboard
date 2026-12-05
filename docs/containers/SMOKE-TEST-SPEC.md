@@ -4,6 +4,13 @@ Authored specification only. These steps were not executed. Owner authorization
 is required before any build, container startup, smoke check, or other
 validation. Use a disposable project name and synthetic-only data.
 
+The guarded proposal targets code/test SHA
+`d44284269262c1c5fef82e8dd03d29f14ee0d48a`. The harness checks the generated
+healthy and unhealthy Compose project names for existing containers, volumes,
+and networks by Compose project label before it takes cleanup ownership or
+starts either project. Any collision aborts before `up`; cleanup is restricted
+to resources created by the current invocation.
+
 ## Preparation
 
 1. Use the pinned Docker Engine `29.10.1` and Docker Compose `5.8.1` versions
@@ -20,7 +27,7 @@ validation. Use a disposable project name and synthetic-only data.
 
 | ID | Behavior | Procedure | Expected evidence |
 | --- | --- | --- | --- |
-| C1 | Pinned configuration and external secret reference | Inspect the resolved Compose model and Dockerfile source before startup. | PostgreSQL image, Python base image and uv image use the exact recorded SHA-256 digests; API dependencies install from `uv.lock` in frozen mode; Compose secret source is a local file path; no secret value is in environment config. |
+| C1 | Pinned configuration and external secret reference | Check pinned source assertions and run `docker compose config --quiet` before startup. The harness does not inspect or print a resolved Compose model. | PostgreSQL image, Python base image and uv image use the exact recorded SHA-256 digests; API dependencies install from `uv.lock` in frozen mode; Compose secret source is a local file path; no secret value is in environment config. |
 | C2 | Database readiness | Start the disposable stack and inspect `db` container health. | `pg_isready` succeeds only after PostgreSQL accepts connections; the read-only `db/roles.sql` initializer creates the T05 NOLOGIN group roles on a fresh volume. |
 | C3 | API liveness after database readiness | Observe Compose startup ordering, then request `http://127.0.0.1:${DASHBOARD_API_PORT}/api/v1/health`. | API starts only after `db` reports healthy; API reports HTTP 200 and `{"status":"ok"}`. This is process liveness, not proof of a working database connection. |
 | C4 | Startup dependency failure | Use `tests/containers/compose-db-unhealthy.override.yaml` with a fresh disposable project so the DB healthcheck fails. Request startup of the API service. | Compose reports the DB dependency as unhealthy and does not start the API service. Record the exact CLI error and cleanup the disposable project. |
@@ -33,7 +40,7 @@ After personal, explicit owner authorization for this exact smoke suite and a
 full commit SHA, run from the repository root without shell tracing or `bash -x`:
 
 ```sh
-tests/containers/run-smoke.sh --authorized-sha <FULL_AUTHORIZED_COMMIT_SHA>
+tests/containers/run-smoke.sh --authorized-sha d44284269262c1c5fef82e8dd03d29f14ee0d48a
 ```
 
 The harness rejects a different or dirty checkout, verifies the documented
@@ -41,7 +48,8 @@ Docker Engine/Compose versions, and runs C1–C6 against generated project names
 and a temporary synthetic file-backed secret. Do not enable shell tracing or
 print the temporary environment/password file; logs must not contain secret
 contents. Its revision argument binds the
-run to a SHA but is not itself owner authorization. It uses a separate project
+run to a SHA but is not itself owner authorization. Do not use `bash -x`, shell
+tracing, or log temporary synthetic secret/config contents. It uses a separate project
 for the unhealthy-DB dependency case and removes only those generated projects
 and their volumes. It never dispatches CI and is not referenced by an automatic
 workflow. If cleanup fails, it retains the temporary configuration and reports
