@@ -99,6 +99,19 @@ def test_catalog_rejects_extra_row_data_or_scope_escape(row):
         ))
 
 
+def test_catalog_rejects_object_outside_exact_object_request():
+    adapter = FakeAdapter([
+        {"schema_name": "sales", "object_name": "customers", "object_type": "table",
+         "row_query_supported": True},
+    ])
+    with pytest.raises(ConnectorError) as failure:
+        run(CatalogDiscovery(adapter).page(
+            SOURCE, scope=SCOPE, source_revision=1,
+            request=CatalogRequest(schema_name="sales", object_name="orders"),
+        ))
+    assert failure.value.code is ConnectorErrorCode.INTERNAL
+
+
 def test_catalog_rejects_unstable_order_and_duplicate_objects():
     rows = [
         {"schema_name": "sales", "object_name": "z", "object_type": "table", "row_query_supported": False},

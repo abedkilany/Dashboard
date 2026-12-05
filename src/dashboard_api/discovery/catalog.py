@@ -81,6 +81,9 @@ class CatalogDiscovery:
         expected_schema = request.schema_name
         if expected_schema is not None and any(item.schema_name != expected_schema for item in items):
             raise ConnectorError(ConnectorErrorCode.INTERNAL)
+        expected_object = request.object_name
+        if expected_object is not None and any(item.object_name != expected_object for item in items):
+            raise ConnectorError(ConnectorErrorCode.INTERNAL)
         ordered = tuple(sorted(items, key=lambda item: (item.schema_name, item.object_name)))
         if items != ordered or len({(item.schema_name, item.object_name) for item in items}) != len(items):
             raise ConnectorError(ConnectorErrorCode.INTERNAL)
