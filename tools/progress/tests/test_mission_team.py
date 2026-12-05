@@ -20,18 +20,21 @@ def checkpoint(mission,stamp,status="active"):
     return dict(type="manager_checkpoint",mission=mission,timestamp_utc=stamp,status=status,evidence="https://github.com/abedkilany/Dashboard/issues/10#issuecomment-1")
 class MissionTests(unittest.TestCase):
     def test_old_cloud_workers_do_not_appear_in_active_roster(self):
-        rows=[worker("DASHBOARD-DEV-v1","progress_dashboard","P01-T03-L01","delivered",T3),
+        rows=[worker("DASHBOARD-DEV-v1","/root/progress_dashboard","P01-T03-L01","delivered",T3),
+              worker("DASHBOARD-DEV-v1","/root/unlisted_worker","P01-T04-L01","in_progress",T3),
               checkpoint("W01-FINAL",T1),worker("W01-FINAL","integration_foundation","W01F-W1","in_progress",T2)]
         workers,events,activity=p.team(rows,NOW,W01_CONFIG)
         self.assertEqual([w["worker_id"] for w in workers],["integration_foundation"])
         self.assertEqual(len(events),2)
+        self.assertIn("progress_dashboard",[event["worker_id"] for event in events])
         self.assertEqual(activity["managerCheckpoint"]["status"],"active")
     def test_review_checkpoint_without_mission_inherits_active_mission(self):
         rows=[checkpoint("W01-FINAL",T1),dict(type="manager_checkpoint",timestamp_utc=T2,status="integrated_pending_final_review"),
-              worker("W01-FINAL","integration_foundation","W01F-W1","in_progress",T2)]
+              worker("W01-FINAL","/root/integration_foundation","W01F-W1","in_progress",T2)]
         m=p.mission_state(rows,NOW,W01_CONFIG)
         self.assertEqual(m["id"],"W01-FINAL")
         self.assertEqual(m["checkpoint_status"],"integrated_pending_final_review")
+        self.assertEqual(m["tasks"][0]["worker_id"],"integration_foundation")
     def test_assignment_counts_deduplicate_revisions_and_exclude_old_scope(self):
         rows=[checkpoint("W01-FINAL",T1),worker("W01-FINAL","integration_foundation","W01F-W1","in_progress",T1),
               worker("W01-FINAL","integration_foundation","W01F-W1","reviewed",T2),
@@ -71,3 +74,20 @@ class MissionTests(unittest.TestCase):
         self.assertEqual([w["worker_id"] for w in workers],["integration_foundation"])
         self.assertEqual([r["worker_id"] for r in events],["integration_foundation"])
         self.assertEqual(activity["mission"]["registered"],1)
+    def test_root_alias_normalizes_before_roster_task_and_event_deduplication(self):
+        rows=[checkpoint("W02",T1),
+              worker("W02","/root/progress_dashboard","P02-T01-L01","in_progress",T2),
+              worker("W02","progress_dashboard","P02-T01-L01","in_progress",T2)]
+        workers,events,activity=p.team(rows,NOW,CONFIG)
+        self.assertEqual(p.canonical_worker_role("/root/progress_dashboard",ROLES),"progress_dashboard")
+        self.assertIsNone(p.canonical_worker_role("root/progress_dashboard",ROLES))
+        self.assertEqual([w["worker_id"] for w in workers],["progress_dashboard"])
+        self.assertEqual([r["worker_id"] for r in events],["progress_dashboard"])
+        self.assertEqual(len(activity["mission"]["tasks"]),1)
+        self.assertEqual(activity["mission"]["tasks"][0]["worker_id"],"progress_dashboard")
+    def test_root_alias_does_not_authorize_an_unlisted_role(self):
+        rows=[checkpoint("W02",T1),worker("W02","/root/not_authorized","P02-T01-L01","in_progress",T2)]
+        workers,events,activity=p.team(rows,NOW,CONFIG)
+        self.assertEqual(workers,[])
+        self.assertEqual(events,[])
+        self.assertEqual(activity["mission"]["registered"],0)

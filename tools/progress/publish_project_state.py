@@ -260,6 +260,30 @@ def inventory(sha, get, prior=None):
     return out
 
 
+def canonical_worker_role(worker_id, authorized_roles):
+    """Strip one exact runtime prefix, then enforce the configured role roster."""
+    if not isinstance(worker_id,str):
+        return None
+    role=worker_id[len("/root/"):] if worker_id.startswith("/root/") else worker_id
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}",role):
+        return None
+    return role if role in authorized_roles else None
+
+
+def normalized_worker_reports(rows, routes):
+    normalized=[]
+    known_roles=set().union(*routes.values()) if routes else set()
+    for row in rows:
+        if row.get("type")!="worker":
+            normalized.append(row)
+            continue
+        authorized=routes.get(row.get("scope_id"),known_roles)
+        role=canonical_worker_role(row.get("worker_id"),authorized)
+        if role is not None:
+            normalized.append({**row,"worker_id":role})
+    return normalized
+
+
 def mission_state(rows, now, config=None):
     """A registered mission's structured checkpoint governs its roster and phase route."""
     registered = {m["id"]: m for m in (config or {}).get("mission_history", [])}
@@ -280,9 +304,9 @@ def mission_state(rows, now, config=None):
         return None
     route=registered.get(current["id"],{})
     report_scope=route.get("report_scope_id",current["id"])
-    authorized=set(route.get("authorized_worker_roles",[]))
-    scoped=[r for r in rows if r.get("type")=="worker" and r.get("scope_id")==report_scope
-            and r.get("worker_id") in authorized
+    routes={m.get("report_scope_id"):set(m.get("authorized_worker_roles",[])) for m in registered.values()}
+    worker_rows=normalized_worker_reports(rows,routes)
+    scoped=[r for r in worker_rows if r.get("scope_id")==report_scope
             and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])]
     # Task totals describe recorded assignments, not a fixed completion denominator.
     assignments=latest(scoped,"worker","task_id")
@@ -324,16 +348,21 @@ def team(rows, now, config=None):
     allowed={"scope_id","worker_id","task_id","status","timestamp_utc","assigned_at_utc","delivered_at_utc","evidence"}
     registered={m["id"]:m for m in (config or {}).get("mission_history",[])}
     routes={m.get("report_scope_id"):set(m.get("authorized_worker_roles",[])) for m in (config or {}).get("mission_history",[])}
-    current=mission_state(rows,now,config)
+    worker_rows=normalized_worker_reports(rows,routes)
+    current=mission_state(worker_rows,now,config)
     route=registered.get(current["id"],{}) if current else {}
     report_scope=route.get("report_scope_id",current["id"]) if current else None
     authorized=route.get("authorized_worker_roles",[]) if current else []
-    scoped=[r for r in rows if r.get("scope_id")==report_scope and r.get("worker_id") in authorized
+    scoped=[r for r in worker_rows if r.get("scope_id")==report_scope and r.get("worker_id") in authorized
             and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])] if current else []
     workers=[{k:v for k,v in r.items() if k in allowed} for r in latest(scoped,"worker","worker_id").values()]
     # Keep unregistered-scope events as history only; registered missions are role-filtered.
-    events=[{k:v for k,v in r.items() if k in allowed} for r in rows if r.get("type")=="worker"
-            and (r.get("scope_id") not in routes or r.get("worker_id") in routes[r.get("scope_id")])]
+    event_rows=sorted((r for r in worker_rows if r.get("type")=="worker"),key=lambda r:timestamp(r["timestamp_utc"]))
+    deduplicated={}
+    for row in event_rows:
+        key=(row.get("scope_id"),row.get("worker_id"),row.get("task_id"),row.get("status"),row.get("timestamp_utc"))
+        deduplicated[key]=row
+    events=[{k:v for k,v in r.items() if k in allowed} for r in deduplicated.values()]
     cp=None
     if current:
         terminal={"completed","cleared","delivered","final_delivery","final_delivered"}
