@@ -373,3 +373,67 @@ def test_future_loaded_checkpoint_is_invalid_before_source_access() -> None:
     assert result.freshness is SyncFreshness.UNAVAILABLE
     assert result.checkpoint is None
     assert source.calls == 0
+
+
+def test_source_page_between_checkpoint_check_and_commit_time_remains_eligible() -> None:
+    source_as_of = NOW + timedelta(seconds=1)
+    commit_time = NOW + timedelta(seconds=2)
+    source_page = SourceChangePage(
+        dataset=DATASET,
+        after_sequence=0,
+        next_sequence=1,
+        source_watermark=1,
+        source_as_of=source_as_of,
+        changes=(change(),),
+        has_more=False,
+    )
+
+    class Authorization:
+        async def authorize(self, *, scope, dataset, action, control):
+            return AccessGrant(
+                scope=SCOPE,
+                dataset=DATASET,
+                actions=frozenset({AccessAction.WRITE_ANALYTICAL}),
+                grant_id="between-times-grant",
+                authorization_revision=1,
+            )
+
+    class Source:
+        async def read_changes(self, *, scope, dataset, after_sequence, limit, control):
+            return source_page
+
+    class Storage:
+        async def load_checkpoint(self, *, scope, grant, dataset, control):
+            return None
+
+        async def commit_batch(self, *, scope, grant, request, control):
+            committed_checkpoint = SyncCheckpoint(
+                dataset=request.dataset,
+                last_sequence=request.next_sequence,
+                observed_source_as_of=request.source_as_of,
+                complete_through_sequence=request.source_watermark,
+                fresh_source_as_of=request.source_as_of,
+                fresh_committed_at=request.committed_at,
+            )
+            return SyncCommitReceipt(
+                checkpoint=committed_checkpoint,
+                processed_changes=len(request.changes),
+                applied_changes=len(request.changes),
+                duplicate=False,
+            )
+
+    timestamps = iter((NOW, commit_time))
+    result = asyncio.run(
+        IncrementalSync(
+            authorization=Authorization(),
+            source=Source(),
+            storage=Storage(),
+            clock=lambda: next(timestamps),
+        ).run(scope=SCOPE, dataset=DATASET, control=control())
+    )
+
+    assert result.issue is None
+    assert result.freshness is SyncFreshness.CURRENT
+    assert result.checkpoint is not None
+    assert result.checkpoint.observed_source_as_of == source_as_of
+    assert result.checkpoint.fresh_committed_at == commit_time
