@@ -28,16 +28,23 @@ def api(url, token, method="GET", body=None):
 
 
 def pages(path, token):
-    url, items = API + path, []
-    for _ in range(20):
+    # GitHub may advertise pagination via /repositories/<numeric-id>/...
+    # Keep the token on our known repository endpoint. Use Link only to
+    # detect more pages, never as an outbound URL.
+    if path not in ("/issues?state=open&per_page=100", "/issues/10/comments?per_page=100"):
+        raise ValueError("Unexpected collection endpoint")
+    items = []
+    for page in range(1, 21):
+        url = API + path + "&page=" + str(page)
         data, links = api(url, token)
         if not isinstance(data, list):
             raise ValueError("Incomplete collection")
         items.extend(data)
-        nxt = re.search(r'<([^>]+)>;\s*rel="next"', links)
+        nxt = re.search(r'<[^>]+>;\s*rel="next"', links)
         if not nxt:
             return items
-        url = nxt.group(1)
+        if len(data) != 100:
+            raise ValueError("Incomplete intermediate page")
     raise ValueError("Pagination limit exceeded")
 
 
