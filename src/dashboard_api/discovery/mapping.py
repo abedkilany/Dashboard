@@ -196,6 +196,7 @@ class CreateReservationState(StrEnum):
     ACQUIRED = "acquired"
     COMPLETED = "completed"
     IN_PROGRESS = "in_progress"
+    FENCED = "fenced"
     CONFLICT = "conflict"
 
 
@@ -226,7 +227,10 @@ class MappingRepository(Protocol):
     no more than 300 seconds ahead; active long-running work must renew it.
     Implementations must fence expired owners from commit and atomically reclaim
     an expired claim only after verifying its prior owner is stale, so process
-    failure cannot strand a request forever. Release is owner-token-qualified.
+    failure cannot strand a request forever. If provider cancellation is not
+    confirmed, the repository fences the owner token and leaves the key
+    non-dispatchable until safe operator recovery. Provider destinations must
+    honor the stable idempotency key across a fenced retry/recovery. Release is owner-token-qualified.
     The policy service rejects naive, expired, non-UTC, and overlong lease data.
     ``decide_with_audit`` compares
     expected revision and state, rechecks the current action authorization for
@@ -262,6 +266,10 @@ class MappingRepository(Protocol):
 
     async def release_create_reservation(
         self, *, reservation: MappingCreateReservation
+    ) -> None: ...
+
+    async def fence_create_reservation(
+        self, *, reservation: MappingCreateReservation, reason_code: str
     ) -> None: ...
 
     async def create_many_with_audit(
@@ -411,6 +419,7 @@ _MAX_SUGGESTION_ENVELOPE_BYTES = 8192
 _SUGGESTION_PURPOSE = "mapping.suggestion.draft.v1"
 _CREATE_RESERVATION_LEASE_SECONDS = 300
 _SUGGESTION_TIMEOUT_SECONDS = 30
+_PROVIDER_CANCEL_GRACE_SECONDS = 2
 
 
 class MappingService:
@@ -427,6 +436,7 @@ class MappingService:
         suggestion_authorizer: MappingSuggestionAuthorizer | None = None,
         suggestion_destination_id: str | None = None,
         suggestion_timeout_seconds: float = _SUGGESTION_TIMEOUT_SECONDS,
+        suggestion_cancel_grace_seconds: float = _PROVIDER_CANCEL_GRACE_SECONDS,
         now=None,
     ) -> None:
         self._catalog = catalog
@@ -440,8 +450,12 @@ class MappingService:
         if (not isinstance(suggestion_timeout_seconds, (int, float))
             or not 0 < suggestion_timeout_seconds <= _SUGGESTION_TIMEOUT_SECONDS):
             raise ValueError("suggestion timeout must be positive and no more than 30 seconds")
+        if (not isinstance(suggestion_cancel_grace_seconds, (int, float))
+            or not 0 < suggestion_cancel_grace_seconds <= _PROVIDER_CANCEL_GRACE_SECONDS):
+            raise ValueError("provider cancel grace must be positive and no more than 2 seconds")
         self._suggestion_destination_id = suggestion_destination_id
         self._suggestion_timeout_seconds = suggestion_timeout_seconds
+        self._suggestion_cancel_grace_seconds = suggestion_cancel_grace_seconds
         self._now = now or (lambda: datetime.now(timezone.utc))
 
     async def create_manual_draft(
@@ -493,11 +507,11 @@ class MappingService:
         )
         event = self._audit(revision, scope.subject, "created", request_id)
         try:
-            created = await self._repository.create_many_with_audit(
+            created = await self._create_many_with_audit(
                 revisions=(revision,), events=(event,), reservation=reservation,
             )
         except Exception:
-            await self._release_create_request(reservation)
+            await self._fence_create_request(reservation, reason_code="create_outcome_unknown")
             raise MappingServiceError(MappingErrorCode.PERSISTENCE_FAILED) from None
         if created is None or len(created) != 1 or not _matches_revision(
             created[0], binding=binding, target_id=target_id,
@@ -646,14 +660,18 @@ class MappingService:
                 {provider_task}, timeout=self._suggestion_timeout_seconds
             )
         except asyncio.CancelledError:
-            provider_task.cancel()
-            provider_task.add_done_callback(_consume_task_result)
-            await asyncio.shield(self._release_create_request(reservation))
+            cleanup = asyncio.create_task(
+                self._stop_provider_and_reservation(provider_task, reservation)
+            )
+            while not cleanup.done():
+                try:
+                    await asyncio.shield(cleanup)
+                except asyncio.CancelledError:
+                    continue
+            cleanup.result()
             raise
         if provider_task not in done:
-            provider_task.cancel()
-            provider_task.add_done_callback(_consume_task_result)
-            await self._release_create_request(reservation)
+            await self._stop_provider_and_reservation(provider_task, reservation)
             raise MappingServiceError(MappingErrorCode.PROVIDER_FAILED)
         try:
             response = provider_task.result()
@@ -688,11 +706,11 @@ class MappingService:
                 occurred_at=self._now(),
             )
             try:
-                created = await self._repository.create_many_with_audit(
+                created = await self._create_many_with_audit(
                     revisions=(), events=(event,), reservation=reservation,
                 )
             except Exception:
-                await self._release_create_request(reservation)
+                await self._fence_create_request(reservation, reason_code="create_outcome_unknown")
                 raise MappingServiceError(MappingErrorCode.PERSISTENCE_FAILED) from None
             if created != ():
                 await self._release_create_request(reservation)
@@ -711,8 +729,8 @@ class MappingService:
         try:
             for candidate in response.candidates:
                 await self._require_target(scope=scope, target_id=candidate.target_id)
-        except MappingServiceError:
-            await self._release_create_request(reservation)
+        except BaseException:
+            await asyncio.shield(self._release_create_request(reservation))
             raise
         input_fingerprint = _suggestion_input_fingerprint(request.metadata)
         revisions = tuple(
@@ -732,13 +750,13 @@ class MappingService:
         )
         events = tuple(self._audit(row, scope.subject, "suggested", request_id) for row in revisions)
         try:
-            created = await self._repository.create_many_with_audit(
+            created = await self._create_many_with_audit(
                 revisions=revisions,
                 events=events,
                 reservation=reservation,
             )
         except Exception:
-            await self._release_create_request(reservation)
+            await self._fence_create_request(reservation, reason_code="create_outcome_unknown")
             raise MappingServiceError(MappingErrorCode.PERSISTENCE_FAILED) from None
         if (
             created is None
@@ -1156,13 +1174,36 @@ class MappingService:
         request_fingerprint: str,
     ) -> MappingCreateReservation:
         try:
-            reservation = await self._repository.reserve_create_request(
+            reserve_task = asyncio.ensure_future(self._repository.reserve_create_request(
                 tenant_id=scope.tenant_id,
                 source_id=source_id,
                 request_id=request_id,
                 request_fingerprint=request_fingerprint,
                 lease_seconds=_CREATE_RESERVATION_LEASE_SECONDS,
-            )
+            ))
+            try:
+                reservation = await asyncio.shield(reserve_task)
+            except asyncio.CancelledError:
+                while not reserve_task.done():
+                    try:
+                        await asyncio.shield(reserve_task)
+                    except asyncio.CancelledError:
+                        continue
+                    except Exception:
+                        break
+                if not reserve_task.cancelled():
+                    try:
+                        acquired = reserve_task.result()
+                    except Exception:
+                        acquired = None
+                    if (isinstance(acquired, MappingCreateReservation)
+                        and acquired.state is CreateReservationState.ACQUIRED):
+                        await _await_cleanup(
+                            self._repository.release_create_reservation(
+                                reservation=acquired
+                            )
+                        )
+                raise
         except Exception:
             raise MappingServiceError(MappingErrorCode.PERSISTENCE_FAILED) from None
         if (not isinstance(reservation, MappingCreateReservation)
@@ -1196,15 +1237,96 @@ class MappingService:
                        for row in receipt.revisions)):
                 raise MappingServiceError(MappingErrorCode.PERSISTENCE_FAILED)
             return reservation
-        if reservation.state in (CreateReservationState.IN_PROGRESS, CreateReservationState.CONFLICT):
+        if reservation.state in (
+            CreateReservationState.IN_PROGRESS,
+            CreateReservationState.FENCED,
+            CreateReservationState.CONFLICT,
+        ):
             raise MappingServiceError(MappingErrorCode.CONFLICT)
         raise MappingServiceError(MappingErrorCode.PERSISTENCE_FAILED)
 
     async def _release_create_request(self, reservation: MappingCreateReservation) -> None:
         try:
-            await self._repository.release_create_reservation(reservation=reservation)
+            await _await_cleanup(
+                self._repository.release_create_reservation(reservation=reservation)
+            )
         except Exception:
             raise MappingServiceError(MappingErrorCode.PERSISTENCE_FAILED) from None
+
+    async def _fence_create_request(
+        self, reservation: MappingCreateReservation, *, reason_code: str
+    ) -> None:
+        try:
+            await _await_cleanup(
+                self._repository.fence_create_reservation(
+                    reservation=reservation, reason_code=reason_code
+                )
+            )
+        except Exception:
+            # Keep the claim held if fencing cannot be confirmed.
+            pass
+
+    async def _create_many_with_audit(
+        self,
+        *,
+        revisions: tuple[MappingRevision, ...],
+        events: tuple[MappingAuditEvent, ...],
+        reservation: MappingCreateReservation,
+    ) -> tuple[MappingRevision, ...] | None:
+        """Settle the atomic create receipt before propagating cancellation."""
+        commit = asyncio.ensure_future(self._repository.create_many_with_audit(
+            revisions=revisions, events=events, reservation=reservation
+        ))
+        try:
+            return await asyncio.shield(commit)
+        except asyncio.CancelledError:
+            while not commit.done():
+                try:
+                    await asyncio.shield(commit)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:
+                    break
+            if commit.cancelled():
+                await asyncio.shield(self._fence_create_request(
+                    reservation, reason_code="create_cancel_outcome_unknown"
+                ))
+            else:
+                try:
+                    result = commit.result()
+                except Exception:
+                    await asyncio.shield(self._fence_create_request(
+                        reservation, reason_code="create_cancel_outcome_unknown"
+                    ))
+                else:
+                    if result is None:
+                        await asyncio.shield(self._release_create_request(reservation))
+            raise
+
+    async def _stop_provider_and_reservation(
+        self,
+        provider_task: asyncio.Future,
+        reservation: MappingCreateReservation,
+    ) -> None:
+        provider_task.cancel()
+        interrupted = False
+        try:
+            done, _ = await asyncio.wait(
+                {provider_task}, timeout=self._suggestion_cancel_grace_seconds
+            )
+        except asyncio.CancelledError:
+            done = set()
+            interrupted = True
+        if provider_task in done:
+            _consume_task_result(provider_task)
+            await self._release_create_request(reservation)
+        else:
+            await self._fence_create_request(
+                reservation, reason_code="provider_cancel_unconfirmed"
+            )
+            provider_task.add_done_callback(_consume_task_result)
+        if interrupted:
+            raise asyncio.CancelledError
 
     async def _audit_suggestion_denial(
         self,
@@ -1314,6 +1436,25 @@ def _consume_task_result(task: asyncio.Future) -> None:
         task.exception()
     except asyncio.CancelledError:
         pass
+
+
+async def _await_cleanup(awaitable):
+    """Finish owner-token cleanup even if the caller is cancelled again."""
+    task = asyncio.ensure_future(awaitable)
+    interrupted = False
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if task.cancelled():
+                break
+            interrupted = True
+        except Exception:
+            break
+    result = task.result()
+    if interrupted:
+        raise asyncio.CancelledError
+    return result
 
 
 def _matches_revision(

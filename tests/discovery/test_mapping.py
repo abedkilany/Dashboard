@@ -158,6 +158,7 @@ class MemoryMappingRepository:
         self.events = []
         self.receipts = {}
         self.reservations = {}
+        self.fenced_reservations = {}
         self.order = []
         self.fail_mutation = False
         self.force_conflict = False
@@ -207,7 +208,9 @@ class MemoryMappingRepository:
             )
         held = self.reservations.get(key)
         if held is not None:
-            state = (CreateReservationState.IN_PROGRESS
+            state = (CreateReservationState.FENCED
+                     if held.state is CreateReservationState.FENCED
+                     else CreateReservationState.IN_PROGRESS
                      if held.request_fingerprint == request_fingerprint
                      else CreateReservationState.CONFLICT)
             return MappingCreateReservation(
@@ -225,6 +228,13 @@ class MemoryMappingRepository:
         key = (reservation.tenant_id, reservation.source_id, reservation.request_id)
         if self.reservations.get(key) == reservation:
             self.reservations.pop(key, None)
+
+    async def fence_create_reservation(self, *, reservation, reason_code):
+        key = (reservation.tenant_id, reservation.source_id, reservation.request_id)
+        if self.reservations.get(key) == reservation:
+            fenced = replace(reservation, state=CreateReservationState.FENCED)
+            self.reservations[key] = fenced
+            self.fenced_reservations[key] = reason_code
 
     async def create_many_with_audit(
         self, *, revisions, events, reservation
@@ -324,6 +334,7 @@ class MemoryMappingRepository:
 def make_service(
     *, provider=None, authorizer=None, suggestion_authorizer=None,
     targets=None, catalog=None, repository=None, suggestion_timeout_seconds=30,
+    suggestion_cancel_grace_seconds=2,
 ):
     catalog = catalog or FakeCatalog()
     targets = targets or FakeTargets()
@@ -338,6 +349,7 @@ def make_service(
         suggestion_authorizer=suggestion_authorizer,
         suggestion_destination_id="synthetic-provider-destination" if provider is not None else None,
         suggestion_timeout_seconds=suggestion_timeout_seconds,
+        suggestion_cancel_grace_seconds=suggestion_cancel_grace_seconds,
         now=lambda: NOW,
     )
     return service, catalog, targets, repository, authorizer
@@ -795,6 +807,139 @@ def test_caller_cancellation_cancels_provider_and_releases_owned_reservation():
     run(scenario())
     assert provider.cancelled
     assert not repository.reservations and not repository.rows and not repository.events
+
+
+def test_provider_that_ignores_cancel_is_fenced_and_retry_cannot_overlap():
+    class SlowCancelProvider(FakeProvider):
+        def __init__(self):
+            super().__init__()
+            self.started = asyncio.Event()
+            self.release = asyncio.Event()
+            self.never = asyncio.Event()
+            self.stopped = asyncio.Event()
+
+        async def suggest(self, request):
+            self.requests.append(request)
+            self.started.set()
+            try:
+                await self.never.wait()
+            except asyncio.CancelledError:
+                await self.release.wait()
+                self.stopped.set()
+                return self.response
+
+    provider = SlowCancelProvider()
+    service, _, _, repository, _ = make_service(
+        provider=provider,
+        suggestion_authorizer=FakeSuggestionAuthorizer(),
+        suggestion_timeout_seconds=0.01,
+        suggestion_cancel_grace_seconds=0.01,
+    )
+
+    async def scenario():
+        with pytest.raises(MappingServiceError) as failure:
+            await service.create_suggestion_drafts(
+                scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
+                object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
+                request_id=REQUEST_ID,
+            )
+        assert failure.value.code is MappingErrorCode.PROVIDER_FAILED
+        key = (TENANT_A, SOURCE_ID, REQUEST_ID)
+        assert repository.reservations[key].state is CreateReservationState.FENCED
+        with pytest.raises(MappingServiceError) as duplicate:
+            await service.create_suggestion_drafts(
+                scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
+                object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
+                request_id=REQUEST_ID,
+            )
+        assert duplicate.value.code is MappingErrorCode.CONFLICT
+        assert len(provider.requests) == 1
+        provider.release.set()
+        await provider.stopped.wait()
+
+    run(scenario())
+    assert not repository.rows and not repository.events
+
+
+def test_cancellation_during_target_authorization_releases_reservation():
+    class BlockingTargets(FakeTargets):
+        def __init__(self):
+            super().__init__()
+            self.started = asyncio.Event()
+            self.never = asyncio.Event()
+
+        async def is_target_authorized(self, *, scope, target_id):
+            self.started.set()
+            await self.never.wait()
+            return await super().is_target_authorized(scope=scope, target_id=target_id)
+
+    provider = FakeProvider()
+    targets = BlockingTargets()
+    service, _, _, repository, _ = make_service(
+        provider=provider, targets=targets,
+        suggestion_authorizer=FakeSuggestionAuthorizer(),
+    )
+
+    async def scenario():
+        task = asyncio.create_task(service.create_suggestion_drafts(
+            scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
+            object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
+            request_id=REQUEST_ID,
+        ))
+        await targets.started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    run(scenario())
+    assert len(provider.requests) == 1
+    assert not repository.reservations and not repository.rows and not repository.events
+
+
+def test_cancellation_during_atomic_create_settles_receipt_before_retry():
+    class BlockingCommitRepository(MemoryMappingRepository):
+        def __init__(self):
+            super().__init__()
+            self.started = asyncio.Event()
+            self.release_commit = asyncio.Event()
+
+        async def create_many_with_audit(self, *, revisions, events, reservation):
+            self.started.set()
+            await self.release_commit.wait()
+            return await super().create_many_with_audit(
+                revisions=revisions, events=events, reservation=reservation
+            )
+
+    provider = FakeProvider()
+    repository = BlockingCommitRepository()
+    service, _, _, _, _ = make_service(
+        provider=provider, repository=repository,
+        suggestion_authorizer=FakeSuggestionAuthorizer(),
+    )
+    kwargs = {
+        "scope": scope(), "source_id": SOURCE_ID,
+        "source_revision": SOURCE_REVISION, "object_id": OBJECT_ID,
+        "field_id": FIELD_ID, "schema_fingerprint": FINGERPRINT,
+        "request_id": REQUEST_ID,
+    }
+
+    async def scenario():
+        task = asyncio.create_task(service.create_suggestion_drafts(**kwargs))
+        await repository.started.wait()
+        task.cancel()
+        await asyncio.sleep(0)
+        assert not task.done()
+        repository.release_commit.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        retry = await service.create_suggestion_drafts(**kwargs)
+        assert len(retry) == 2
+
+    run(scenario())
+    assert len(provider.requests) == 1
+    assert len(repository.rows) == 2
+    assert len(repository.events) == 2
+    assert not repository.reservations
 
 
 def test_empty_suggestion_result_is_idempotently_recorded_without_mapping_rows():
