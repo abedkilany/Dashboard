@@ -42,6 +42,8 @@ export async function collectOwnerInbox(previous=null,fetcher=fetch,now=()=>Date
   if(!response.ok)throw Error("Report HTTP "+response.status);
   const snapshot=await response.json();
   if(!validInbox(snapshot,now()))throw Error("Report missing, stale or invalid");
+  const prior=previous?.snapshot;
+  if(previous?.ok===true&&validInbox(prior,now())&&Date.parse(prior.generated_at)>Date.parse(snapshot.generated_at))return {ok:true,snapshot:prior,checked_at:now()};
   return {ok:true,snapshot,checked_at:now()};
  }catch(e){error=String(e.message||e)}
  // Fallback fetches only the two decision sources, not trees, commits, SDK or metrics.
