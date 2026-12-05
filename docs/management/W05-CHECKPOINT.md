@@ -15,7 +15,7 @@
 
 | Task | Points | Deliverable | Dependencies | Initial state |
 |---|---:|---|---|---|
-| P07-T01-L01 | 25 | Tenant isolation, authorization, least privilege and deny-by-default service boundaries | P01-T02-L01, P01-T04-L01, P01-T05-L01 | In progress |
+| P07-T01-L01 | 25 | Tenant isolation, authorization, least privilege and deny-by-default service boundaries | P01-T02-L01, P01-T04-L01, P01-T05-L01 | In progress; first delivery returned for expanded scope coverage |
 | P05-T01-L01 | 20 | Engine-neutral semantic dimensions, measures, relationships and typed definitions with stable IDs independent of source columns | P03-T02-L01, P04-T02-L01 | In progress |
 | P05-T02-L01 | 25 | Dynamic KPI definitions, versioning/compatibility, units, aggregation, filters and ownership | Reviewed P05-T01-L01 | Queued |
 | P05-T03-L01 | 20 | Missing, null, invalid, stale, unavailable and zero semantics with provenance | P03-T03-L01, P03-T04-L01, reviewed P05-T01-L01 | Queued |
@@ -43,6 +43,9 @@ Checkpoint time: `2026-12-05T23:37:14Z`.
 Manager model selection and runtime identity are not exposed by this session. No manager `gpt-6-luna` selection is claimed; manager runtime is `RUNTIME_UNVERIFIED`. This does not establish a mismatch or substitute model.
 
 ## Progress, reporting and integration
+
+- P07-T01-L01 first delivery `81cf9d1e00e9715acf0e6a5d88c928f59bccf859` received source review and was returned: malformed-input guards were sound, but the three-line production change did not yet demonstrate the 25-point cross-service least-privilege/deny-by-default scope. No credit; worker is revising. Feedback/report: [Issue #10 comment #7447759463](https://github.com/abedkilany/Dashboard/issues/10#issuecomment-7447759463).
+- P05-T01-L01 remains in progress on its isolated task branch.
 
 - Current cumulative reviewed checkpoint: 530/1,000 implementation; 25/1,000 final acceptance; W05 reviewed points 0/125.
 - Current exact integration head: `569ac84013697419be31ca86a18beafb496c1abc` (checkpoint-only commit; no W05 implementation points). The frozen base remains `ee1ab61684f9d2d483ba939f1de98d0b6657bf0b`.
