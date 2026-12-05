@@ -9,6 +9,7 @@ until the membership store confirms it for the verified subject.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
 
@@ -43,6 +44,51 @@ class TenantScope:
 
     tenant_id: UUID
     subject: str
+
+
+class CredentialAction(StrEnum):
+    """Purpose for validating a tenant-owned opaque credential reference."""
+
+    BIND = "bind"
+    RESOLVE = "resolve"
+
+
+class CredentialReferenceAuthorizer(Protocol):
+    """Trusted lookup that checks tenant, source, reference and revocation.
+
+    Implementations must resolve current ownership and membership state from
+    server-side data. A stale scope or syntactically valid opaque reference
+    alone never grants access.
+    """
+
+    async def is_authorized(
+        self,
+        *,
+        scope: TenantScope,
+        source_id: str,
+        secret_ref: str,
+        action: CredentialAction,
+    ) -> bool: ...
+
+
+class AuthorizedSecretResolver(Protocol):
+    """Resolve only after atomically rechecking current source and credential.
+
+    Implementations must use tenant_id + source_id + revision + secret_ref to
+    verify current scope membership, source ownership, current revision,
+    credential binding and revocation before returning secret material.
+    Resolution by reference alone is forbidden; all errors fail closed and
+    must not disclose secret material.
+    """
+
+    async def resolve_for_source(
+        self,
+        *,
+        scope: TenantScope,
+        source_id: str,
+        source_revision: int,
+        secret_ref: str,
+    ) -> str: ...
 
 
 async def resolve_tenant_scope(

@@ -2,6 +2,9 @@
 
 from dashboard_api.security.tenant_authorization import (
     AuthorizationDenied,
+    AuthorizedSecretResolver,
+    CredentialAction,
+    CredentialReferenceAuthorizer,
     TenantMembershipStore,
     TenantScope,
     VerifiedPrincipal,
@@ -11,6 +14,9 @@ from dashboard_api.security.tenant_authorization import (
 
 __all__ = [
     "AuthorizationDenied",
+    "AuthorizedSecretResolver",
+    "CredentialAction",
+    "CredentialReferenceAuthorizer",
     "TenantMembershipStore",
     "TenantScope",
     "VerifiedPrincipal",

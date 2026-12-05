@@ -1,9 +1,8 @@
-"""Tenant scoped lifecycle policy for read-only source configurations.
+"""Tenant scoped lifecycle policy with atomic revision and audit contracts.
 
-This module owns policy only. Concrete persistence, audit delivery, secret
-storage, HTTP wiring, and connector execution are supplied by other layers.
-Credential material is never accepted here: the connector contract admits an
-opaque secret-store reference only.
+Concrete repositories are responsible for enforcing the documented atomic
+operations. This module contains policy only and never handles credential
+material; references must be authorized against trusted tenant/source state.
 """
 
 from __future__ import annotations
@@ -17,6 +16,8 @@ from pydantic import ValidationError
 
 from dashboard_api.security.tenant_authorization import (
     AuthorizationDenied,
+    CredentialAction,
+    CredentialReferenceAuthorizer,
     TenantScope,
     authorize_resource_tenant,
 )
@@ -34,6 +35,10 @@ class SourceNotFound(SourceLifecycleError):
 
 class SourceAlreadyExists(SourceLifecycleError):
     """A source with this identifier already exists in the tenant."""
+
+
+class SourceRevisionConflict(SourceLifecycleError):
+    """A concurrent or stale write failed its expected-revision check."""
 
 
 class SourceAction(StrEnum):
@@ -64,48 +69,72 @@ class SourceAuditEvent:
 
 
 class SourceConfigurationRepository(Protocol):
-    """Persistence port; implementations must preserve tenant ownership."""
+    """Tenant-qualified CAS persistence port with atomic audit semantics.
 
-    async def get(self, *, source_id: str) -> SourceConfiguration | None: ...
+    Each method must write the configuration mutation and its sanitized audit
+    event in one transaction. `mutate_with_audit` must compare the persisted
+    revision with `expected_revision`, apply replacement (or delete it when
+    None), and append the supplied audit event atomically. `create_with_audit`
+    must be unique by (tenant_id, source_id), allowing the same source ID in
+    different tenants. Every lookup/mutation is tenant-qualified.
+    """
 
-    async def create(self, configuration: SourceConfiguration) -> None: ...
+    async def get(
+        self, *, tenant_id: UUID, source_id: str
+    ) -> SourceConfiguration | None: ...
 
-    async def save(self, configuration: SourceConfiguration) -> None: ...
+    async def create_with_audit(
+        self,
+        *,
+        configuration: SourceConfiguration,
+        event: SourceAuditEvent,
+    ) -> bool: ...
 
-    async def delete(self, *, source_id: str) -> None: ...
-
-
-class SourceAuditSink(Protocol):
-    """Append a sanitized lifecycle audit event."""
-
-    async def append(self, event: SourceAuditEvent) -> None: ...
+    async def mutate_with_audit(
+        self,
+        *,
+        tenant_id: UUID,
+        source_id: str,
+        expected_revision: int,
+        replacement: SourceConfiguration | None,
+        event: SourceAuditEvent,
+    ) -> bool: ...
 
 
 class SourceLifecycle:
-    """Apply CRUD/rotation policy within an already authorized tenant scope."""
+    """Apply CRUD/rotation policy inside a trusted, tenant-authorized scope."""
 
     def __init__(
         self,
         *,
         repository: SourceConfigurationRepository,
-        audit: SourceAuditSink,
+        credential_authorizer: CredentialReferenceAuthorizer,
     ) -> None:
         self._repository = repository
-        self._audit = audit
+        self._credentials = credential_authorizer
 
     async def create(self, *, scope: TenantScope, identity: SourceIdentity) -> SourceConfiguration:
         _require_scope(scope)
-        existing = await self._repository.get(source_id=identity.source_id)
-        if existing is not None:
-            try:
-                authorize_resource_tenant(scope=scope, resource_tenant_id=existing.tenant_id)
-            except AuthorizationDenied:
-                raise SourceNotFound("source not found") from None
-            raise SourceAlreadyExists("source already exists")
+        if not await self._credential_allowed(
+            scope=scope,
+            source_id=identity.source_id,
+            secret_ref=identity.secret_ref,
+            action=CredentialAction.BIND,
+        ):
+            raise SourceLifecycleError("source credential is not authorized")
 
         configuration = SourceConfiguration(tenant_id=scope.tenant_id, identity=identity)
-        await self._repository.create(configuration)
-        await self._audit_change(scope, configuration, SourceAction.CREATED)
+        event = _event(scope, configuration, SourceAction.CREATED)
+        try:
+            created = await self._repository.create_with_audit(
+                configuration=configuration, event=event
+            )
+        except Exception as exc:
+            raise SourceLifecycleError("source mutation failed") from exc
+        if not created:
+            # Tenant-qualified uniqueness means this cannot reveal another
+            # tenant's source identifier.
+            raise SourceAlreadyExists("source already exists")
         return configuration
 
     async def update(
@@ -122,12 +151,16 @@ class SourceLifecycle:
         if identity.source_id != source_id or identity.secret_ref != current.identity.secret_ref:
             raise SourceLifecycleError("invalid source update")
         updated = SourceConfiguration(
-            tenant_id=current.tenant_id,
+            tenant_id=scope.tenant_id,
             identity=identity,
             revision=current.revision + 1,
         )
-        await self._repository.save(updated)
-        await self._audit_change(scope, updated, SourceAction.UPDATED)
+        await self._commit_mutation(
+            scope=scope,
+            current=current,
+            replacement=updated,
+            action=SourceAction.UPDATED,
+        )
         return updated
 
     async def rotate_secret(
@@ -137,7 +170,7 @@ class SourceLifecycle:
         source_id: str,
         secret_ref: str,
     ) -> SourceConfiguration:
-        """Replace only the opaque reference; secret contents never enter policy."""
+        """Replace an authorized opaque reference; secret contents never enter policy."""
 
         _require_scope(scope)
         current = await self._owned_configuration(scope=scope, source_id=source_id)
@@ -150,52 +183,103 @@ class SourceLifecycle:
             )
         except (ValidationError, ValueError):
             raise SourceLifecycleError("invalid source credential reference") from None
+        if not await self._credential_allowed(
+            scope=scope,
+            source_id=source_id,
+            secret_ref=secret_ref,
+            action=CredentialAction.BIND,
+        ):
+            raise SourceLifecycleError("source credential is not authorized")
         rotated = SourceConfiguration(
-            tenant_id=current.tenant_id,
+            tenant_id=scope.tenant_id,
             identity=identity,
             revision=current.revision + 1,
         )
-        await self._repository.save(rotated)
-        await self._audit_change(scope, rotated, SourceAction.SECRET_ROTATED)
+        await self._commit_mutation(
+            scope=scope,
+            current=current,
+            replacement=rotated,
+            action=SourceAction.SECRET_ROTATED,
+        )
         return rotated
 
     async def delete(self, *, scope: TenantScope, source_id: str) -> None:
         _require_scope(scope)
         current = await self._owned_configuration(scope=scope, source_id=source_id)
-        await self._repository.delete(source_id=source_id)
-        await self._audit_change(scope, current, SourceAction.DELETED)
+        await self._commit_mutation(
+            scope=scope,
+            current=current,
+            replacement=None,
+            action=SourceAction.DELETED,
+        )
 
     async def _owned_configuration(
-        self,
-        *,
-        scope: TenantScope,
-        source_id: str,
+        self, *, scope: TenantScope, source_id: str
     ) -> SourceConfiguration:
-        current = await self._repository.get(source_id=source_id)
+        try:
+            current = await self._repository.get(tenant_id=scope.tenant_id, source_id=source_id)
+        except Exception as exc:
+            raise SourceLifecycleError("source lookup failed") from exc
         if current is None:
             raise SourceNotFound("source not found")
         try:
             authorize_resource_tenant(scope=scope, resource_tenant_id=current.tenant_id)
         except AuthorizationDenied:
-            # Do not reveal whether another tenant owns this identifier.
             raise SourceNotFound("source not found") from None
         return current
 
-    async def _audit_change(
+    async def _credential_allowed(
         self,
+        *,
         scope: TenantScope,
-        configuration: SourceConfiguration,
+        source_id: str,
+        secret_ref: str,
+        action: CredentialAction,
+    ) -> bool:
+        try:
+            result = await self._credentials.is_authorized(
+                scope=scope,
+                source_id=source_id,
+                secret_ref=secret_ref,
+                action=action,
+            )
+        except Exception:
+            return False
+        return result is True
+
+    async def _commit_mutation(
+        self,
+        *,
+        scope: TenantScope,
+        current: SourceConfiguration,
+        replacement: SourceConfiguration | None,
         action: SourceAction,
     ) -> None:
-        await self._audit.append(
-            SourceAuditEvent(
+        event = _event(scope, current if replacement is None else replacement, action)
+        try:
+            committed = await self._repository.mutate_with_audit(
                 tenant_id=scope.tenant_id,
-                source_id=configuration.identity.source_id,
-                actor_subject=scope.subject,
-                action=action,
-                revision=configuration.revision,
+                source_id=current.identity.source_id,
+                expected_revision=current.revision,
+                replacement=replacement,
+                event=event,
             )
-        )
+        except Exception as exc:
+            raise SourceLifecycleError("source mutation failed") from exc
+        if not committed:
+            raise SourceRevisionConflict("source revision changed")
+
+
+def _event(
+    scope: TenantScope, configuration: SourceConfiguration, action: SourceAction
+) -> SourceAuditEvent:
+    return SourceAuditEvent(
+        tenant_id=scope.tenant_id,
+        source_id=configuration.identity.source_id,
+        actor_subject=scope.subject,
+        action=action,
+        revision=configuration.revision,
+    )
 
 
 def _require_scope(scope: TenantScope) -> None:
