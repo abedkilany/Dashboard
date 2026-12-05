@@ -34,6 +34,8 @@ from dashboard_api.security.tenant_authorization import (
     TenantScope,
 )
 
+from .sync_limits import validate_sync_control
+
 _SYNC_ID = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
 
@@ -337,6 +339,7 @@ class IncrementalSync:
     ) -> SyncOutcome:
         """Commit at most one page; gaps and failures never advance freshness."""
 
+        control = validate_sync_control(control)
         assert_operation_active(control)
         if (
             not isinstance(scope, TenantScope)
