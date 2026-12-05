@@ -229,9 +229,15 @@ def mission_state(rows, now):
         name=r.get("mission") or r.get("scope_id")
         if isinstance(name,str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}",name) and name!="DASHBOARD-DEV-v1":
             if not current or current["id"]!=name:
-                current={"id":name,"activated_at":r["timestamp_utc"],"checkpoint":r}
+                current={"id":name,"activated_at":r["timestamp_utc"],"checkpoint":r,
+                         "authorized_worker_roles":[]}
             else:
                 current["checkpoint"]=r
+            roles=r.get("authorized_worker_roles")
+            if (isinstance(roles,list)
+                    and all(isinstance(role,str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}",role) for role in roles)
+                    and len(roles)==len(set(roles))):
+                current["authorized_worker_roles"]=roles
         elif current and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"]):
             current["checkpoint"]=r
     if not current:
@@ -240,25 +246,72 @@ def mission_state(rows, now):
             and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])]
     # Task totals describe recorded assignments, not a fixed completion denominator.
     assignments=latest(scoped,"worker","task_id")
+    reported_assignments=assignments.copy()
+    resolutions=cp_resolutions(current.get("checkpoint"))
+    for task_id,resolution in resolutions.items():
+        if task_id in assignments:
+            assignments[task_id]={**assignments[task_id],"reported_status":assignments[task_id].get("status"),
+                                  "status":resolution["status"],"resolution_evidence":resolution["evidence"]}
     terminal={"delivered","reviewed","completed"}
     cp=current.pop("checkpoint")
     current.update({"checkpoint_status":cp.get("status","unknown"),"at":cp["timestamp_utc"],
                     "evidence":cp.get("evidence"),"registered":len(assignments),
                     "delivered":sum(r.get("status") in terminal for r in assignments.values()),
-                    "tasks":[{"id":r["task_id"],"status":r.get("status"),"worker_id":r.get("worker_id"),
-                              "at":r["timestamp_utc"],"evidence":r.get("evidence")}
+                    "tasks":[{"id":r["task_id"],"status":r.get("status"),
+                              "reported_status":r.get("reported_status",r.get("status")),
+                              "worker_id":r.get("worker_id"),"at":r["timestamp_utc"],
+                              "evidence":r.get("resolution_evidence") or r.get("evidence")}
                              for r in assignments.values()],
+                    "reported_delivered":sum(r.get("status") in terminal for r in reported_assignments.values()),
                     "blockers":cp.get("blockers",[]) if isinstance(cp.get("blockers"),list) else [],
                     "integration_ref":cp.get("integration_ref"),"integration_sha":cp.get("integration_sha"),
                     "fresh":0<=now-int(timestamp(cp["timestamp_utc"])*1000)<=7200000})
     return current
 
 
+def cp_resolutions(checkpoint):
+    """Accept only explicit manager-authored, evidence-linked task resolutions."""
+    if not isinstance(checkpoint,dict):
+        return {}
+    resolutions={}
+    terminal={"delivered","reviewed","completed"}
+    items=checkpoint.get("task_resolutions",[])
+    if not isinstance(items,list):
+        return resolutions
+    for item in items:
+        if (isinstance(item,dict) and isinstance(item.get("task_id"),str)
+                and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}",item["task_id"])
+                and isinstance(item.get("status"),str) and item["status"] in terminal
+                and isinstance(item.get("evidence"),str)
+                and item["evidence"].startswith("https://github.com/abedkilany/Dashboard/")):
+            resolutions[item["task_id"]]={"status":item["status"],"evidence":item["evidence"]}
+    return resolutions
+
+
 def team(rows, mission, progress, now, mission_id="W01", mission_leaf_ids=()):
     allowed={"scope_id","worker_id","task_id","status","timestamp_utc","assigned_at_utc","delivered_at_utc","evidence"}
     current=mission_state(rows,now)
     scoped=[r for r in rows if r.get("scope_id")==current["id"] and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])] if current else rows
-    workers=[{k:v for k,v in r.items() if k in allowed} for r in latest(scoped,"worker","worker_id").values()]
+    roles=current.get("authorized_worker_roles",[]) if current else []
+    if roles:
+        # The checkpoint roster is the authority. Collapse path-prefixed aliases
+        # to their exact stable role ID; never choose a subset by row order.
+        by_role={}
+        role_set=set(roles)
+        for row in scoped:
+            if row.get("type")!="worker" or not isinstance(row.get("worker_id"),str):
+                continue
+            worker_id=row["worker_id"]
+            canonical=worker_id[6:] if worker_id.startswith("/root/") else worker_id
+            if canonical not in role_set:
+                continue
+            prior=by_role.get(canonical)
+            if prior is None or timestamp(row["timestamp_utc"])>=timestamp(prior["timestamp_utc"]):
+                by_role[canonical]=row
+        workers=[{**{k:v for k,v in row.items() if k in allowed},"worker_id":role}
+                 for role,row in by_role.items()]
+    else:
+        workers=[{k:v for k,v in r.items() if k in allowed} for r in latest(scoped,"worker","worker_id").values()]
     events=[{k:v for k,v in r.items() if k in allowed} for r in rows if r.get("type")=="worker"]
     cp=None
     for c in sorted(mission,key=lambda x:x.get("created_at","")):
@@ -279,7 +332,8 @@ def team(rows, mission, progress, now, mission_id="W01", mission_leaf_ids=()):
               and len(workers)==3 and all(w["status"] in ("delivered","reviewed") for w in workers)):
             cp={"task_id":None,"status":"cleared","at":int(at*1000),"url":c["html_url"]}
     if current:
-        terminal={"completed","cleared","delivered","awaiting_lead_review","ready_for_lead_review","final_delivery","final_delivered"}
+        terminal={"completed","cleared","delivered","awaiting_lead_review","ready_for_lead_review",
+                  "final_delivery","final_delivered","integrated_pending_review","integrated_pending_final_review"}
         status=current["checkpoint_status"]
         cp={"task_id":current["id"] if status not in terminal else None,
             "status":"cleared" if status in terminal else "active" if current["fresh"] else "expired",

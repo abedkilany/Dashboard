@@ -45,6 +45,40 @@ class MissionTests(unittest.TestCase):
         rows=[checkpoint("W01-FINAL",T1),checkpoint("W01-FINAL",T2,"completed")]
         self.assertEqual(p.team(rows,[],{},NOW)[2]["managerCheckpoint"]["status"],"cleared")
 
+    def test_six_alias_rows_collapse_to_three_authorized_roles(self):
+        roles=["integration_foundation","progress_dashboard","acceptance_readiness"]
+        activation={**checkpoint("W01-FINAL",T1),"authorized_worker_roles":roles}
+        rows=[activation]
+        for i,role in enumerate(roles):
+            rows.extend([worker("W01-FINAL",role,f"W01F-W{i+1}","in_progress",T2),
+                         worker("W01-FINAL",f"/root/{role}",f"W01F-W{i+1}","reviewed",T3)])
+
+        workers,_,_=p.team(rows,[],{},NOW)
+
+        self.assertEqual({w["worker_id"] for w in workers},set(roles))
+        self.assertEqual(len(workers),3)
+        self.assertTrue(all(w["status"]=="reviewed" for w in workers))
+
+    def test_evidence_linked_task_resolution_preserves_reported_22_of_25(self):
+        roles=["integration_foundation","progress_dashboard","acceptance_readiness"]
+        rows=[{**checkpoint("W01-FINAL",T1),"authorized_worker_roles":roles}]
+        for n in range(25):
+            rows.append(worker("W01-FINAL",roles[n%3],f"W01F-W{n+1}",
+                               "in_progress" if n>=22 else "reviewed",T2))
+        rows.append({**checkpoint("W01-FINAL",T3,"integrated_pending_final_review"),
+                     "task_resolutions":[
+                         {"task_id":f"W01F-W{n}","status":"reviewed",
+                          "evidence":f"https://github.com/abedkilany/Dashboard/issues/10#issuecomment-{100+n}"}
+                         for n in (23,24,25)]})
+
+        mission=p.mission_state(rows,NOW)
+        activity=p.team(rows,[],{},NOW)[2]
+
+        self.assertEqual((mission["reported_delivered"],mission["delivered"],mission["registered"]),(22,25,25))
+        self.assertEqual(activity["managerCheckpoint"]["status"],"cleared")
+        self.assertEqual({t["reported_status"] for t in mission["tasks"] if t["reported_status"]},
+                         {"in_progress","reviewed"})
+
     def test_future_dated_in_progress_worker_is_not_active(self):
         scope={"phases":[{"id":"P01","name":"Foundation","leaves":[
             {"id":"P01-T03-L01","points":10,"depends_on":[]}
