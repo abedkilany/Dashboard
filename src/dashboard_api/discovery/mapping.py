@@ -9,6 +9,7 @@ atomically; this module does not claim a durable implementation of that port.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from enum import StrEnum
@@ -339,7 +340,12 @@ class SuggestionResponse:
 
 
 class MappingSuggestionProvider(Protocol):
-    """Injected provider port; no provider or network implementation is included."""
+    """Injected provider port; calls must cooperate with task cancellation.
+
+    No provider or network implementation is included. Service cancellation
+    revokes the reservation and cancels this call; implementations must stop
+    promptly on cancellation and never commit independently.
+    """
 
     async def suggest(self, request: SuggestionRequest) -> SuggestionResponse: ...
 
@@ -404,6 +410,7 @@ _DECISION_TOKEN = re.compile(r"^mdt1_[a-f0-9]{64}$")
 _MAX_SUGGESTION_ENVELOPE_BYTES = 8192
 _SUGGESTION_PURPOSE = "mapping.suggestion.draft.v1"
 _CREATE_RESERVATION_LEASE_SECONDS = 300
+_SUGGESTION_TIMEOUT_SECONDS = 30
 
 
 class MappingService:
@@ -419,6 +426,7 @@ class MappingService:
         suggestion_provider: MappingSuggestionProvider | None = None,
         suggestion_authorizer: MappingSuggestionAuthorizer | None = None,
         suggestion_destination_id: str | None = None,
+        suggestion_timeout_seconds: float = _SUGGESTION_TIMEOUT_SECONDS,
         now=None,
     ) -> None:
         self._catalog = catalog
@@ -429,7 +437,11 @@ class MappingService:
         self._suggestion_authorizer = suggestion_authorizer
         if suggestion_provider is not None and not _valid_ref(suggestion_destination_id):
             raise ValueError("suggestion destination must be explicitly configured")
+        if (not isinstance(suggestion_timeout_seconds, (int, float))
+            or not 0 < suggestion_timeout_seconds <= _SUGGESTION_TIMEOUT_SECONDS):
+            raise ValueError("suggestion timeout must be positive and no more than 30 seconds")
         self._suggestion_destination_id = suggestion_destination_id
+        self._suggestion_timeout_seconds = suggestion_timeout_seconds
         self._now = now or (lambda: datetime.now(timezone.utc))
 
     async def create_manual_draft(
@@ -625,7 +637,29 @@ class MappingService:
                 await self._require_target(scope=scope, target_id=row.target_id)
             return revisions
         try:
-            response = await self._suggestion_provider.suggest(request)
+            provider_task = asyncio.ensure_future(self._suggestion_provider.suggest(request))
+        except Exception:
+            await self._release_create_request(reservation)
+            raise MappingServiceError(MappingErrorCode.PROVIDER_FAILED) from None
+        try:
+            done, _ = await asyncio.wait(
+                {provider_task}, timeout=self._suggestion_timeout_seconds
+            )
+        except asyncio.CancelledError:
+            provider_task.cancel()
+            provider_task.add_done_callback(_consume_task_result)
+            await asyncio.shield(self._release_create_request(reservation))
+            raise
+        if provider_task not in done:
+            provider_task.cancel()
+            provider_task.add_done_callback(_consume_task_result)
+            await self._release_create_request(reservation)
+            raise MappingServiceError(MappingErrorCode.PROVIDER_FAILED)
+        try:
+            response = provider_task.result()
+        except asyncio.CancelledError:
+            await self._release_create_request(reservation)
+            raise MappingServiceError(MappingErrorCode.PROVIDER_FAILED) from None
         except Exception:
             await self._release_create_request(reservation)
             raise MappingServiceError(MappingErrorCode.PROVIDER_FAILED) from None
@@ -1271,6 +1305,15 @@ class MappingService:
 
 def _valid_ref(value: str) -> bool:
     return isinstance(value, str) and _SAFE_REF.fullmatch(value) is not None
+
+
+def _consume_task_result(task: asyncio.Future) -> None:
+    if task.cancelled():
+        return
+    try:
+        task.exception()
+    except asyncio.CancelledError:
+        pass
 
 
 def _matches_revision(

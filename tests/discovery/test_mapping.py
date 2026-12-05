@@ -323,7 +323,7 @@ class MemoryMappingRepository:
 
 def make_service(
     *, provider=None, authorizer=None, suggestion_authorizer=None,
-    targets=None, catalog=None, repository=None
+    targets=None, catalog=None, repository=None, suggestion_timeout_seconds=30,
 ):
     catalog = catalog or FakeCatalog()
     targets = targets or FakeTargets()
@@ -337,6 +337,7 @@ def make_service(
         suggestion_provider=provider,
         suggestion_authorizer=suggestion_authorizer,
         suggestion_destination_id="synthetic-provider-destination" if provider is not None else None,
+        suggestion_timeout_seconds=suggestion_timeout_seconds,
         now=lambda: NOW,
     )
     return service, catalog, targets, repository, authorizer
@@ -724,6 +725,76 @@ def test_suggestion_provider_failure_is_sanitized_and_persists_nothing():
     assert "synthetic provider diagnostic" not in str(failure.value)
     assert not repository.rows and not repository.events
     assert not repository.reservations
+
+
+def test_suggestion_timeout_cancels_provider_and_releases_owned_reservation():
+    class SlowProvider(FakeProvider):
+        def __init__(self):
+            super().__init__()
+            self.started = asyncio.Event()
+            self.never = asyncio.Event()
+            self.cancelled = False
+
+        async def suggest(self, request):
+            self.requests.append(request)
+            self.started.set()
+            try:
+                await self.never.wait()
+            finally:
+                self.cancelled = True
+
+    provider = SlowProvider()
+    service, _, _, repository, _ = make_service(
+        provider=provider,
+        suggestion_authorizer=FakeSuggestionAuthorizer(),
+        suggestion_timeout_seconds=0.01,
+    )
+    with pytest.raises(MappingServiceError) as failure:
+        run(service.create_suggestion_drafts(
+            scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
+            object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
+            request_id=REQUEST_ID,
+        ))
+    assert failure.value.code is MappingErrorCode.PROVIDER_FAILED
+    assert provider.cancelled
+    assert not repository.reservations and not repository.rows and not repository.events
+
+
+def test_caller_cancellation_cancels_provider_and_releases_owned_reservation():
+    class SlowProvider(FakeProvider):
+        def __init__(self):
+            super().__init__()
+            self.started = asyncio.Event()
+            self.never = asyncio.Event()
+            self.cancelled = False
+
+        async def suggest(self, request):
+            self.requests.append(request)
+            self.started.set()
+            try:
+                await self.never.wait()
+            finally:
+                self.cancelled = True
+
+    provider = SlowProvider()
+    service, _, _, repository, _ = make_service(
+        provider=provider, suggestion_authorizer=FakeSuggestionAuthorizer()
+    )
+
+    async def scenario():
+        task = asyncio.create_task(service.create_suggestion_drafts(
+            scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
+            object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
+            request_id=REQUEST_ID,
+        ))
+        await provider.started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    run(scenario())
+    assert provider.cancelled
+    assert not repository.reservations and not repository.rows and not repository.events
 
 
 def test_empty_suggestion_result_is_idempotently_recorded_without_mapping_rows():
