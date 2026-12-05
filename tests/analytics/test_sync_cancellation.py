@@ -289,3 +289,65 @@ def test_unsettled_commit_fences_second_coordinator_until_checkpoint_reload():
         assert set(storage.rows) == {"row-1"}
 
     run(scenario())
+
+
+def test_active_commit_reserves_storage_before_timeout_or_cancellation():
+    async def scenario():
+        gate = CancellationResistant()
+        storage = FakeStorage(commit_gate=gate)
+        source = FakeSource([one_change_page(), empty_complete_page(after=1)])
+        first, second = service(source, storage), service(source, storage)
+        operation = asyncio.create_task(
+            first.run(scope=SCOPE, dataset=DATASET, control=control())
+        )
+        await gate.entered.wait()
+        try:
+            overlap = await second.run(
+                scope=SCOPE, dataset=DATASET, control=control()
+            )
+            assert overlap.issue is SyncIssue.DESTINATION_UNAVAILABLE
+            assert len(storage.commit_calls) == 1
+            assert storage.load_calls == 1
+        finally:
+            gate.release.set()
+            await operation
+        recovered = await second.run(
+            scope=SCOPE, dataset=DATASET, control=control()
+        )
+        assert recovered.freshness is SyncFreshness.CURRENT
+        assert storage.load_calls == 2
+        assert len(storage.commit_calls) == 2
+    run(scenario())
+
+
+def test_repeated_cancellation_keeps_active_commit_reserved_until_settlement():
+    async def scenario():
+        gate = CancellationResistant()
+        storage = FakeStorage(commit_gate=gate)
+        source = FakeSource([one_change_page(), empty_complete_page(after=1)])
+        first, second = service(source, storage), service(source, storage)
+        operation = asyncio.create_task(
+            first.run(scope=SCOPE, dataset=DATASET, control=control())
+        )
+        await gate.entered.wait()
+        try:
+            operation.cancel()
+            await asyncio.sleep(0)
+            operation.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await operation
+            overlap = await second.run(
+                scope=SCOPE, dataset=DATASET, control=control()
+            )
+            assert overlap.issue is SyncIssue.DESTINATION_UNAVAILABLE
+            assert len(storage.commit_calls) == 1
+        finally:
+            gate.release.set()
+            await storage.commit_settled.wait()
+            await asyncio.sleep(0)
+        recovered = await second.run(
+            scope=SCOPE, dataset=DATASET, control=control()
+        )
+        assert recovered.freshness is SyncFreshness.CURRENT
+        assert len(storage.commit_calls) == 2
+    run(scenario())
