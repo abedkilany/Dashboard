@@ -5,7 +5,8 @@ from uuid import UUID
 import pytest
 
 from dashboard_api.discovery.lineage import (
-    LineageState, MappingEvidence, ObservationState, materialize_lineage,
+    CurrentSchemaEvidence, LineageState, MappingEvidence, MappingHead,
+    ObservationState, materialize_lineage,
     schema_change_impact,
 )
 from dashboard_api.security.tenant_authorization import AuthorizationDenied, TenantScope
@@ -13,6 +14,19 @@ from dashboard_api.security.tenant_authorization import AuthorizationDenied, Ten
 TENANT = UUID("00000000-0000-0000-0000-000000000001")
 OTHER = UUID("00000000-0000-0000-0000-000000000002")
 SCOPE = TenantScope(tenant_id=TENANT, subject="synthetic-actor")
+
+
+def current_schema(**overrides):
+    values = dict(tenant_id=TENANT, source_id="src-a", object_id="obj-a",
+                  source_revision=4, schema_fingerprint="fp-a")
+    values.update(overrides)
+    return CurrentSchemaEvidence(**values)
+
+
+def head(**overrides):
+    values = dict(tenant_id=TENANT, mapping_id="map-a", revision=3, state="approved")
+    values.update(overrides)
+    return MappingHead(**values)
 
 
 def evidence(**overrides):
@@ -27,7 +41,7 @@ def evidence(**overrides):
 def test_approved_lineage_retains_provenance_and_deduplicates_replay():
     item = evidence()
     edges = materialize_lineage((item, item), scope=SCOPE,
-                                current_revisions={("src-a", "obj-a"): (4, "fp-a")})
+                                current_schemas=(current_schema(),), mapping_heads=(head(),))
     assert len(edges) == 1
     assert edges[0].state is LineageState.EFFECTIVE
     assert edges[0].evidence.approved_by == "actor-a"
@@ -36,14 +50,44 @@ def test_approved_lineage_retains_provenance_and_deduplicates_replay():
 
 def test_unapproved_mapping_is_not_effective_lineage():
     edges = materialize_lineage((evidence(state="suggested"),), scope=SCOPE,
-                                current_revisions={("src-a", "obj-a"): (4, "fp-a")})
+                                current_schemas=(current_schema(),), mapping_heads=(head(),))
     assert edges == ()
 
 
 def test_revision_or_fingerprint_drift_marks_historical_edge_stale():
     edges = materialize_lineage((evidence(),), scope=SCOPE,
-                                current_revisions={("src-a", "obj-a"): (5, "fp-b")})
+                                current_schemas=(current_schema(source_revision=5, schema_fingerprint="fp-b"),),
+                                mapping_heads=(head(),))
     assert edges[0].state is LineageState.STALE
+
+
+def test_approved_historical_revision_is_stale_after_child_exists():
+    old = evidence(mapping_revision=3)
+    child_head = head(revision=4)
+    edges = materialize_lineage((old,), scope=SCOPE,
+                                current_schemas=(current_schema(),), mapping_heads=(child_head,))
+    assert edges[0].state is LineageState.STALE
+
+
+def test_conflicting_duplicate_provenance_is_rejected_not_last_write_wins():
+    with pytest.raises(ValueError, match="conflicting duplicate lineage"):
+        materialize_lineage((evidence(), evidence(schema_fingerprint="fp-other")),
+                            scope=SCOPE, current_schemas=(current_schema(),),
+                            mapping_heads=(head(),))
+
+
+def test_conflicting_current_schema_facts_are_rejected():
+    with pytest.raises(ValueError, match="conflicting current schema"):
+        materialize_lineage((evidence(),), scope=SCOPE,
+                            current_schemas=(current_schema(), current_schema(schema_fingerprint="fp-new")),
+                            mapping_heads=(head(),))
+
+
+def test_foreign_tenant_current_revision_evidence_is_denied():
+    with pytest.raises(AuthorizationDenied):
+        materialize_lineage((evidence(),), scope=SCOPE,
+                            current_schemas=(current_schema(tenant_id=OTHER),),
+                            mapping_heads=(head(),))
 
 
 @pytest.mark.parametrize("observation,fingerprint", [
@@ -71,7 +115,8 @@ def test_unchanged_schema_has_no_impact_and_distinct_target_edges_survive():
                                   previous_fingerprint="fp-a", observation=ObservationState.PRESENT,
                                   observed_fingerprint="fp-a")
     edges = materialize_lineage(cases, scope=SCOPE,
-                                current_revisions={("src-a", "obj-a"): (4, "fp-a")})
+                                current_schemas=(current_schema(),),
+                                mapping_heads=(head(), head(mapping_id="map-b", revision=1),))
     assert impact.affected_mapping_ids == ()
     assert len(edges) == 2
 
@@ -79,4 +124,4 @@ def test_unchanged_schema_has_no_impact_and_distinct_target_edges_survive():
 def test_cross_tenant_evidence_fails_closed_without_disclosing_it():
     with pytest.raises(AuthorizationDenied):
         materialize_lineage((evidence(tenant_id=OTHER, target_id="foreign-metric"),),
-                            scope=SCOPE, current_revisions={})
+                            scope=SCOPE, current_schemas=(), mapping_heads=())

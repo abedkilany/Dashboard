@@ -46,6 +46,27 @@ class MappingEvidence:
 
 
 @dataclass(frozen=True, slots=True)
+class CurrentSchemaEvidence:
+    """Tenant-qualified current catalog state supplied by discovery."""
+
+    tenant_id: UUID
+    source_id: str
+    object_id: str
+    source_revision: int
+    schema_fingerprint: str
+
+
+@dataclass(frozen=True, slots=True)
+class MappingHead:
+    """Tenant-qualified latest revision/state for an immutable mapping."""
+
+    tenant_id: UUID
+    mapping_id: str
+    revision: int
+    state: str
+
+
+@dataclass(frozen=True, slots=True)
 class LineageEdge:
     evidence: MappingEvidence
     state: LineageState
@@ -71,24 +92,55 @@ def _check_scope(scope: TenantScope, tenant_id: UUID) -> None:
 
 def materialize_lineage(
     evidence: tuple[MappingEvidence, ...], *, scope: TenantScope,
-    current_revisions: dict[tuple[str, str], tuple[int, str]],
+    current_schemas: tuple[CurrentSchemaEvidence, ...],
+    mapping_heads: tuple[MappingHead, ...],
 ) -> tuple[LineageEdge, ...]:
-    """Return deduplicated edges; only approved evidence is effective.
+    """Return deduplicated edges; only the current approved revision is effective.
 
-    ``current_revisions`` maps (source_id, object_id) to the current source
-    revision and fingerprint. Its provider must be tenant scoped.
+    Both catalog state and mapping heads carry tenant identity and are checked
+    here rather than relying on an unqualified caller-provided dictionary.
     """
+    schemas = _unique_by_identity(
+        current_schemas, lambda value: (value.tenant_id, value.source_id, value.object_id),
+        "conflicting current schema evidence",
+    )
+    heads = _unique_by_identity(
+        mapping_heads, lambda value: (value.tenant_id, value.mapping_id),
+        "conflicting mapping head evidence",
+    )
+    for value in (*current_schemas, *mapping_heads):
+        _check_scope(scope, value.tenant_id)
     edges: dict[tuple[object, ...], LineageEdge] = {}
     for item in evidence:
         _check_scope(scope, item.tenant_id)
         if item.state != "approved":
             continue
-        current = current_revisions.get((item.source_id, item.object_id))
-        state = LineageState.EFFECTIVE if current == (item.source_revision, item.schema_fingerprint) else LineageState.STALE
+        schema = schemas.get((item.tenant_id, item.source_id, item.object_id))
+        head = heads.get((item.tenant_id, item.mapping_id))
+        state = LineageState.EFFECTIVE if (
+            schema is not None
+            and (schema.source_revision, schema.schema_fingerprint)
+                == (item.source_revision, item.schema_fingerprint)
+            and head is not None and head.revision == item.mapping_revision
+            and head.state == "approved"
+        ) else LineageState.STALE
         key = (item.tenant_id, item.source_id, item.source_revision, item.object_id,
                item.field_id, item.mapping_id, item.mapping_revision, item.target_id)
-        edges[key] = LineageEdge(item, state)
+        edge = LineageEdge(item, state)
+        if key in edges and edges[key].evidence != item:
+            raise ValueError("conflicting duplicate lineage provenance")
+        edges[key] = edge
     return tuple(edges[key] for key in sorted(edges, key=lambda key: tuple(map(str, key))))
+
+
+def _unique_by_identity(values, key_for, error: str):
+    indexed = {}
+    for value in values:
+        key = key_for(value)
+        if key in indexed and indexed[key] != value:
+            raise ValueError(error)
+        indexed[key] = value
+    return indexed
 
 
 def schema_change_impact(
@@ -107,7 +159,10 @@ def schema_change_impact(
                 and (item.source_revision != source_revision
                      or observation != ObservationState.PRESENT
                      or observed_fingerprint != previous_fingerprint)):
-            affected[(item.mapping_id, item.mapping_revision, item.target_id)] = item
+            key = (item.mapping_id, item.mapping_revision, item.target_id)
+            if key in affected and affected[key] != item:
+                raise ValueError("conflicting duplicate impact provenance")
+            affected[key] = item
     mappings = tuple(sorted({entry.mapping_id for entry in affected.values()}))
     targets = tuple(sorted({entry.target_id for entry in affected.values()}))
     return SchemaImpact(scope.tenant_id, source_id, source_revision, object_id,
