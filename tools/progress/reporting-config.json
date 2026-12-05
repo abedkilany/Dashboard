@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "repository": "abedkilany/Dashboard",
+  "report_registry_issue": 10,
+  "scope_path": "docs/roadmap/scope-v1.json",
+  "active_mission_id": "W02",
+  "mission_history": [
+    {
+      "id": "W01-FINAL",
+      "parent_issue": 11,
+      "active_phase_ids": ["P01"],
+      "report_scope_id": "W01-FINAL"
+    },
+    {
+      "id": "W02",
+      "parent_issue": 50,
+      "active_phase_ids": ["P02", "P07"],
+      "report_scope_id": "W02"
+    }
+  ],
+  "stacked_pr_bases": ["integration/w01-foundation"],
+  "integration_pr_numbers": [21]
+}

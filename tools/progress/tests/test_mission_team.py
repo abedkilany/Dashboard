@@ -9,6 +9,9 @@ NOW=1796452800000
 T1="2026-12-05T06:00:00Z"
 T2="2026-12-05T06:10:00Z"
 T3="2026-12-05T06:20:00Z"
+CONFIG={"active_mission_id":"W02","mission_history":[{"id":"W01-FINAL","parent_issue":11,"active_phase_ids":["P01"],"report_scope_id":"W01-FINAL"},
+                          {"id":"W02","parent_issue":50,"active_phase_ids":["P02","P07"],"report_scope_id":"W02"}]}
+W01_CONFIG={**CONFIG,"active_mission_id":"W01-FINAL"}
 
 def worker(scope,worker_id,task,status,stamp):
     return dict(type="worker",scope_id=scope,worker_id=worker_id,task_id=task,status=status,timestamp_utc=stamp)
@@ -18,14 +21,14 @@ class MissionTests(unittest.TestCase):
     def test_old_cloud_workers_do_not_appear_in_active_roster(self):
         rows=[worker("DASHBOARD-DEV-v1","old","P01-T03-L01","delivered",T3),
               checkpoint("W01-FINAL",T1),worker("W01-FINAL","new","W01F-W1","in_progress",T2)]
-        workers,events,activity=p.team(rows,[],{},NOW)
+        workers,events,activity=p.team(rows,NOW,W01_CONFIG)
         self.assertEqual([w["worker_id"] for w in workers],["new"])
         self.assertEqual(len(events),2)
         self.assertEqual(activity["managerCheckpoint"]["status"],"active")
     def test_review_checkpoint_without_mission_inherits_active_mission(self):
         rows=[checkpoint("W01-FINAL",T1),dict(type="manager_checkpoint",timestamp_utc=T2,status="integrated_pending_final_review"),
               worker("W01-FINAL","new","W01F-W1","in_progress",T2)]
-        m=p.mission_state(rows,NOW)
+        m=p.mission_state(rows,NOW,W01_CONFIG)
         self.assertEqual(m["id"],"W01-FINAL")
         self.assertEqual(m["checkpoint_status"],"integrated_pending_final_review")
     def test_assignment_counts_deduplicate_revisions_and_exclude_old_scope(self):
@@ -33,14 +36,30 @@ class MissionTests(unittest.TestCase):
               worker("W01-FINAL","new","W01F-W1","reviewed",T2),
               worker("W01-FINAL","new","W01F-W2","assigned",T3),
               worker("DASHBOARD-DEV-v1","old","P01-T03-L01","delivered",T3)]
-        m=p.mission_state(rows,NOW)
+        m=p.mission_state(rows,NOW,W01_CONFIG)
         self.assertEqual((m["delivered"],m["registered"]),(1,2))
     def test_explicit_new_mission_switches_roster(self):
         rows=[checkpoint("W01-FINAL",T1),worker("W01-FINAL","old","W01F-W1","delivered",T2),
               checkpoint("W02",T3),worker("W02","new","W02-W1","in_progress",T3)]
-        workers,_,activity=p.team(rows,[],{},NOW)
+        workers,_,activity=p.team(rows,NOW,CONFIG)
         self.assertEqual([w["worker_id"] for w in workers],["new"])
         self.assertEqual(activity["mission"]["id"],"W02")
     def test_terminal_checkpoint_does_not_claim_manager_active(self):
         rows=[checkpoint("W01-FINAL",T1),checkpoint("W01-FINAL",T2,"completed")]
-        self.assertEqual(p.team(rows,[],{},NOW)[2]["managerCheckpoint"]["status"],"cleared")
+        self.assertEqual(p.team(rows,NOW,W01_CONFIG)[2]["managerCheckpoint"]["status"],"cleared")
+    def test_config_routes_w02_to_p02_and_security_prerequisite_p07(self):
+        rows=[checkpoint("W01-FINAL",T1),checkpoint("W02",T2)]
+        m=p.mission_state(rows,NOW,CONFIG)
+        self.assertEqual((m["parent_issue"],m["active_phase_ids"]),(50,["P02","P07"]))
+    def test_owner_decision_and_checkpoint_status_are_distinct(self):
+        rows=[checkpoint("W02",T1,"owner_decision_required"),
+              dict(type="owner_request",request_id="DEC-1",status="open",timestamp_utc=T1,evidence="https://github.com/abedkilany/Dashboard/issues/50#issuecomment-2")]
+        m=p.mission_state(rows,NOW,CONFIG)
+        self.assertEqual(m["status"],"owner_decision")
+        self.assertEqual(m["owner_decisions"][0]["request_id"],"DEC-1")
+    def test_pending_lead_review_is_not_completed(self):
+        rows=[checkpoint("W02",T1,"awaiting_lead_review")]
+        self.assertEqual(p.mission_state(rows,NOW,CONFIG)["status"],"pending_lead_review")
+    def test_late_historical_checkpoint_does_not_displace_active_mission(self):
+        rows=[checkpoint("W02",T1),checkpoint("W01-FINAL",T3,"integrated_pending_final_review")]
+        self.assertEqual(p.mission_state(rows,NOW,CONFIG)["id"],"W02")

@@ -13,7 +13,8 @@ REF = re.compile(r"^integration/[A-Za-z0-9][A-Za-z0-9._/-]*$")
 NOTE = re.compile(r"^" + re.escape(WEB) + r"issues/(\d+)#issuecomment-(\d+)$")
 REPORTING = {".github/workflows/owner-inbox.yml", "tools/progress/publish_owner_inbox.py",
              "tools/progress/publish_project_state.py", "tools/progress/tests/test_owner_inbox_publisher.py",
-             "tools/progress/tests/test_project_state_publisher.py", "tools/progress/tests/test_mission_team.py"}
+             "tools/progress/reporting-config.json", "tools/progress/tests/test_project_state_publisher.py",
+             "tools/progress/tests/test_mission_team.py"}
 EXT = {".py", ".dart", ".js", ".mjs", ".ts", ".tsx", ".sql", ".java", ".kt", ".swift", ".go", ".rs", ".cpp", ".c", ".h"}
 TEXT = EXT | {".md", ".json", ".yaml", ".yml", ".toml", ".ini", ".txt", ".html", ".css", ".arb", ".lock"}
 
@@ -22,8 +23,9 @@ def ms():
     return int(dt.datetime.now(dt.timezone.utc).timestamp()*1000)
 
 
-def paged(path, token):
-    if path not in ("/issues?state=all&per_page=100", "/issues/10/comments?per_page=100", "/issues/11/comments?per_page=100"):
+def paged(path, token, allowed_comment_issues=(10,)):
+    allowed = {"/issues?state=all&per_page=100"} | {f"/issues/{n}/comments?per_page=100" for n in allowed_comment_issues}
+    if path not in allowed:
         raise ValueError("Unapproved metadata endpoint")
     out = []
     for page in range(1, 21):
@@ -78,6 +80,41 @@ def unchanged(old, head, get):
                     (not f.get("previous_filename") or f["previous_filename"] in REPORTING) for f in files))
 
 
+def valid_pr_base(base, head_repo, config, current_base_sha=None):
+    """Accept main or an explicitly configured stacked base at its current tip."""
+    ref = base.get("ref")
+    repo = (base.get("repo") or {}).get("full_name")
+    if repo != REPO or head_repo != REPO:
+        return False
+    if ref == "main":
+        return True
+    return (ref in config.get("stacked_pr_bases", [])
+            and SHA.fullmatch(str(current_base_sha)) is not None
+            and base.get("sha") == current_base_sha)
+
+
+def valid_reporting_config(config):
+    if not isinstance(config,dict):
+        return False
+    missions=config.get("mission_history")
+    ids=[m.get("id") for m in missions if isinstance(m,dict)] if isinstance(missions,list) else []
+    return (config.get("schema_version")=="1.0" and config.get("repository")==REPO
+            and config.get("report_registry_issue")==10 and config.get("scope_path")=="docs/roadmap/scope-v1.json"
+            and isinstance(missions,list) and len(ids)==len(missions) and len(ids)==len(set(ids))
+            and config.get("active_mission_id") in ids
+            and all(isinstance(m.get("id"),str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}",m["id"])
+                    and type(m.get("parent_issue")) is int and m["parent_issue"]>0
+                    and isinstance(m.get("active_phase_ids"),list)
+                    and all(re.fullmatch(r"P\d{2}",str(p)) for p in m["active_phase_ids"])
+                    and isinstance(m.get("report_scope_id"),str)
+                    and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}",m["report_scope_id"]) for m in missions)
+            and isinstance(config.get("stacked_pr_bases"),list)
+            and all(isinstance(b,str) and re.fullmatch(r"integration/[A-Za-z0-9][A-Za-z0-9._/-]*",b)
+                    and ".." not in b and "//" not in b for b in config["stacked_pr_bases"])
+            and isinstance(config.get("integration_pr_numbers"),list) and bool(config["integration_pr_numbers"])
+            and all(type(n) is int and n>0 for n in config["integration_pr_numbers"]))
+
+
 def valid_note(url, marker, leaf, sha, get):
     m = NOTE.fullmatch(str(url))
     if not m:
@@ -90,7 +127,7 @@ def valid_note(url, marker, leaf, sha, get):
             and has(leaf) is not None and has(sha) is not None)
 
 
-def reconcile(scope, rows, get):
+def reconcile(scope, rows, get, config=None):
     leaves = {l["id"]: l for p in scope["phases"] for l in p["leaves"]}
     if (scope.get("status") != "approved" or scope.get("approval", {}).get("state") != "approved"
         or len(leaves) != sum(len(p["leaves"]) for p in scope["phases"])
@@ -119,7 +156,16 @@ def reconcile(scope, rows, get):
             continue
         pr = get("/pulls/" + str(number))
         h = pr.get("head", {})
-        if pr.get("base", {}).get("ref") != "main" or (h.get("repo") or {}).get("full_name") != REPO:
+        base = pr.get("base", {})
+        review_config=config
+        if review_config is None:
+            cfg = get("/contents/tools/progress/reporting-config.json?ref=main")
+            review_config = json.loads(base64.b64decode(cfg["content"]))
+        base_ref = base.get("ref")
+        base_head = None
+        if base_ref != "main":
+            base_head = get("/branches/" + urllib.parse.quote(str(base_ref), safe="")).get("commit", {}).get("sha")
+        if not valid_pr_base(base, (h.get("repo") or {}).get("full_name"), review_config, base_head):
             warnings.append("Pull request identity mismatch: " + leaf)
             continue
         head = h.get("sha")
@@ -205,23 +251,27 @@ def inventory(sha, get, prior=None):
     return out
 
 
-def mission_state(rows, now):
-    """Explicit mission activation governs the active roster; older clouds are history."""
+def mission_state(rows, now, config=None):
+    """A registered mission's structured checkpoint governs its roster and phase route."""
+    registered = {m["id"]: m for m in (config or {}).get("mission_history", [])}
+    active_id=(config or {}).get("active_mission_id")
     checkpoints=sorted((r for r in rows if r.get("type")=="manager_checkpoint"),
                        key=lambda r:timestamp(r["timestamp_utc"]))
     current=None
     for r in checkpoints:
         name=r.get("mission") or r.get("scope_id")
-        if isinstance(name,str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}",name) and name!="DASHBOARD-DEV-v1":
-            if not current or current["id"]!=name:
+        if isinstance(name,str) and name in registered and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}",name):
+            if name==active_id and (not current or current["id"]!=name):
                 current={"id":name,"activated_at":r["timestamp_utc"],"checkpoint":r,"expected_workers":3}
-            else:
+            elif name==active_id:
                 current["checkpoint"]=r
         elif current and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"]):
             current["checkpoint"]=r
     if not current:
         return None
-    scoped=[r for r in rows if r.get("type")=="worker" and r.get("scope_id")==current["id"]
+    route=registered.get(current["id"],{})
+    report_scope=route.get("report_scope_id",current["id"])
+    scoped=[r for r in rows if r.get("type")=="worker" and r.get("scope_id")==report_scope
             and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])]
     # Task totals describe recorded assignments, not a fixed completion denominator.
     assignments=latest(scoped,"worker","task_id")
@@ -230,47 +280,57 @@ def mission_state(rows, now):
     current.update({"checkpoint_status":cp.get("status","unknown"),"at":cp["timestamp_utc"],
                     "evidence":cp.get("evidence"),"registered":len(assignments),
                     "delivered":sum(r.get("status") in terminal for r in assignments.values()),
-                    "tasks":[{"id":r["task_id"],"status":r.get("status"),"worker_id":r.get("worker_id"),
-                              "at":r["timestamp_utc"],"evidence":r.get("evidence")}
+                    "tasks":[{"id":r["task_id"],"status":r.get("status"),"stage":(
+                                  "registered" if r.get("status") in ("assigned","registered") else
+                                  "active" if r.get("status")=="in_progress" else
+                                  "blocked" if r.get("status")=="blocked" else
+                                  "owner_decision" if r.get("status") in ("owner_decision","owner_decision_required","decision_required") else
+                                  "completed" if r.get("status")=="completed" else
+                                  "pending_lead_review" if r.get("status") in ("delivered","reviewed","pending_lead_review","awaiting_lead_review") else "unclassified"),
+                              "worker_id":r.get("worker_id"),
+                              "at":r["timestamp_utc"],"timestamp_utc":r["timestamp_utc"],"evidence":r.get("evidence")}
                              for r in assignments.values()],
                     "blockers":cp.get("blockers",[]) if isinstance(cp.get("blockers"),list) else [],
                     "integration_ref":cp.get("integration_ref"),"integration_sha":cp.get("integration_sha"),
                     "fresh":0<=now-int(timestamp(cp["timestamp_utc"])*1000)<=7200000})
+    current["parent_issue"]=route.get("parent_issue")
+    current["active_phase_ids"]=route.get("active_phase_ids",[])
+    status=current["checkpoint_status"]
+    current["status"]=("completed" if status in ("completed","cleared","final_delivered","final_delivery") else
+                        "blocked" if status in ("blocked","paused") else
+                        "pending_lead_review" if status in ("awaiting_lead_review","ready_for_lead_review","integrated_pending_final_review") else
+                        "owner_decision" if status in ("owner_decision_required","decision_required") else
+                        "active" if current["fresh"] else "registered")
+    current["owner_decisions"]=[{k:r[k] for k in ("request_id","status","summary","summary_ar","issue_number","timestamp_utc","evidence") if k in r}
+                                 for r in latest(rows,"owner_request","request_id").values() if r.get("status")=="open"]
+    current["history"]=[{"mission":r.get("mission") or r.get("scope_id"),"status":r.get("status"),
+                          "timestamp_utc":r.get("timestamp_utc"),"evidence":r.get("evidence")}
+                         for r in checkpoints if (r.get("mission") or r.get("scope_id")) in registered]
     return current
 
 
-def team(rows, mission, progress, now):
+def team(rows, now, config=None):
     allowed={"scope_id","worker_id","task_id","status","timestamp_utc","assigned_at_utc","delivered_at_utc","evidence"}
-    current=mission_state(rows,now)
-    scoped=[r for r in rows if r.get("scope_id")==current["id"] and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])] if current else rows
+    registered={m["id"]:m for m in (config or {}).get("mission_history",[])}
+    current=mission_state(rows,now,config)
+    route=registered.get(current["id"],{}) if current else {}
+    report_scope=route.get("report_scope_id",current["id"]) if current else None
+    scoped=[r for r in rows if r.get("scope_id")==report_scope and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])] if current else rows
     workers=[{k:v for k,v in r.items() if k in allowed} for r in latest(scoped,"worker","worker_id").values()]
     events=[{k:v for k,v in r.items() if k in allowed} for r in rows if r.get("type")=="worker"]
     cp=None
-    for c in sorted(mission,key=lambda x:x.get("created_at","")):
-        if c.get("user",{}).get("login")!="abedkilany":
-            continue
-        body=c.get("body","")
-        at=timestamp(c.get("created_at"))
-        if at is None:
-            continue
-        m=re.search(r"(?im)^\s*(?:[-*]\s*)?\*{0,2}Manager active\*{0,2}:\*{0,2}\s*\x60?(none|clear|P\d{2}-T\d{2}-L\d{2})\x60?\s*$",body)
-        if m and re.search(r"(?im)^#{1,4}\s+W\d+\s+manager checkpoint\b",body):
-            value=m[1]
-            cp={"task_id":None if value.lower() in ("none","clear") else value,
-                "status":"cleared" if value.lower() in ("none","clear") else "active","at":int(at*1000),"url":c["html_url"]}
-        elif ("MANAGER REVIEW: REVIEWED" in body and re.search(r"(?i)(?:authoritative|final)\s+W01\s+(?:final\s+|review\s+)?snapshot",body)
-              and all("P01-T%02d-L01"%i in body for i in range(3,10))
-              and progress["phases"][0]["implemented"]==progress["phases"][0]["total"]
-              and len(workers)==3 and all(w["status"] in ("delivered","reviewed") for w in workers)):
-            cp={"task_id":None,"status":"cleared","at":int(at*1000),"url":c["html_url"]}
     if current:
-        terminal={"completed","cleared","delivered","awaiting_lead_review","ready_for_lead_review","final_delivery","final_delivered"}
+        terminal={"completed","cleared","delivered","final_delivery","final_delivered"}
         status=current["checkpoint_status"]
         cp={"task_id":current["id"] if status not in terminal else None,
             "status":"cleared" if status in terminal else "active" if current["fresh"] else "expired",
             "at":int(timestamp(current["at"])*1000),"url":current["evidence"]}
         if status in ("blocked","paused"):
             cp["status"]=status
+        elif status in ("awaiting_lead_review","ready_for_lead_review","integrated_pending_final_review"):
+            cp["status"]="pending_lead_review"
+        elif status in ("owner_decision_required","decision_required"):
+            cp["status"]="owner_decision"
     if cp and cp["status"]=="active" and now-cp["at"]>7200000:
         cp={**cp,"task_id":None,"status":"expired"}
     return workers,events,{"managerCheckpoint":cp,"currentTaskId":cp["task_id"] if cp and cp["status"]=="active" else None,"mission":current}
@@ -278,21 +338,28 @@ def team(rows, mission, progress, now):
 
 def queue(scope, progress, workers, activity, now):
     ev={r["leaf_id"]:r for r in progress["evidence"]}
-    tasks,counts=[],dict.fromkeys(("accepted","implemented","reviewed","delivered","blocked","ready","in_progress","planned","stale"),0)
+    task_reports=activity.get("mission",{}).get("tasks") or workers
+    tasks,counts=[],dict.fromkeys(("completed","pending_lead_review","blocked","owner_decision","registered","active","ready","planned","stale"),0)
     for p in scope["phases"]:
         for l in p["leaves"]:
             ident=l["id"]
-            w=max((w for w in workers if w.get("task_id")==ident),key=lambda x:timestamp(x["timestamp_utc"]),default=None)
-            fresh=bool(w and now-int(timestamp(w["timestamp_utc"])*1000)<=7200000)
+            w=max((w for w in task_reports if w.get("task_id",w.get("id"))==ident),
+                  key=lambda x:timestamp(x.get("timestamp_utc",x.get("at"))),default=None)
+            report_at=w.get("timestamp_utc",w.get("at")) if w else None
+            fresh=bool(w and 0<=now-int(timestamp(report_at)*1000)<=7200000)
             unmet=[d for d in l.get("depends_on",[]) if d not in ev]
             if ident in ev:
-                status="accepted" if ev[ident].get("accepted") else "implemented"
+                status="completed" if ev[ident].get("accepted") else "pending_lead_review"
+            elif fresh and w.get("status") in ("owner_decision","owner_decision_required","decision_required"):
+                status="owner_decision"
             elif fresh and w.get("status")=="blocked":
                 status="blocked"
-            elif fresh and w.get("status") in ("assigned","in_progress") or activity.get("currentTaskId")==ident:
-                status="blocked" if unmet else "in_progress"
-            elif fresh and w.get("status") in ("reviewed","delivered"):
-                status="delivered"
+            elif fresh and w.get("status") in ("assigned","registered"):
+                status="registered"
+            elif (fresh and w.get("status")=="in_progress") or activity.get("currentTaskId")==ident:
+                status="blocked" if unmet else "active"
+            elif fresh and w.get("status") in ("implemented","reviewed","delivered","pending_lead_review","awaiting_lead_review"):
+                status="pending_lead_review"
             elif unmet or p["id"]!="P01":
                 status="planned"
             elif w and not fresh:
@@ -302,7 +369,7 @@ def queue(scope, progress, workers, activity, now):
             counts[status]+=1
             tasks.append({"id":ident,"phase_id":p["id"],"phase_name":p["name"],"points":l["points"],"status":status,
                           "worker_ids":[w["worker_id"]] if w else [],"worker_stale":bool(w and not fresh and w.get("status") in ("assigned","in_progress")),
-                          "report_time":w.get("timestamp_utc") if w else None,"report_url":w.get("evidence") if w else ev.get(ident,{}).get("evidence"),"unmet_dependencies":unmet})
+                          "report_time":report_at,"report_url":w.get("evidence") if w else ev.get(ident,{}).get("evidence"),"unmet_dependencies":unmet})
     return {"scope_id":scope["scope_id"],"tasks":tasks,"counts":counts,"manager_task_id":activity.get("currentTaskId")}
 
 
@@ -319,12 +386,15 @@ def main():
     target=get(endpoint+"?ref="+urllib.parse.quote(BRANCH,safe=""))
     previous=json.loads(base64.b64decode(target["content"]))
     main_sha=get("/branches/main")["commit"]["sha"]
-    scope=json.loads(base64.b64decode(get("/contents/docs/roadmap/scope-v1.json?ref="+main_sha)["content"]))
+    config_blob=get("/contents/tools/progress/reporting-config.json?ref="+main_sha)
+    config=json.loads(base64.b64decode(config_blob["content"]))
+    if not valid_reporting_config(config):
+        raise ValueError("Invalid reporting configuration")
+    scope=json.loads(base64.b64decode(get("/contents/"+config["scope_path"]+"?ref="+main_sha)["content"]))
     issues=paged("/issues?state=all&per_page=100",token)
-    comments=paged("/issues/10/comments?per_page=100",token)
-    mission=paged("/issues/11/comments?per_page=100",token)
+    comments=paged("/issues/10/comments?per_page=100",token,(10,))
     rows=records(comments)
-    progress,warnings=reconcile(scope,rows,get)
+    progress,warnings=reconcile(scope,rows,get,config)
     reconciliation_pending=bool(warnings)
     now=ms()
     old=(previous.get("state") or {}).get("telemetry",{})
@@ -334,7 +404,7 @@ def main():
         progress=old["progress"]
         progress_at=old.get("timestamps",{}).get("progress",0)
         warnings.append("Prior progress retained; current integration requires renewed review")
-    workers,events,activity=team(rows,mission,progress,now)
+    workers,events,activity=team(rows,now,config)
     def clean(kind,key,fields):
         return [{k:v for k,v in r.items() if k in fields} for r in latest(rows,kind,key).values()]
     registry={"workers":workers,"workerEvents":events,
@@ -343,7 +413,8 @@ def main():
               "incidents":clean("incident","incident_id",{"incident_id","summary","status","evidence","timestamp_utc"}),
               "runReports":sum(r["type"]=="test_run" for r in rows),"verifiedExecuted":None,"verifiedPassed":None,"verifiedFailed":None}
     inv={}
-    for key,ref in (("main",main_sha),("preview",get("/pulls/9")["head"]["sha"]),("integration",get("/pulls/21")["head"]["sha"])):
+    integration_pr=config.get("integration_pr_numbers",[21])[0]
+    for key,ref in (("main",main_sha),("preview",get("/pulls/9")["head"]["sha"]),("integration",get("/pulls/"+str(integration_pr))["head"]["sha"])):
         try:
             inv[key]=inventory(ref,get,old.get(key))
         except Exception:
