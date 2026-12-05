@@ -4,8 +4,8 @@ Authored specification only. These steps were not executed. Owner authorization
 is required before any build, container startup, smoke check, or other
 validation. Use a disposable project name and synthetic-only data.
 
-The guarded proposal target SHA is pending W3 manager integration; the
-pre-W3 code/test snapshot was
+The guarded proposal target is the integrated code/test SHA
+`be8347a2db060a9ddbcf00b72ba10aba4cb7d50f`. The pre-W3 source snapshot was
 `d44284269262c1c5fef82e8dd03d29f14ee0d48a`. The harness checks the generated
 healthy and unhealthy Compose project names for existing containers, volumes,
 and networks by Compose project label before it takes cleanup ownership or
@@ -43,7 +43,7 @@ After personal, explicit owner authorization for this exact smoke suite and a
 full commit SHA, run from the repository root without shell tracing or `bash -x`:
 
 ```sh
-tests/containers/run-smoke.sh --authorized-sha <FULL_FINAL_INTEGRATION_SHA>
+tests/containers/run-smoke.sh --authorized-sha be8347a2db060a9ddbcf00b72ba10aba4cb7d50f
 ```
 
 The harness rejects a different or dirty checkout, verifies the documented
