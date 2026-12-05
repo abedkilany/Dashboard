@@ -90,6 +90,7 @@ test("Arabic owner view exposes mission status and recorded-task ratio separatel
     index.indexOf('id="owner-mission-section"'),
     index.indexOf('id="owner-manager-tile"'),
     index.indexOf('id="owner-blocker-section"'),
+    index.indexOf('id="owner-tasks"'),
   ];
   assert.ok(sectionOrder.every((position, i) => position >= 0 && (i === 0 || position > sectionOrder[i - 1])));
   assert.match(index, /لوحة إدارة المشروع · V4\.3\.1/);
@@ -99,7 +100,18 @@ test("Arabic owner view exposes mission status and recorded-task ratio separatel
   assert.match(index, /id="owner-mission-note"/);
   assert.match(index, /id="owner-mission-tasks"/);
   assert.doesNotMatch(index, /class="mission-status-panel"/);
+  assert.match(index, /html\[dir=rtl\] body\{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;line-height:1\.65\}/);
+  assert.match(index, /main\{max-width:1040px;padding:18px 16px 48px\}/);
+  assert.match(index, /\.owner-section\{padding:17px;margin:14px 0;border:1px solid var\(--border\);border-radius:16px;background:var\(--panel\)\}/);
   assert.match(ownerView, /missionModel\(t\.activity\?\.mission,now\)/);
+  assert.match(ownerView, /integrated_pending_review:"متكاملة، بانتظار المراجعة"/);
+  assert.match(ownerView, /integrated_pending_final_review:"متكاملة، بانتظار المراجعة النهائية"/);
+  assert.match(ownerView, /integration_foundation:"التكامل والأساس"/);
+  assert.match(ownerView, /progress_dashboard:"لوحة التقدم"/);
+  assert.match(ownerView, /acceptance_readiness:"جاهزية القبول"/);
+  assert.match(ownerView, /\["delivered","reviewed","completed"\]/);
+  assert.match(ownerView, /completed:"مكتملة"/);
+  assert.match(ownerView, /\["accepted","implemented","completed","done"\]/);
   assert.match(ownerView, /put\("owner-mission-count",mission\?mission\.delivered\+" \/ "\+mission\.registered/);
   assert.match(ownerView, /mission\.reportedDelivered!==mission\.delivered/);
   assert.match(ownerView, /روابط أدلة المدير/);
