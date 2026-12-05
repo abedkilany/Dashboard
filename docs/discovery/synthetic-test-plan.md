@@ -8,13 +8,13 @@ Status: authored test specifications; NOT_RUN. Scope: P03-T05-L01, an integratio
 |---|---|---|
 | DISC-01 | T01 discovery | Enumerate the fixture schema with deterministic object ordering and stable metadata; no source values appear in schema-only output. |
 | DISC-02 | T01 paging/filter | Page size 1 then continuation yields each object once; filter match and no-match are deterministic; reject page size 1001. |
-| DISC-03 | T01 resource bounds | Synthetic 10,001-row request is capped at 10,000; payload at/over 10 MiB fails closed; a request deadline at 10s returns timeout and releases/cancels work. These assert limits, they do not measure performance. |
+| DISC-03 | T01 resource bounds | Synthetic 10,001-row request is capped at 10,000; payload exactly 10 MiB is accepted by the cap and payload over 10 MiB fails closed; a request deadline at 10s returns timeout and releases/cancels work. These assert limits, they do not measure performance. |
 | MAP-01 | T02 approval | Proposed mapping is inactive until explicit authorized approval; approved version is auditable and revisioned. |
 | MAP-02 | T02 authorization | Unauthenticated, wrong-tenant, read-only source identity, and non-owner approval attempts cannot approve or mutate mappings; return stable denial codes. |
 | REC-01 | T03 reconciliation | Missing, changed, ambiguous, unavailable, null, and numeric zero remain distinct; no inferred business meaning from names. |
 | REC-02 | T03 revision/drift | Same revision is idempotent; stale revision conflicts; changed source schema marks mapping stale and blocks use pending review/reapproval. |
 | LIN-01 | T04 lineage | Mapping records source object/column, discovery revision, mapping revision and approval provenance; drift impact identifies affected derived fields. |
-| SEC-01 | T01–T04 boundaries | Tenant A cannot list/read/approve Tenant B discovery or mapping objects, including guessed IDs and continuation tokens; no cross-tenant metadata leakage. |
+| SEC-01 | T01–T04 boundaries | Tenant A cannot list/read/approve Tenant B discovery or mapping objects, including guessed IDs and continuation tokens; metadata grants and row policy deny unauthorized objects/rows. Tests distinguish unsupported from absent metadata and missing from numeric zero; no automatic approval or cross-tenant leakage. |
 | E2E-01 | T01–T04 integration | After dependencies reviewed: discover fixture, propose mapping, approve as owner, reconcile, inspect lineage; assert full revision/provenance chain and no source writes. |
 | E2E-02 | T01–T04 failures | Inject schema drift between discovery and approval, then stale revision and unavailable source; fail closed, preserve prior approved version and expose stable status. |
 

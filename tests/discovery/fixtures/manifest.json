@@ -11,12 +11,27 @@
     {"id": "actor-anonymous", "tenant_id": null, "role": "anonymous"}
   ],
   "schema_revision": 7,
+  "synthetic_schema": {
+    "engine_label": "synthetic-relational-v1",
+    "supported": true,
+    "objects": ["obj-accounts", "obj-events"],
+    "absent_object_id": "obj-not-present",
+    "unsupported_object_id": "obj-unsupported-kind",
+    "unsupported_kind": "materialized_view"
+  },
+  "metadata_grants": [
+    {"tenant_id": "tenant-alpha", "actor_id": "actor-alpha-owner", "object_id": "obj-accounts", "privileges": ["discover", "read_metadata", "approve_mapping"]},
+    {"tenant_id": "tenant-alpha", "actor_id": "actor-alpha-reader", "object_id": "obj-accounts", "privileges": ["discover", "read_metadata"]},
+    {"tenant_id": "tenant-alpha", "actor_id": "actor-alpha-owner", "object_id": "obj-events", "privileges": ["discover", "read_metadata", "approve_mapping"]},
+    {"tenant_id": "tenant-beta", "actor_id": "actor-beta-owner", "object_id": "obj-accounts", "privileges": ["discover", "read_metadata", "approve_mapping"]}
+  ],
+  "row_policy": {"tenant_scope_required": true, "ungranted_rows": "DENY"},
   "objects": [
     {"id": "obj-accounts", "name": "accounts", "columns": [{"name": "account_id", "type": "integer", "nullable": false}, {"name": "status", "type": "text", "nullable": true}, {"name": "balance", "type": "decimal", "nullable": true}]},
     {"id": "obj-events", "name": "events", "columns": [{"name": "event_id", "type": "integer", "nullable": false}, {"name": "account_id", "type": "integer", "nullable": false}, {"name": "occurred_at", "type": "timestamp", "nullable": false}]}
   ],
   "mapping": {"id": "map-account-balance", "source_object_id": "obj-accounts", "source_column": "balance", "target_key": "synthetic.metric.account_balance", "revision": 3, "status": "proposed", "approved_by": null},
   "edge_values": {"zero": 0, "null": null, "missing": "ABSENT", "ambiguous_candidates": ["obj-accounts.status", "obj-events.occurred_at"], "unavailable": "SOURCE_UNAVAILABLE"},
-  "resource_boundaries": {"deadline_seconds": 10, "max_rows": 10000, "max_payload_bytes": 10485760, "max_page_rows": 1000, "over_limit_rows": 10001, "over_limit_page_rows": 1001},
-  "expected_security": {"cross_tenant_discovery": "DENY", "cross_tenant_mapping_read": "DENY", "reader_approval": "DENY", "anonymous_access": "DENY"}
+  "resource_boundaries": {"deadline_seconds": 10, "max_rows": 10000, "max_payload_bytes_inclusive": 10485760, "payload_bytes_at_cap": 10485760, "payload_bytes_over_cap": 10485761, "max_page_rows": 1000, "over_limit_rows": 10001, "over_limit_page_rows": 1001},
+  "expected_security": {"cross_tenant_discovery": "DENY", "cross_tenant_mapping_read": "DENY", "reader_approval": "DENY", "anonymous_access": "DENY", "ungranted_metadata": "DENY", "unsupported_vs_absent": "DISTINCT", "auto_approval": "DENY", "missing_vs_zero": "DISTINCT"}
 }
