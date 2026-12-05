@@ -11,7 +11,7 @@ This proposal does not grant permission. The repository owner must personally au
 
 ## Source-inspected inventory and coverage
 
-Static source inspection counted 90 declaration forms at pre-W3 snapshot `d44284269262c1c5fef82e8dd03d29f14ee0d48a`; W3 changes an existing workflow-contract assertion and adds no declaration, so the source count remains 90: 2 Flutter + 6 API + 6 migration/RLS + 5 workflow contract + 36 progress Node + 35 progress Python. The count came from source declarations in the files listed below; no test discovery or execution was run. T06's six shell scenarios are not framework declarations. W10 retired obsolete browser-side reconciliation tests.
+Static source inspection counted 90 declaration forms at pre-W1 snapshot `d44284269262c1c5fef82e8dd03d29f14ee0d48a`; W1 adds three mission-team regressions, raising the source count to 93 at `f069e7e99785c2a786ccbf00968a846b45143902`. W3 changes an existing workflow-contract assertion and adds no declaration. The source inventory remains 93 at the W1 checkpoint: 2 Flutter + 6 API + 6 migration/RLS + 5 workflow contract + 36 progress Node + 38 progress Python. The count came from source declarations in the files listed below; no test discovery or execution was run. T06's six shell scenarios are not framework declarations. W10 retired obsolete browser-side reconciliation tests.
 
 | Area | Current source inventory | Evidence state |
 |---|---|---|
@@ -20,7 +20,7 @@ Static source inspection counted 90 declaration forms at pre-W3 snapshot `d44284
 | PostgreSQL migrations/RLS (`P01-T05-L01`) | 6 cases in `tests/test_metadata_migrations.py` | Authored and source-reviewed; `NOT_RUN`; requires guarded local PostgreSQL |
 | Workflow contract (`P01-T07-L01`) | 5 cases in `tools/ci/tests/manual-workflow.test.mjs` | Authored and source-reviewed; `NOT_RUN` |
 | Progress Node (`P01-T08-L01`) | 36 cases: `core.test.mjs` 4, `owner-inbox.test.mjs` 8, `owner-view.test.mjs` 8, `project-state.test.mjs` 6, `records.test.mjs` 2, `reporting-sources.test.mjs` 1, `ui-contract.test.mjs` 7 | Authored and source-reviewed; `NOT_RUN` |
-| Progress Python (`P01-T08-L01`) | 35 cases: `test_mission_team.py` 6, `test_owner_inbox_publisher.py` 10, `test_project_state_publisher.py` 16, `test_reporting_sources.py` 3 | Authored and source-reviewed; `NOT_RUN` |
+| Progress Python (`P01-T08-L01`) | 38 cases: `test_mission_team.py` 9, `test_owner_inbox_publisher.py` 10, `test_project_state_publisher.py` 16, `test_reporting_sources.py` 3 | Authored and source-reviewed; `NOT_RUN` |
 | Container baseline (`P01-T06-L01`) | C1–C6 in `docs/containers/SMOKE-TEST-SPEC.md` and guarded `tests/containers/run-smoke.sh`; unhealthy DB override at `tests/containers/compose-db-unhealthy.override.yaml` | Authored and source-reviewed procedure/harness; not a declaration suite; `NOT_RUN` |
 | T09 evidence readiness (`P01-T09-L01`) | Acceptance matrix, test plan, risk/debt register | W01 manager classifies test authoring as `not_applicable` for this documentation/readiness leaf because it introduces no product behavior. The manifest's `tests_required: null` remains unchanged; the manager classification is separate and does not attribute N/A to the manifest. |
 
