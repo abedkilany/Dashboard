@@ -4,6 +4,7 @@ const BASE="https://github.com/abedkilany/Dashboard/";
 const TASKS={"P01-T01":"تأسيس المشروع وقواعد العمل","P01-T02":"تصميم النظام وخارطة التطوير","P01-T03":"تجهيز Flutter","P01-T04":"تأسيس الخادم FastAPI","P01-T05":"قاعدة البيانات PostgreSQL","P01-T06":"تجهيز Docker","P01-T07":"منظومة الاختبارات اليدوية","P01-T08":"لوحة المتابعة والإحصاءات","P01-T09":"تكامل المرحلة الأولى"};
 const PHASES=["تأسيس المشروع","الاتصال بقواعد البيانات","اكتشاف البيانات وربطها","المزامنة والتحليل","المؤشرات والتحليلات","بناء لوحات الأعمال","الأمان والجودة","التكامل والنشر","الجاهزية النهائية"];
 const STATUS={accepted:"معتمدة نهائياً",implemented:"منجزة برمجياً",reviewed:"مراجعة برمجياً، غير مكتملة",in_progress:"قيد التنفيذ",assigned:"مكلّف بالعمل",delivered:"مسلّمة للمراجعة",blocked:"متوقفة بسبب عقبة",ready:"جاهزة للتنفيذ",planned:"بانتظار التبعيات",stale:"تقرير قديم",cleared:"أنهى التكليف الحالي",expired:"لا يوجد تقرير حديث",active:"قيد العمل",Open:"مفتوحة","Closed completed":"معتمدة نهائياً","Not scheduled":"غير مجدولة"};
+const MISSION_STATUS={active:"قيد التنفيذ",in_progress:"قيد التنفيذ",blocked:"متوقفة بسبب عقبة",paused:"موقوفة مؤقتاً",completed:"مكتملة",cleared:"مكتملة",delivered:"مسلّمة للمراجعة",awaiting_lead_review:"بانتظار المراجعة النهائية",ready_for_lead_review:"جاهزة للمراجعة النهائية",final_delivery:"تسليم نهائي",final_delivered:"تسليم نهائي",integrated_pending_final_review:"متكاملة، بانتظار المراجعة النهائية"};
 const freshMs=120*60*1000;
 const validTime=v=>typeof v==="number"?v:Date.parse(v||"");
 const isFresh=(v,now)=>Number.isFinite(validTime(v))&&now>=validTime(v)&&now-validTime(v)<=freshMs;
@@ -12,6 +13,14 @@ const date=v=>Number.isFinite(validTime(v))?new Intl.DateTimeFormat("ar-LB",{dat
 const status=v=>STATUS[v]||"حالة غير مؤكدة";
 const pct=(n,d)=>Number.isFinite(n)&&Number.isFinite(d)&&d>0?(100*n/d).toFixed(1)+"%":"—";
 const safe=url=>typeof url==="string"&&url.startsWith(BASE);
+function missionModel(m,now){
+ if(!m||typeof m!=="object"||Array.isArray(m)||typeof m.id!=="string"||!m.id||typeof m.checkpoint_status!=="string"||
+    !Number.isInteger(m.registered)||m.registered<0||!Number.isInteger(m.delivered)||m.delivered<0||m.delivered>m.registered)return null;
+ const fresh=m.fresh===true&&isFresh(m.at,now);
+ const tasks=(Array.isArray(m.tasks)?m.tasks:[]).filter(x=>["assigned","in_progress","blocked"].includes(x?.status)).map(x=>({id:String(x.id||""),status:x.status,worker:String(x.worker_id||""),at:x.at,url:safe(x.evidence)?x.evidence:null}));
+ const blockers=(Array.isArray(m.blockers)?m.blockers:[]).filter(x=>typeof x==="string"&&x.trim()).map(x=>x.slice(0,500));
+ return {id:String(m.id||""),status:MISSION_STATUS[m.checkpoint_status]||"حالة غير مؤكدة",fresh,freshness:fresh?"تقرير حديث":"آخر تقرير قديم أو غير مؤكد",at:m.at,url:safe(m.evidence)?m.evidence:null,delivered:m.delivered,registered:m.registered,ratio:m.registered?String(m.delivered)+" / "+String(m.registered)+" ("+pct(m.delivered,m.registered)+")":"0 / 0 (لا توجد مهام مسجلة)",tasks,blockers};
+}
 export function ownerModel(s,now=Date.now()){
  const t=s.telemetry||{},p=t.progress,q=t.queue,reg=t.registry||{},cp=t.activity?.managerCheckpoint;
  const issueTime=s.times?.issues,issueError=(s.errors||[]).some(e=>/issue/i.test(e));
@@ -30,11 +39,12 @@ export function ownerModel(s,now=Date.now()){
  const phase=p?.phases?.find(x=>x.id==="P01");
  const blockers=tasks.filter(x=>x.state==="blocked");
  const pendingReview=tasks.filter(x=>x.state==="implemented"||x.state==="delivered");
- return {p,phase,requests,decisionCurrent,recordsCurrent,manager,workers,active,tasks,blockers,pendingReview,progressAt:t.timestamps?.progress||t.observedAt,progressStale:t.progressReconciliationPending===true||!isFresh(t.timestamps?.progress||t.observedAt,now)||(t.errors||[]).some(e=>/progress|verification|scope|records/i.test(e)),reportedRuns:reg.runReports,verifiedExecuted:reg.verifiedExecuted,verifiedPassed:reg.verifiedPassed,verifiedFailed:reg.verifiedFailed,previewTests:t.integration?.tests,mainTests:t.main?.tests,scopeId:p?.scopeId,phases:p?.phases||[],dataAt:issueTime,errors:[...(s.errors||[]),...(t.errors||[])],flutter:t.flutterRelease};
+ return {p,phase,requests,decisionCurrent,recordsCurrent,manager,workers,active,tasks,blockers,pendingReview,mission:missionModel(t.activity?.mission,now),progressAt:t.timestamps?.progress||t.observedAt,progressStale:t.progressReconciliationPending===true||!isFresh(t.timestamps?.progress||t.observedAt,now)||(t.errors||[]).some(e=>/progress|verification|scope|records/i.test(e)),reportedRuns:reg.runReports,verifiedExecuted:reg.verifiedExecuted,verifiedPassed:reg.verifiedPassed,verifiedFailed:reg.verifiedFailed,previewTests:t.integration?.tests,mainTests:t.main?.tests,scopeId:p?.scopeId,phases:p?.phases||[],dataAt:issueTime,errors:[...(s.errors||[]),...(t.errors||[])],flutter:t.flutterRelease};
 }
 function node(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
 function anchor(label,url){const e=node(safe(url)?"a":"span",label);if(safe(url))e.href=url;return e}
 function line(name,value,cls,url){const e=node("div",null,"owner-row");e.append(anchor(name,url),node("span",value,cls||""));return e}
+function missionTaskLine(x){const e=node("li");e.append(anchor(x.id,x.url),node("span"," · "+x.worker+" · "+status(x.status),tone(x.status)));return e}
 function tone(v){return ["accepted","implemented","done"].includes(v)?"good":["blocked","stale","unknown"].includes(v)?"warn":["active","assigned","in_progress","ready"].includes(v)?"blue":"muted"}
 function put(id,text){const e=document.getElementById(id);if(e)e.textContent=text}
 function replace(id,...children){document.getElementById(id)?.replaceChildren(...children)}
@@ -49,6 +59,14 @@ export function renderOwnerInbox(state,now=Date.now()){
 export function renderOwner(s,now=Date.now()){
  const o=ownerModel(s,now),p=o.p,phase=o.phase;
  renderOwnerInbox(s.ownerInbox,now);
+ const mission=o.mission;
+ put("owner-mission-name",mission?"المهمة "+mission.id:"لا توجد مهمة مسجلة في التقرير");
+ put("owner-mission-status",mission?mission.status:"حالة المهمة غير متوفرة");
+ put("owner-mission-freshness",mission?mission.freshness+(mission.at?" · "+date(mission.at):""):"بانتظار تقرير مركزي يتضمن حالة المهمة");
+ put("owner-mission-ratio",mission?mission.ratio:"—");
+ const missionLink=document.getElementById("owner-mission-link");if(missionLink)missionLink.replaceChildren(mission?.url?anchor("فتح تقرير المهمة",mission.url):node("span","لا يوجد رابط تقرير","muted"));
+ replace("owner-mission-tasks",...(mission?.tasks.length?mission.tasks.map(missionTaskLine):[node("li",mission?(mission.fresh?"لا توجد مهام نشطة مسجلة حالياً.":"لا يمكن تأكيد المهام النشطة؛ آخر تقرير قديم."):"لا توجد بيانات مهمة متاحة.","muted")]));
+ replace("owner-mission-blockers",...(mission?.blockers.length?mission.blockers.map(x=>node("li",x,"warn")):[node("li",mission?(mission.fresh?"لا توجد عقبات مدونة في آخر نقطة تحقق.":"لا يمكن تأكيد خلو المهمة من العقبات؛ آخر تقرير قديم."):"حالة العقبات غير متوفرة.","muted")]));
  put("owner-progress-note",(o.progressStale?"آخر نسبة متاحة — قد لا تشمل أحدث التسليمات":"نسبة الإنجاز وفق الأدلة المسجلة")+" · "+date(o.progressAt));
  put("owner-project-pct",pct(p?.implemented,p?.total));bar("owner-project-bar",p?.implemented,p?.total);
  put("owner-phase-pct",pct(phase?.implemented,phase?.total));bar("owner-phase-bar",phase?.implemented,phase?.total);
