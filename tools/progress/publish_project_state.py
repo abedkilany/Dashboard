@@ -5,7 +5,7 @@ import json
 import os
 import re
 import urllib.parse
-from publish_owner_inbox import API, WEB, REPO, BRANCH, FENCE, api, timestamp
+from publish_owner_inbox import API, WEB, REPO, FENCE, api, timestamp, reporting_sources
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
 LEAF = re.compile(r"^P\d{2}-T\d{2}-L\d{2}$")
@@ -13,7 +13,17 @@ REF = re.compile(r"^integration/[A-Za-z0-9][A-Za-z0-9._/-]*$")
 NOTE = re.compile(r"^" + re.escape(WEB) + r"issues/(\d+)#issuecomment-(\d+)$")
 REPORTING = {".github/workflows/owner-inbox.yml", "tools/progress/publish_owner_inbox.py",
              "tools/progress/publish_project_state.py", "tools/progress/tests/test_owner_inbox_publisher.py",
-             "tools/progress/tests/test_project_state_publisher.py"}
+             "tools/progress/tests/test_project_state_publisher.py", "tools/progress/tests/test_reporting_sources.py",
+             "docs/progress/reporting-sources.json", "docs/progress/README.md", "docs/progress/REPORTING.md",
+             "docs/progress/core.js", "docs/progress/index.html", "docs/progress/owner-inbox.js",
+             "docs/progress/owner-view.js", "docs/progress/project-state.js", "docs/progress/reporting-sources.js", "docs/progress/telemetry.js",
+             "docs/progress/ui.js", "docs/progress/package.json", "docs/.nojekyll",
+             "tools/progress/tests/core.test.mjs", "tools/progress/tests/freshness.test.mjs",
+             "tools/progress/tests/owner-inbox.test.mjs", "tools/progress/tests/owner-view.test.mjs",
+             "tools/progress/tests/project-state.test.mjs", "tools/progress/tests/reporting-sources.test.mjs",
+             "tools/progress/tests/queue.test.mjs",
+             "tools/progress/tests/records.test.mjs", "tools/progress/tests/telemetry.test.mjs",
+             "tools/progress/tests/ui-contract.test.mjs"}
 EXT = {".py", ".dart", ".js", ".mjs", ".ts", ".tsx", ".sql", ".java", ".kt", ".swift", ".go", ".rs", ".cpp", ".c", ".h"}
 TEXT = EXT | {".md", ".json", ".yaml", ".yml", ".toml", ".ini", ".txt", ".html", ".css", ".arb", ".lock"}
 
@@ -23,7 +33,11 @@ def ms():
 
 
 def paged(path, token):
-    if path not in ("/issues?state=all&per_page=100", "/issues/10/comments?per_page=100", "/issues/11/comments?per_page=100"):
+    sources = reporting_sources()
+    allowed = {"/issues?state=all&per_page=100",
+               f"/issues/{sources['registry_issue']}/comments?per_page=100",
+               f"/issues/{sources['manager_issue']}/comments?per_page=100"}
+    if path not in allowed:
         raise ValueError("Unapproved metadata endpoint")
     out = []
     for page in range(1, 21):
@@ -205,7 +219,7 @@ def inventory(sha, get, prior=None):
     return out
 
 
-def team(rows, mission, progress, now):
+def team(rows, mission, progress, now, mission_id="W01", mission_leaf_ids=()):
     allowed={"worker_id","task_id","status","timestamp_utc","assigned_at_utc","delivered_at_utc","evidence"}
     workers=[{k:v for k,v in r.items() if k in allowed} for r in latest(rows,"worker","worker_id").values()]
     events=[{k:v for k,v in r.items() if k in allowed} for r in rows if r.get("type")=="worker"]
@@ -218,13 +232,13 @@ def team(rows, mission, progress, now):
         if at is None:
             continue
         m=re.search(r"(?im)^\s*(?:[-*]\s*)?\*{0,2}Manager active\*{0,2}:\*{0,2}\s*\x60?(none|clear|P\d{2}-T\d{2}-L\d{2})\x60?\s*$",body)
-        if m and re.search(r"(?im)^#{1,4}\s+W\d+\s+manager checkpoint\b",body):
+        if m and re.search(r"(?im)^#{1,4}\s+"+re.escape(mission_id)+r"\s+manager checkpoint\b",body):
             value=m[1]
             cp={"task_id":None if value.lower() in ("none","clear") else value,
                 "status":"cleared" if value.lower() in ("none","clear") else "active","at":int(at*1000),"url":c["html_url"]}
-        elif ("MANAGER REVIEW: REVIEWED" in body and re.search(r"(?i)(?:authoritative|final)\s+W01\s+(?:final\s+|review\s+)?snapshot",body)
-              and all("P01-T%02d-L01"%i in body for i in range(3,10))
-              and progress["phases"][0]["implemented"]==progress["phases"][0]["total"]
+        elif ("MANAGER REVIEW: REVIEWED" in body and re.search(r"(?i)(?:authoritative|final)\s+"+re.escape(mission_id)+r"\s+(?:final\s+|review\s+)?snapshot",body)
+              and all(leaf in body for leaf in mission_leaf_ids)
+              and all(any(e.get("leaf_id")==leaf for e in progress.get("evidence",[])) for leaf in mission_leaf_ids)
               and len(workers)==3 and all(w["status"] in ("delivered","reviewed") for w in workers)):
             cp={"task_id":None,"status":"cleared","at":int(at*1000),"url":c["html_url"]}
     if cp and cp["status"]=="active" and now-cp["at"]>7200000:
@@ -266,19 +280,20 @@ def main():
     if os.environ.get("GITHUB_REPOSITORY")!=REPO or os.environ.get("GITHUB_REF")!="refs/heads/main":
         raise RuntimeError("Trusted main only")
     token=os.environ["GITHUB_TOKEN"]
+    sources=reporting_sources()
     cache={}
     def get(path):
         if path not in cache:
             cache[path]=api(API+path,token)[0]
         return cache[path]
     endpoint="/contents/project-state.json"
-    target=get(endpoint+"?ref="+urllib.parse.quote(BRANCH,safe=""))
+    target=get(endpoint+"?ref="+urllib.parse.quote(sources["report_branch"],safe=""))
     previous=json.loads(base64.b64decode(target["content"]))
     main_sha=get("/branches/main")["commit"]["sha"]
     scope=json.loads(base64.b64decode(get("/contents/docs/roadmap/scope-v1.json?ref="+main_sha)["content"]))
     issues=paged("/issues?state=all&per_page=100",token)
-    comments=paged("/issues/10/comments?per_page=100",token)
-    mission=paged("/issues/11/comments?per_page=100",token)
+    comments=paged(f"/issues/{sources['registry_issue']}/comments?per_page=100",token)
+    mission=paged(f"/issues/{sources['manager_issue']}/comments?per_page=100",token)
     rows=records(comments)
     progress,warnings=reconcile(scope,rows,get)
     reconciliation_pending=bool(warnings)
@@ -290,7 +305,7 @@ def main():
         progress=old["progress"]
         progress_at=old.get("timestamps",{}).get("progress",0)
         warnings.append("Prior progress retained; current integration requires renewed review")
-    workers,events,activity=team(rows,mission,progress,now)
+    workers,events,activity=team(rows,mission,progress,now,sources["mission_id"],sources["mission_leaf_ids"])
     def clean(kind,key,fields):
         return [{k:v for k,v in r.items() if k in fields} for r in latest(rows,kind,key).values()]
     registry={"workers":workers,"workerEvents":events,
@@ -299,7 +314,7 @@ def main():
               "incidents":clean("incident","incident_id",{"incident_id","summary","status","evidence","timestamp_utc"}),
               "runReports":sum(r["type"]=="test_run" for r in rows),"verifiedExecuted":None,"verifiedPassed":None,"verifiedFailed":None}
     inv={}
-    for key,ref in (("main",main_sha),("preview",get("/pulls/9")["head"]["sha"]),("integration",get("/pulls/21")["head"]["sha"])):
+    for key,ref in (("main",main_sha),("preview",get(f"/pulls/{sources['preview_pr']}")["head"]["sha"]),("integration",get(f"/pulls/{sources['integration_pr']}")["head"]["sha"])):
         try:
             inv[key]=inventory(ref,get,old.get(key))
         except Exception:
@@ -328,7 +343,7 @@ def main():
            "reports":{"slots":[None,None,None],"manager":None,"delivered":False},"fetchedAt":now,
            "times":{"issues":now,"reports":now,"inventory":mi.get("observedAt")},"errors":[],"source":"Central GitHub report","telemetry":telemetry}
     snapshot={"schema_version":1,"complete":True,"generated_at":dt.datetime.now(dt.timezone.utc).isoformat(),"state":state}
-    payload={"message":"Refresh project progress metadata [reporting only]","branch":BRANCH,"sha":target["sha"],
+    payload={"message":"Refresh project progress metadata [reporting only]","branch":sources["report_branch"],"sha":target["sha"],
              "content":base64.b64encode((json.dumps(snapshot,ensure_ascii=False,separators=(",",":"))+"\n").encode()).decode()}
     api(API+endpoint,token,"PUT",payload)
     print(f"Published reviewed progress: {progress['implemented']}/{progress['total']}; {len(workers)} worker reports; {len(warnings)} notices.")
