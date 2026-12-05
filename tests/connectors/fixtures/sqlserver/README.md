@@ -4,7 +4,9 @@
 tables, one view, deterministic synthetic rows, and a database role with
 schema `SELECT` and explicit DML denials. `teardown.sql` drops only those
 fixture-owned objects and the role when it has no members. Both scripts refuse
-to run unless the current database name starts with `dashboard_test_`.
+to run unless the current database name matches `dashboard_test_<suffix>`
+with at least one character in `<suffix>`; the bare name `dashboard_test_` is
+rejected.
 
 These files are authored for a future owner-authorized local test setup. They
 were not executed. Before any future integration run, an operator must create
