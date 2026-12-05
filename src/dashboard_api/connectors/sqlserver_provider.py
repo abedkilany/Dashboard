@@ -437,30 +437,70 @@ def _verify_read_only_principal(
             "SELECT IS_ROLEMEMBER('db_datareader'), IS_ROLEMEMBER('db_datawriter'), "
             "IS_ROLEMEMBER('db_owner'), IS_ROLEMEMBER('db_ddladmin'), "
             "IS_ROLEMEMBER('db_securityadmin'), IS_ROLEMEMBER('db_accessadmin'), "
-            "IS_SRVROLEMEMBER('sysadmin')"
+            "IS_ROLEMEMBER('db_backupoperator'), "
+            "IS_SRVROLEMEMBER('sysadmin'), IS_SRVROLEMEMBER('securityadmin'), "
+            "IS_SRVROLEMEMBER('serveradmin'), IS_SRVROLEMEMBER('setupadmin'), "
+            "IS_SRVROLEMEMBER('processadmin'), IS_SRVROLEMEMBER('diskadmin'), "
+            "IS_SRVROLEMEMBER('dbcreator'), IS_SRVROLEMEMBER('bulkadmin')"
         )
         row = cursor.fetchone()
-        if row is None or len(row) != 7:
+        if row is None or len(row) != 15:
             raise ReadOnlyPrincipalRejected("read-only principal could not be verified")
-        reader, writer, owner, ddl_admin, security_admin, access_admin, sysadmin = row
-        if any(value != 0 for value in (reader, writer, owner, ddl_admin, security_admin, access_admin, sysadmin)):
+        if any(value != 0 for value in row):
             raise ReadOnlyPrincipalRejected("SQL Server principal is not read-only")
+        approved_values = ", ".join("(?, ?)" for _ in readable_objects)
+        if approved_values:
+            approved_cte = (
+                "SELECT schema_name, object_name FROM (VALUES "
+                + approved_values
+                + ") AS configured(schema_name, object_name)"
+            )
+        else:
+            approved_cte = (
+                "SELECT CAST(NULL AS sysname) AS schema_name, "
+                "CAST(NULL AS sysname) AS object_name WHERE 1 = 0"
+            )
+        approved_parameters = tuple(
+            value
+            for schema_name, object_name in sorted(readable_objects)
+            for value in (schema_name, object_name)
+        )
         cursor.execute(
-            "SELECT TOP (1) permission_name FROM ("
-            "SELECT permission_name FROM sys.fn_my_permissions(NULL, 'DATABASE') "
-            "UNION ALL "
-            "SELECT effective.permission_name "
+            "WITH approved_objects AS (" + approved_cte + ") "
+            "SELECT TOP (1) violation FROM ("
+            "SELECT 'database permission' AS violation "
+            "FROM sys.fn_my_permissions(NULL, 'DATABASE') "
+            "WHERE UPPER(permission_name) NOT IN "
+            "('CONNECT', 'SELECT', 'VIEW DEFINITION', 'VIEW DATABASE STATE') "
+            "UNION ALL SELECT 'database-wide SELECT' "
+            "FROM sys.fn_my_permissions(NULL, 'DATABASE') "
+            "WHERE UPPER(permission_name) = 'SELECT' "
+            "UNION ALL SELECT 'schema-wide SELECT' "
+            "FROM sys.schemas AS sch "
+            "CROSS APPLY sys.fn_my_permissions(QUOTENAME(sch.name), 'SCHEMA') AS perm "
+            "WHERE UPPER(perm.permission_name) = 'SELECT' "
+            "UNION ALL SELECT 'object permission' "
             "FROM sys.objects AS obj "
             "CROSS APPLY sys.fn_my_permissions("
             "QUOTENAME(SCHEMA_NAME(obj.schema_id)) + '.' + QUOTENAME(obj.name), 'OBJECT'"
-            ") AS effective"
-            ") AS current_permissions "
-            "WHERE UPPER(permission_name) NOT IN "
-            "('CONNECT', 'SELECT', 'VIEW DEFINITION', 'VIEW DATABASE STATE')"
+            ") AS perm "
+            "WHERE UPPER(perm.permission_name) NOT IN "
+            "('CONNECT', 'SELECT', 'VIEW DEFINITION', 'VIEW DATABASE STATE') "
+            "UNION ALL SELECT 'SELECT outside approved objects' "
+            "FROM sys.objects AS obj "
+            "JOIN sys.schemas AS sch ON sch.schema_id = obj.schema_id "
+            "CROSS APPLY sys.fn_my_permissions("
+            "QUOTENAME(sch.name) + '.' + QUOTENAME(obj.name), 'OBJECT'"
+            ") AS perm "
+            "LEFT JOIN approved_objects AS approved "
+            "ON approved.schema_name = sch.name AND approved.object_name = obj.name "
+            "WHERE UPPER(perm.permission_name) = 'SELECT' AND approved.schema_name IS NULL"
+            ") AS violations",
+            *approved_parameters,
         )
         unexpected_permission = cursor.fetchone()
         if unexpected_permission is not None:
-            raise ReadOnlyPrincipalRejected("SQL Server principal has write-capable permissions")
+            raise ReadOnlyPrincipalRejected("SQL Server principal has unapproved permissions")
         if readable_objects:
             values_clause = ", ".join("(?, ?)" for _ in readable_objects)
             object_parameters = tuple(

@@ -61,13 +61,15 @@ class FakeCursor:
     def __init__(
         self,
         *,
-        roles=(0, 0, 0, 0, 0, 0, 0),
+        roles=(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
         permissions: Sequence[tuple[str]] = (("SELECT",),),
         select_allowed: bool = True,
+        unapproved_select: bool = False,
     ) -> None:
         self.roles = roles
         self.permissions = permissions
         self.select_allowed = select_allowed
+        self.unapproved_select = unapproved_select
         self.query = ""
         self.closed = False
         self.executions = 0
@@ -86,6 +88,8 @@ class FakeCursor:
         if "IS_ROLEMEMBER" in self.query:
             return self.roles
         if "sys.fn_my_permissions" in self.query:
+            if self.unapproved_select:
+                return ("SELECT",)
             allowed = {"CONNECT", "SELECT", "VIEW DEFINITION", "VIEW DATABASE STATE"}
             return next((permission for permission in self.permissions if permission[0].upper() not in allowed), None)
         if "HAS_PERMS_BY_NAME" in self.query:
@@ -114,12 +118,14 @@ class FakeConnection:
     def __init__(
         self,
         *,
-        roles=(0, 0, 0, 0, 0, 0, 0),
+        roles=(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
         permissions: Sequence[tuple[str]] = (("SELECT",),),
         select_allowed: bool = True,
+        unapproved_select: bool = False,
     ) -> None:
         self.cursor_value = FakeCursor(
-            roles=roles, permissions=permissions, select_allowed=select_allowed
+            roles=roles, permissions=permissions, select_allowed=select_allowed,
+            unapproved_select=unapproved_select,
         )
         self.closed = False
 
@@ -137,6 +143,7 @@ def make_provider(
     secrets: FakeSecrets | None = None,
     connection: FakeConnection | None = None,
     connect=None,
+    readable_objects: frozenset[tuple[str, str]] | None = None,
 ) -> tuple[OdbcSqlServerSessionProvider, FakeAuthorizer, FakeSecrets, FakeConnection, list[str]]:
     selected_authorizer = authorizer or FakeAuthorizer()
     selected_secrets = secrets or FakeSecrets()
@@ -152,7 +159,11 @@ def make_provider(
     provider = OdbcSqlServerSessionProvider(
         endpoints={(tenant, SOURCE.source_id): SqlServerEndpoint(
             server="sql.example.test", database="analytics",
-            readable_objects=frozenset({("sales", "orders")}),
+            readable_objects=(
+                frozenset({("sales", "orders")})
+                if readable_objects is None
+                else readable_objects
+            ),
         )},
         secret_resolver=selected_secrets,
         credential_authorizer=selected_authorizer,
@@ -236,10 +247,12 @@ def test_foreign_credential_is_denied_before_secret_resolution_or_connection() -
 
 
 @pytest.mark.parametrize("roles,permissions", [
-    ((1, 0, 0, 0, 0, 0, 0), (("SELECT",),)),
-    ((0, 1, 0, 0, 0, 0, 0), (("SELECT",),)),
-    ((0, 0, 0, 0, 0, 0, 0), (("SELECT",), ("UPDATE",))),
-    ((0, 0, 0, 0, 0, 0, 1), (("SELECT",),)),
+    ((1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), (("SELECT",),)),
+    ((0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), (("SELECT",),)),
+    ((0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), (("SELECT",), ("UPDATE",))),
+    ((0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0), (("SELECT",),)),
+    ((0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0), (("SELECT",),)),
+    ((0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0), (("SELECT",),)),
 ])
 def test_provider_rejects_non_read_only_effective_sql_permissions(roles, permissions) -> None:
     connection = FakeConnection(roles=roles, permissions=permissions)
@@ -262,7 +275,10 @@ def test_provider_rejects_non_read_only_effective_sql_permissions(roles, permiss
 
 
 def test_scoped_select_without_broad_db_datareader_role_is_accepted() -> None:
-    connection = FakeConnection(roles=(0, 0, 0, 0, 0, 0, 0), permissions=(("CONNECT",),))
+    connection = FakeConnection(
+        roles=(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+        permissions=(("CONNECT",),),
+    )
     provider, _, _, _, _ = make_provider(connection=connection)
 
     async def open_close() -> None:
@@ -293,6 +309,43 @@ def test_scoped_read_without_select_grant_is_rejected() -> None:
                 acquire_timeout_seconds=1,
             )
         )
+
+    assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert connection.closed
+
+
+def test_custom_role_select_on_unapproved_object_is_rejected() -> None:
+    connection = FakeConnection(unapproved_select=True)
+    provider, _, _, _, _ = make_provider(connection=connection)
+
+    with pytest.raises(ConnectorError) as denied:
+        run(provider.open(
+            SOURCE,
+            scope=SCOPE,
+            source_revision=7,
+            pool=PoolConfig(max_concurrency=1),
+            acquire_timeout_seconds=1,
+        ))
+
+    assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert connection.closed
+
+
+def test_empty_object_allowlist_rejects_any_object_select_grant() -> None:
+    connection = FakeConnection(unapproved_select=True)
+    provider, _, _, _, _ = make_provider(
+        connection=connection,
+        readable_objects=frozenset(),
+    )
+
+    with pytest.raises(ConnectorError) as denied:
+        run(provider.open(
+            SOURCE,
+            scope=SCOPE,
+            source_revision=7,
+            pool=PoolConfig(max_concurrency=1),
+            acquire_timeout_seconds=1,
+        ))
 
     assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
     assert connection.closed
