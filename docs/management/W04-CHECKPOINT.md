@@ -7,8 +7,8 @@
 - W04 branch: `integration/w04-sync-analytics`, created directly from that SHA.
 - Starting progress: 360/1,000 development points; 25/1,000 final acceptance points.
 - W04 target after review/integration: 530/1,000 development points. Acceptance remains separate.
-- Current integration head: `c4a8f096dfc037ab54b5e15498dd37a06d86b282`; draft stacked PR #57 targets W03 at the exact baseline above.
-- Current reviewed W04 progress: 80/170 mission points; 440/1,000 overall implementation points; final acceptance remains 25/1,000.
+- Current integration head: `0826a6eb973e8582e20cb7f6216932028458d10e`; draft stacked PR #57 targets W03 at the exact baseline above.
+- Current reviewed W04 progress: 105/170 mission points; 465/1,000 overall implementation points; final acceptance remains 25/1,000.
 - W03 development closure: Issue #53 / PR #54. All previous implementation PRs stay open and unmerged.
 - Tests, discovery, builds, lint, type checks, benchmarks, CI, database/container work and live-source work are prohibited. All test execution is `NOT_RUN`.
 - Analytics engine remains undecided. Use synthetic data exclusively. W02-DEBT-01–04 remain OPEN absent genuine resolution evidence.
@@ -23,8 +23,8 @@ Frozen task definitions and dependencies are recorded in [W04 Issue #56](https:/
 | P07-T02-L01 | 20 | manager-reviewed implemented at 922b2fc | P02-T01-L01 and P01-T02-L01 (completed), P07-T04-L01 |
 | P04-T01-L01 | 15 | manager-reviewed implemented at 59d883c (integrated as bab0ba2) | P03-T02-L01, P03-T04-L01 (completed), P07-T04-L01 |
 | P04-T02-L01 | 25 | manager source-reviewed PASS and merged at `c4a8f096dfc037ab54b5e15498dd37a06d86b282` (PR #60) | P04-T01-L01, P01-T05-L01 and P07-T04-L01 (completed/reviewed) |
-| P04-T03-L01 | 25 | assigned/in progress, 2026-12-05T20:31:30Z | P03-T03-L01, P03-T04-L01 (completed), P04-T02-L01, P07-T04-L01 |
-| P04-T04-L01 | 20 | assigned/in progress, 2026-12-05T20:31:30Z | P02-T01-L01 (completed), P04-T02-L01, P07-T02-L01, P07-T04-L01 |
+| P04-T03-L01 | 25 | manager source-reviewed PASS and merged at `0826a6eb973e8582e20cb7f6216932028458d10e` (PR #62) | P03-T03-L01, P03-T04-L01 (completed), P04-T02-L01, P07-T04-L01 |
+| P04-T04-L01 | 20 | delivered; initial source review requested bounded handling of executors suppressing cancellation; correction in progress | P02-T01-L01 (completed), P04-T02-L01, P07-T02-L01, P07-T04-L01 |
 | P04-T05-L01 | 20 | blocked | P04-T03-L01, P04-T04-L01, P04-T02-L01 |
 | P04-T06-L01 | 25 | blocked | P04-T01-L01, P04-T03-L01, P04-T04-L01, P04-T05-L01, P07-T04-L01 |
 
@@ -32,27 +32,29 @@ Dependency sequence: completed P01/P02/P03 prerequisites → P07-T04 → (P07-T0
 
 ## Initial worker and manager ledger
 
-Checkpoint timestamp: `2026-12-05T20:33:07Z`.
+Checkpoint timestamp: `2026-12-05T20:50:44Z`.
 
 Manager model selection/runtime evidence: this execution context does not expose a manager model selection or runtime identity. No explicit manager `gpt-6-luna` selection is claimed; runtime is `RUNTIME_UNVERIFIED`. All three worker launches explicitly requested `gpt-6-luna` and were accepted; each worker runtime remains `RUNTIME_UNVERIFIED`. No alternative model was selected.
 
 | Worker | Current actual assignment/status | Model selection | Runtime identity | Delivery SHA/time |
 |---|---|---|---|---|
-| `integration_foundation` | P04-T03-L01 (25 pts) in progress, assigned 2026-12-05T20:31:30Z; prior P07-T04-L01 and P07-T02-L01 reviewed PASS. | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | P07-T02 head `d0f8566b3e474b41b335aa9a87ae43429e722e0a`, delivered 2026-12-05T19:54:12Z; integrated/reviewed at `922b2fcbaabdc17613322c75ebd5b500982ac00e` |
+| `integration_foundation` | P04-T03-L01 delivered, source-reviewed PASS, merged (25 pts); prior P07-T04-L01 and P07-T02-L01 reviewed PASS. Available. | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | P04-T03 initial head `2ae68648d720e164ca870d8b50243e787162ccfb`; corrected head `9d991fa435b0f7aa8d40cbc96a79722e91363551`, delivered 2026-12-05T20:47:25Z; merged PR #62 at `0826a6eb973e8582e20cb7f6216932028458d10e` |
 | `progress_dashboard` | P04-T02-L01 delivered, corrected and manager source-reviewed PASS; PR #60 merged to W04 branch. Separate reporting PR #59 delivered and source-reviewed PASS. Available. | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | Initial delivery `36423c3896be4529d5599d478abde3bce18aa5fa`, 2026-12-05T20:15:23Z; corrections `caf6a108388d9b9f12ae6c7aedcc364a7aeebe09`, `32a7cdd2524d9303a264ab501726edf8aca94b70`; merged SHA `c4a8f096dfc037ab54b5e15498dd37a06d86b282`; PR #60; base `bab0ba2d25fe70c346c6381c587a41868658595e` |
-| `acceptance_readiness` | P04-T04-L01 (20 pts) in progress, assigned 2026-12-05T20:31:30Z; P04-T01-L01 comparative ADR reviewed PASS. P04-T05 readiness map is complete but implementation remains dependency-blocked. | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | P04-T01 delivery `59d883ca9e8a50cc86ef047f04bb8af1389a97b0`, 2026-12-05T19:50:26Z |
+| `acceptance_readiness` | P04-T04-L01 delivered; source review requested bounded cancellation settlement/fencing correction; correction in progress. P04-T01-L01 comparative ADR reviewed PASS. P04-T05 readiness map is complete but implementation remains dependency-blocked. | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | P04-T01 delivery `59d883ca9e8a50cc86ef047f04bb8af1389a97b0`, 2026-12-05T19:50:26Z; P04-T04 initial head `311198f635df9e40b8d99093b4d31e470a234799`, PR #61; correction pending |
 
-Manager status: in progress. Worker assignment and P07-T04/P04-T01/P07-T02/P04-T02 delivery/review evidence are in Issue #56 and PRs #57/#60. P07-T04/P04-T01 and the reporting configuration change are documentation/configuration-only; no behavior tests apply. P07-T02 authored three connector regression tests; P04-T02 authored 15 test functions in `tests/analytics/test_contracts.py` (including parameterized cases). All execution remains `NOT_RUN`. P04-T02 source review PASS confirmed server-supplied inherited ceilings, canonical UTF-8 result-byte accounting and corrected storage-write validation indentation. PR #60 merged to W04 integration at `c4a8f096dfc037ab54b5e15498dd37a06d86b282`; GitHub formal approval was unavailable because the connected account authored the PR, so source-review evidence is recorded on Issue #56. PR #59 is prepared but not merged/deployed; live reporting still follows main configuration. A shared-clone branch-switch race put P07-T04 on integration before review; it was tracked as delivered/unreviewed until review PASS. Subsequent manager integration uses an isolated manager worktree.
+Manager status: in progress. Worker assignment and P07-T04/P04-T01/P07-T02/P04-T02/P04-T03 delivery/review evidence are in Issue #56 and PRs #57/#60/#62. P07-T04/P04-T01 and the reporting configuration change are documentation/configuration-only; no behavior tests apply. P07-T02 authored three connector regression tests; P04-T02 authored 15 test functions in `tests/analytics/test_contracts.py`; P04-T03 authored synthetic cases in `tests/analytics/test_sync.py`. All execution remains `NOT_RUN`. P04-T03 passed source review after adding future-source-time rejection and merged to W04 at `0826a6eb973e8582e20cb7f6216932028458d10e`. P04-T04 is pending a bounded executor-cancellation correction. PR #59 is prepared but not merged/deployed; live reporting still follows main configuration. A shared-clone branch-switch race put P07-T04 on integration before review; it was tracked as delivered/unreviewed until review PASS. Subsequent manager integration uses an isolated manager worktree.
 
 ### Authored tests currently in reviewed scope
 
 - P07-T02: `tests/connectors/test_postgresql.py::test_read_context_and_forged_limits_fail_before_authorization_or_connect`; `tests/connectors/test_sqlserver_adversarial.py::test_query_context_and_forged_resource_limits_fail_before_provider_access`; `tests/connectors/test_sqlserver_adversarial.py::test_filter_values_have_a_proposed_size_cap_and_reject_non_finite_numbers` — all `NOT_RUN`.
 - P04-T02: 15 test functions in `tests/analytics/test_contracts.py`, authored by `progress_dashboard`, corrected through head `32a7cdd2524d9303a264ab501726edf8aca94b70`; all `NOT_RUN`.
+- P04-T03: synthetic cases in `tests/analytics/test_sync.py` for checkpoint/freshness progression, source retries/lost acknowledgements, idempotency/duplicates, gaps/revision drift, stale/future timestamps, resource bounds, and tenant authorization; all `NOT_RUN`.
+- P04-T04: cases in `tests/analytics/test_query_execution.py` for pagination/cursor integrity and context, authorization/revocation, row/page/byte/deadline bounds, cancellation, concurrency admission, safe errors, and explicit data states; correction pending; all `NOT_RUN`.
 
 ## Next actions
 
-1. P04-T03 and P04-T04 are assigned in parallel from exact W04 integration base `c4a8f096dfc037ab54b5e15498dd37a06d86b282`; source-review each delivery without running tests.
-2. P04-T05 remains gated on manager review of P04-T03 and P04-T04. P04-T06 remains gated on P04-T03/T04/T05 reviews.
+1. P04-T03 is reviewed and merged. Review the P04-T04 cancellation correction when delivered; keep all tests NOT_RUN.
+2. P04-T05 remains gated on manager review of P04-T04. P04-T06 remains gated on P04-T04/T05 reviews.
 3. Integrate only reviewed work onto this branch and record the resulting exact SHA; do not push worker branches directly to the integration ref.
 4. Reporting configuration PR #59 is source-reviewed PASS; do not deploy it or claim live routing changed before merge/deployment evidence.
 5. Stop at the W04 delivery gate with exact SHAs, reviewed task matrix, test inventory, risks, open debt, engine decision status and closure recommendation. Do not start W05.
