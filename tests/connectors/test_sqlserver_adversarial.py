@@ -6,6 +6,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from dashboard_api.connectors import (
     ConnectorError,
@@ -136,6 +137,70 @@ def test_permission_denial_is_sanitized_and_write_sql_is_never_sent() -> None:
             )
         )
     assert write_attempt.statement is None
+
+
+def test_query_context_and_forged_resource_limits_fail_before_provider_access() -> None:
+    session = ProbeSession()
+    provider = ProbeProvider(session)
+    adapter = make_adapter(session, provider=provider)
+
+    for scope, revision in ((None, SOURCE_REVISION), (SCOPE_A, True), (SCOPE_A, 0)):
+        with pytest.raises(ConnectorError):
+            run(
+                adapter.read_page(
+                    source(), scope=scope, source_revision=revision,
+                    query=query(), page_token=None, limits=ConnectorLimits(),
+                )
+            )
+
+    forged_source = SourceIdentity.model_construct(
+        source_id="synthetic-source-a",
+        engine="sqlserver",
+        secret_ref="raw-password-not-a-secret-reference",
+        read_only=False,
+    )
+    with pytest.raises(ConnectorError):
+        run(
+            adapter.read_page(
+                forged_source, scope=SCOPE_A, source_revision=SOURCE_REVISION,
+                query=query(), page_token=None, limits=ConnectorLimits(),
+            )
+        )
+
+    for override in (
+        {"deadline_seconds": 10.01},
+        {"max_rows": 10_001},
+        {"max_result_bytes": 10 * 1024 * 1024 + 1},
+        {"page_size": 1_001},
+    ):
+        forged_fields = {
+            "deadline_seconds": 10.0,
+            "max_rows": 10_000,
+            "max_result_bytes": 10 * 1024 * 1024,
+            "page_size": 1_000,
+        }
+        forged_fields.update(override)
+        forged = ConnectorLimits.model_construct(**forged_fields)
+        with pytest.raises(ConnectorError) as over_limit:
+            run(
+                adapter.read_page(
+                    source(), scope=SCOPE_A, source_revision=SOURCE_REVISION,
+                    query=query(), page_token=None, limits=forged,
+                )
+            )
+        assert over_limit.value.code is ConnectorErrorCode.INVALID_REQUEST
+    assert provider.opened_sources == []
+    assert session.statement is None
+
+
+def test_filter_values_have_a_proposed_size_cap_and_reject_non_finite_numbers() -> None:
+    assert len(
+        query(filters=[{"column": "order_id", "operator": "eq", "value": "x" * 4_096}]).filters[0].value
+    ) == 4_096
+    with pytest.raises(ValidationError):
+        query(filters=[{"column": "order_id", "operator": "eq", "value": "x" * 4_097}])
+    with pytest.raises(ValidationError):
+        query(filters=[{"column": "order_id", "operator": "eq", "value": float("nan")}])
 
 
 def test_source_lifecycle_blocks_cross_tenant_configuration_use() -> None:

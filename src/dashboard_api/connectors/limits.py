@@ -14,6 +14,37 @@ class ConnectorLimits(BaseModel):
     page_size: int = Field(default=1_000, gt=0, le=1_000)
 
 
+def validate_connector_limits(limits: ConnectorLimits) -> ConnectorLimits:
+    """Return a fresh, validated limits value, rejecting forged model instances.
+
+    Pydantic's ``model_construct`` can bypass field validation. Revalidating
+    the values at the adapter boundary prevents a caller from using that
+    escape hatch to raise the inherited operation ceilings.
+    """
+
+    if type(limits) is not ConnectorLimits:
+        raise ValueError("connector limits must use the validated contract")
+    if (
+        type(limits.deadline_seconds) not in (int, float)
+        or type(limits.max_rows) is not int
+        or type(limits.max_result_bytes) is not int
+        or type(limits.page_size) is not int
+    ):
+        raise ValueError("connector limits contain invalid types")
+    try:
+        return ConnectorLimits.model_validate(
+            {
+                "deadline_seconds": limits.deadline_seconds,
+                "max_rows": limits.max_rows,
+                "max_result_bytes": limits.max_result_bytes,
+                "page_size": limits.page_size,
+            },
+            strict=True,
+        )
+    except (TypeError, ValueError):
+        raise ValueError("connector limits exceed the operation ceiling") from None
+
+
 class PoolConfig(BaseModel):
     """Bounded pool and concurrency settings for an eventual adapter runtime."""
 

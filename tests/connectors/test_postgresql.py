@@ -243,6 +243,35 @@ def read_page(connector, source=SOURCE, *, scope=SCOPE, source_revision=1, **kwa
     )
 
 
+def test_read_context_and_forged_limits_fail_before_authorization_or_connect() -> None:
+    connector, resolver, connections = make_connector(FakeConnection())
+
+    with pytest.raises(ConnectorError) as missing_scope:
+        run(
+            read_page(
+                connector, scope=None, query=MetadataRequest(), page_token=None,
+                limits=ConnectorLimits(),
+            )
+        )
+    assert missing_scope.value.code is ConnectorErrorCode.PERMISSION_DENIED
+
+    forged = ConnectorLimits.model_construct(
+        deadline_seconds=10.0,
+        max_rows=10_001,
+        max_result_bytes=10 * 1024 * 1024,
+        page_size=1_000,
+    )
+    with pytest.raises(ConnectorError) as over_limit:
+        run(
+            read_page(
+                connector, query=MetadataRequest(), page_token=None, limits=forged,
+            )
+        )
+    assert over_limit.value.code is ConnectorErrorCode.INVALID_REQUEST
+    assert resolver.references == []
+    assert connections == []
+
+
 def test_postgres_metadata_read_is_read_only_parameterized_and_capped() -> None:
     connection = FakeConnection(rows=[("public", "orders", "table", "id", 1, "integer", False)])
     connector, resolver, connections = make_connector(connection)
