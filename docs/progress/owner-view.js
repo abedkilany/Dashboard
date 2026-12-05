@@ -46,6 +46,7 @@ function anchor(label,url){const e=node(safe(url)?"a":"span",label);if(safe(url)
 function line(name,value,cls,url){const e=node("div",null,"owner-row");e.append(anchor(name,url),node("span",value,cls||""));return e}
 function missionTaskLine(x){const e=node("li");e.append(anchor(x.id,x.url),node("span"," · "+x.worker+" · "+status(x.status),tone(x.status)));return e}
 function tone(v){return ["accepted","implemented","done"].includes(v)?"good":["blocked","stale","unknown"].includes(v)?"warn":["active","assigned","in_progress","ready"].includes(v)?"blue":"muted"}
+function setTone(element,value){if(element)element.dataset.tone=value}
 function put(id,text){const e=document.getElementById(id);if(e)e.textContent=text}
 function replace(id,...children){document.getElementById(id)?.replaceChildren(...children)}
 function bar(id,n,d){const e=document.getElementById(id);if(e)e.style.width=Number.isFinite(n)&&Number.isFinite(d)&&d>0?Math.min(100,Math.max(0,100*n/d))+"%":"0%"}
@@ -60,6 +61,20 @@ export function renderOwner(s,now=Date.now()){
  const o=ownerModel(s,now),p=o.p,phase=o.phase;
  renderOwnerInbox(s.ownerInbox,now);
  const mission=o.mission;
+ const fresh=s.liveCentral===true&&isFresh(s.fetchedAt,now)&&now-s.fetchedAt<=30*60*1000;
+ const progressFresh=fresh&&!o.progressStale;
+ const shade=(id,value)=>setTone(document.getElementById(id)?.closest(".owner-stat"),value);
+ shade("owner-phase-pct",progressFresh?(phase?.implemented===phase?.total?"good":"teal"):"warn");
+ shade("owner-project-pct",progressFresh?"blue":"warn");
+ shade("owner-accept-pct",progressFresh?"violet":"warn");
+ const missionPanel=document.getElementById("owner-mission-status")?.closest(".mission-status-panel");
+ const doneMission=["مكتملة","مسلّمة للمراجعة","بانتظار المراجعة النهائية","جاهزة للمراجعة النهائية","تسليم نهائي","متكاملة، بانتظار المراجعة النهائية"].includes(mission?.status);
+ const blockedMission=["متوقفة بسبب عقبة","موقوفة مؤقتاً"].includes(mission?.status);
+ setTone(missionPanel,!fresh||!mission?.fresh||blockedMission?"warn":doneMission?"good":"blue");
+ setTone(document.getElementById("owner-manager")?.closest(".manager-tile"),fresh?tone(o.manager.state):"warn");
+ const blockers=mission?.blockers||[];
+ const blockedWorkers=o.workers.filter(w=>w.state==="blocked");
+ setTone(document.getElementById("owner-blockers")?.closest(".owner-section"),!fresh||!mission?.fresh||blockers.length||blockedWorkers.length||o.blockers.length?"warn":"good");
  put("owner-mission-name",mission?"المهمة "+mission.id:"لا توجد مهمة مسجلة في التقرير");
  put("owner-mission-status",mission?mission.status:"حالة المهمة غير متوفرة");
  put("owner-mission-freshness",mission?mission.freshness+(mission.at?" · "+date(mission.at):""):"بانتظار تقرير مركزي يتضمن حالة المهمة");
@@ -75,7 +90,7 @@ export function renderOwner(s,now=Date.now()){
  put("owner-manager",o.manager.name);document.getElementById("owner-manager").className=tone(o.manager.state);
  put("owner-manager-time","آخر تقرير: "+date(o.manager.at));replace("owner-manager-link",anchor("تقرير المدير",o.manager.url||BASE+"issues"));
  put("owner-active-workers",o.workers.length?o.active+" نشط":"—");
- replace("owner-workers",...(o.workers.length?o.workers.map(w=>{const e=node("div",null,"worker-tile");e.append(node("strong",w.name),node("span",w.task),node("span",status(w.state),tone(w.state)),node("small",date(w.at)),anchor("التقرير",w.url));return e}):[node("p","لا توجد تقارير حديثة عن العمال","muted")]));
+ replace("owner-workers",...(o.workers.length?o.workers.map(w=>{const e=node("div",null,"worker-tile");e.dataset.tone=fresh?tone(w.state):"warn";e.append(node("strong",w.name),node("span",w.task),node("span",status(w.state),tone(w.state)),node("small",date(w.at)),anchor("التقرير",w.url));return e}):[node("p","لا توجد تقارير حديثة عن العمال","muted")]));
  replace("owner-blockers",...(o.blockers.length?o.blockers.map(x=>line(x.name,"متوقفة بسبب عقبة","warn",x.url)):[node("p",o.tasks.length?"لا توجد مهام موسومة كمتوقفة في آخر سجل.":"حالة العقبات غير متوفرة.","muted")]));
  put("owner-review-note",o.pendingReview.length?o.pendingReview.length+" مهمة منجزة أو مسلّمة تنتظر المراجعة/القبول. هذا ليس طلب موافقة منك بالضرورة.":"القبول النهائي مستقل عن الإنجاز البرمجي.");
  replace("owner-tasks",...(o.tasks.length?o.tasks.map(x=>line(x.name,status(x.state),tone(x.state),x.url)):[node("p","قائمة المهام بانتظار المزامنة.","muted")]));
