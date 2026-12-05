@@ -456,3 +456,28 @@ def test_catalog_discovery_rejects_ungranted_schema_before_opening_session():
         ))
     assert failure.value.code is ConnectorErrorCode.PERMISSION_DENIED
     assert session.statement is None
+
+
+def test_row_allowlist_does_not_imply_metadata_discovery_grant():
+    session = FakeSession()
+    adapter = make_adapter(session)
+    with pytest.raises(ConnectorError) as failure:
+        run(adapter.discover_catalog(
+            source(), scope=SCOPE, source_revision=SOURCE_REVISION,
+            request=CatalogRequest(schema_name="sales", object_name="orders"),
+            page_token=None, limits=ConnectorLimits(),
+        ))
+    assert failure.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert session.statement is None
+
+
+def test_catalog_exact_object_lookup_narrows_a_schema_wide_grant():
+    session = FakeSession([{"schema_name": "sales", "object_name": "orders", "object_type": "table"}])
+    adapter = make_adapter(session, allowed_discovery_schemas=frozenset({"sales"}))
+    run(adapter.discover_catalog(
+        source(), scope=SCOPE, source_revision=1,
+        request=CatalogRequest(schema_name="sales", object_name="orders"),
+        page_token=None, limits=ConnectorLimits(),
+    ))
+    assert "s.name IN" not in session.statement
+    assert "og.object_name=o.name" in session.statement

@@ -5,45 +5,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import sha256
-import json
 from typing import Protocol
 from uuid import UUID
-
-from pydantic import BaseModel, ConfigDict, Field
 
 from dashboard_api.connectors.contract import (
     ConnectorError,
     ConnectorErrorCode,
-    MetadataObjectType,
     OperationResult,
     SourceIdentity,
     validate_result,
 )
 from dashboard_api.connectors.limits import ConnectorLimits
 from dashboard_api.security.tenant_authorization import TenantScope
-
-
-class CatalogRequest(BaseModel):
-    """Select a catalog scope. Schema omission requests schema enumeration."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    schema_name: str | None = Field(default=None, min_length=1, max_length=128)
-    object_name: str | None = Field(default=None, min_length=1, max_length=128)
-
-
-class CatalogObject(BaseModel):
-    """Value-free normalized object summary."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    schema_name: str = Field(min_length=1, max_length=128)
-    object_name: str = Field(min_length=1, max_length=128)
-    object_type: MetadataObjectType
-    row_query_supported: bool
-    object_id: str = Field(pattern=r"^cat1_[a-f0-9]{64}$")
-    fingerprint: str = Field(pattern=r"^fp2_[a-f0-9]{64}$")
-    fields: tuple[str, ...] = ()
+from .catalog_contract import CatalogField, CatalogObject, CatalogRequest, field_identity
 
 
 class DiscoveryState(StrEnum):
@@ -119,6 +93,12 @@ class CatalogDiscovery:
                 f"{scope.tenant_id}:{source.source_id}:{source_revision}:{item.object_id}".encode("utf-8")
             ).hexdigest()
         }) for item in items)
+        scoped_items = tuple(item.model_copy(update={
+            "fields": tuple(field.model_copy(update={
+                "field_id": field_identity(tenant_id=str(scope.tenant_id), source_id=source.source_id,
+                                           source_revision=source_revision, object_id=item.object_id, name=field.name)
+            }) for field in item.fields)
+        }) for item in scoped_items)
         return CatalogPage(
             tenant_id=scope.tenant_id, source_id=source.source_id,
             source_revision=source_revision, items=scoped_items,
@@ -139,21 +119,3 @@ def state_for_error(error: ConnectorError) -> DiscoveryState:
     if error.code in (ConnectorErrorCode.SOURCE_UNAVAILABLE, ConnectorErrorCode.DEADLINE_EXCEEDED):
         return DiscoveryState.UNAVAILABLE
     raise error
-
-
-def catalog_identity(
-    *, schema_name: str, object_name: str, object_type: str,
-    fields: tuple[str, ...] = (),
-) -> tuple[str, str]:
-    """Return versioned stable identifiers derived only from normalized metadata."""
-
-    material = json.dumps(
-        ["catalog-v2", schema_name, object_name, object_type],
-        ensure_ascii=False, separators=(",", ":"),
-    ).encode("utf-8")
-    digest = sha256(material).hexdigest()
-    field_material = json.dumps(
-        ["fields-v1", list(fields)], ensure_ascii=False, separators=(",", ":"),
-    ).encode("utf-8")
-    fingerprint = sha256(material + b"\0" + field_material).hexdigest()
-    return f"cat2_{digest}", f"fp2_{fingerprint}"

@@ -35,7 +35,7 @@ from dashboard_api.security.tenant_authorization import (
     CredentialReferenceAuthorizer,
     TenantScope,
 )
-from dashboard_api.discovery.catalog import CatalogRequest, catalog_identity
+from dashboard_api.discovery.catalog_contract import CatalogRequest, catalog_identity, decode_catalog_token, encode_catalog_token, field_identity
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]{0,62}$")
 _METADATA_COLUMNS = """\
@@ -57,8 +57,6 @@ JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid
 WHERE n.nspname = %s
   AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
   AND a.attnum > 0 AND NOT a.attisdropped
-  AND pg_catalog.has_schema_privilege(n.oid, 'USAGE')
-  AND pg_catalog.has_table_privilege(c.oid, 'SELECT')
 """
 _METADATA_SCHEMA_SQL = (
     _METADATA_COLUMNS + "ORDER BY n.nspname, c.relname, a.attnum LIMIT %s OFFSET %s"
@@ -363,7 +361,7 @@ class PostgresConnector(ConnectorOperation):
         schema, name = request.schema_name, request.object_name
         if (schema is None and name is not None) or (schema is not None and not _IDENTIFIER.fullmatch(schema)) or (name is not None and not _IDENTIFIER.fullmatch(name)):
             raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
-        object_grants = self._discovery_objects | frozenset(self._allowed_tables)
+        object_grants = self._discovery_objects
         if schema is not None:
             schema_granted = schema in self._discovery_schema_grants
             scoped = frozenset((s, o) for s, o in object_grants if s == schema)
@@ -371,6 +369,7 @@ class PostgresConnector(ConnectorOperation):
                 if not schema_granted and (schema, name) not in object_grants:
                     raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
                 scoped = frozenset({(schema, name)})
+                schema_granted = False
             elif not schema_granted and not scoped:
                 raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
             schemas = (schema,) if schema_granted else ()
@@ -378,7 +377,12 @@ class PostgresConnector(ConnectorOperation):
             schemas, scoped = tuple(sorted(self._discovery_schema_grants)), object_grants
             if not schemas and not scoped:
                 raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
-        offset = self._parse_page_token(page_token, limits.max_rows)
+        token_context = (str(scope.tenant_id), source.source_id, source_revision, schema, name,
+                         tuple(sorted(schemas)), tuple(sorted(scoped)))
+        try:
+            offset = decode_catalog_token(page_token, max_rows=limits.max_rows, context=token_context)
+        except ValueError:
+            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST) from None
         page_rows = min(limits.page_size, limits.max_rows - offset)
         if page_rows <= 0:
             raise ConnectorError(ConnectorErrorCode.RESULT_LIMIT_EXCEEDED)
@@ -395,11 +399,11 @@ class PostgresConnector(ConnectorOperation):
             "SELECT n.nspname AS schema_name,c.relname AS object_name,"
             "CASE c.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'table' WHEN 'v' THEN 'view' "
             "WHEN 'm' THEN 'materialized_view' WHEN 'f' THEN 'foreign_table' ELSE 'unsupported' END AS object_type, "
-            "ARRAY(SELECT a.attname FROM pg_catalog.pg_attribute a WHERE a.attrelid=c.oid "
-            "AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum) AS fields "
+            "COALESCE((SELECT json_agg(json_build_object('name',a.attname,'native_type',"
+            "pg_catalog.format_type(a.atttypid,a.atttypmod),'nullable',NOT a.attnotnull) ORDER BY a.attnum) "
+            "FROM pg_catalog.pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped), '[]'::json) AS fields "
             "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace "
             f"WHERE ({where}) AND c.relkind IN ('r','p','v','m','f') "
-            "AND pg_catalog.has_schema_privilege(n.oid,'USAGE') AND pg_catalog.has_table_privilege(c.oid,'SELECT') "
             "ORDER BY n.nspname,c.relname LIMIT %s OFFSET %s"
         )
         params.extend((page_rows + 1, offset))
@@ -438,16 +442,22 @@ class PostgresConnector(ConnectorOperation):
                         values = []
                         for row in raw[:page_rows]:
                             sn, on, ot = str(row["schema_name"]), str(row["object_name"]), str(row["object_type"])
-                            fields = tuple(str(value) for value in (row.get("fields") or ()))
+                            field_values = row.get("fields") or ()
+                            fields = tuple((str(value["name"]), str(value["native_type"]), bool(value["nullable"]))
+                                           for value in field_values)
                             oid, fingerprint = catalog_identity(schema_name=sn, object_name=on, object_type=ot, fields=fields)
+                            field_records = tuple({"name": field_name, "native_type": native_type, "nullable": nullable,
+                                                   "field_id": field_identity(tenant_id=str(scope.tenant_id), source_id=source.source_id,
+                                                                              source_revision=source_revision, object_id=oid, name=field_name)}
+                                                  for field_name, native_type, nullable in fields)
                             values.append({"schema_name": sn, "object_name": on, "object_type": ot,
                                            "row_query_supported": (sn, on) in self._allowed_tables,
-                                           "object_id": oid, "fingerprint": fingerprint, "fields": fields})
+                                           "object_id": oid, "fingerprint": fingerprint, "fields": field_records})
                         if has_more and offset + len(values) >= limits.max_rows:
                             raise ConnectorError(ConnectorErrorCode.RESULT_LIMIT_EXCEEDED)
                         size = len(json.dumps(values, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
                         result = OperationResult(rows=tuple(values), row_count=len(values), result_bytes=size,
-                                                 next_page_token=str(offset + len(values)) if has_more else None)
+                                                 next_page_token=encode_catalog_token(offset=offset + len(values), context=token_context) if has_more else None)
                         validate_result(result, limits)
                         return result
                     except asyncio.CancelledError:

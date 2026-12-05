@@ -42,7 +42,7 @@ from .contract import (
 )
 from .limits import ConnectorLimits, PoolConfig
 from dashboard_api.security.tenant_authorization import TenantScope
-from dashboard_api.discovery.catalog import CatalogRequest, catalog_identity
+from dashboard_api.discovery.catalog_contract import CatalogRequest, catalog_identity, decode_catalog_token, encode_catalog_token, field_identity
 
 
 class SqlServerFilter(BaseModel):
@@ -278,10 +278,7 @@ class SqlServerAdapter:
         if object_name is not None:
             _validate_identifier_or_error(object_name)
         schema_grant = schema_name in self._allowed_discovery_schemas
-        object_grant = object_name is not None and (
-            (schema_name, object_name) in self._allowed_objects
-            or (schema_name, object_name) in self._allowed_discovery_objects
-        )
+        object_grant = object_name is not None and (schema_name, object_name) in self._allowed_discovery_objects
         if not schema_grant and not object_grant:
             raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
         offset = _decode_page_token(page_token, max_rows=limits.max_rows)
@@ -363,7 +360,7 @@ class SqlServerAdapter:
         if request.object_name is not None:
             _validate_identifier_or_error(request.object_name)
         schema_grants = self._allowed_discovery_schemas
-        object_grants = self._allowed_discovery_objects | frozenset(self._allowed_objects)
+        object_grants = self._allowed_discovery_objects
         if request.schema_name is not None:
             scoped_objects = frozenset((s, o) for s, o in object_grants if s == request.schema_name)
             has_schema_grant = request.schema_name in schema_grants
@@ -373,7 +370,7 @@ class SqlServerAdapter:
                 scoped_objects = frozenset({(request.schema_name, request.object_name)})
             elif not has_schema_grant and not scoped_objects:
                 raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
-            schema_values = (request.schema_name,) if has_schema_grant else ()
+            schema_values = (request.schema_name,) if has_schema_grant and request.object_name is None else ()
         else:
             if request.object_name is not None:
                 raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
@@ -381,7 +378,12 @@ class SqlServerAdapter:
             scoped_objects = object_grants
             if not schema_values and not scoped_objects:
                 raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
-        offset = _decode_page_token(page_token, max_rows=limits.max_rows)
+        token_context = (str(scope.tenant_id), source.source_id, source_revision, request.schema_name,
+                         request.object_name, tuple(sorted(schema_values)), tuple(sorted(scoped_objects)))
+        try:
+            offset = decode_catalog_token(page_token, max_rows=limits.max_rows, context=token_context)
+        except ValueError:
+            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST) from None
         page_count = min(limits.page_size, limits.max_rows - offset)
         if page_count <= 0:
             raise ConnectorError(ConnectorErrorCode.RESULT_LIMIT_EXCEEDED)
@@ -404,8 +406,9 @@ class SqlServerAdapter:
             "SELECT s.name AS schema_name, o.name AS object_name, "
             "CASE WHEN o.type='U' THEN 'table' WHEN o.type='V' THEN 'view' "
             "WHEN o.type='ET' THEN 'foreign_table' ELSE 'unsupported' END AS object_type, "
-            "(SELECT STRING_AGG(c.name, NCHAR(31)) WITHIN GROUP (ORDER BY c.column_id) "
-            "FROM sys.columns AS c WHERE c.object_id=o.object_id) AS field_names, "
+            "(SELECT c.name AS name, TYPE_NAME(c.user_type_id) AS native_type, "
+            "c.is_nullable AS nullable FROM sys.columns AS c WHERE c.object_id=o.object_id "
+            "ORDER BY c.column_id FOR JSON PATH) AS fields_json, "
             "ROW_NUMBER() OVER (ORDER BY s.name, o.name) AS rn "
             "FROM sys.objects AS o JOIN sys.schemas AS s ON s.schema_id=o.schema_id "
             f"WHERE o.type IN ('U','V','ET','IF','TF','FT') AND {grant_predicate}"
@@ -421,15 +424,20 @@ class SqlServerAdapter:
             for raw in rows[:page_count]:
                 row = {str(k).lower(): v for k, v in raw.items()}
                 schema, name, kind = str(row["schema_name"]), str(row["object_name"]), str(row["object_type"])
-                fields = tuple(str(row.get("field_names") or "").split("\x1f")) if row.get("field_names") else ()
+                field_values = json.loads(str(row.get("fields_json") or "[]"))
+                fields = tuple((str(f["name"]), str(f["native_type"]), bool(f["nullable"])) for f in field_values)
                 object_id, fingerprint = catalog_identity(schema_name=schema, object_name=name, object_type=kind, fields=fields)
+                field_records = tuple({"name": field_name, "native_type": native_type, "nullable": nullable,
+                                       "field_id": field_identity(tenant_id=str(scope.tenant_id), source_id=source.source_id,
+                                                                  source_revision=source_revision, object_id=object_id, name=field_name)}
+                                      for field_name, native_type, nullable in fields)
                 page.append({"schema_name": schema, "object_name": name, "object_type": kind,
                              "row_query_supported": (schema, name) in self._allowed_objects,
-                             "object_id": object_id, "fingerprint": fingerprint, "fields": fields})
+                             "object_id": object_id, "fingerprint": fingerprint, "fields": field_records})
             if has_more and offset + len(page) >= limits.max_rows:
                 raise ConnectorError(ConnectorErrorCode.RESULT_LIMIT_EXCEEDED)
             result = OperationResult(rows=tuple(page), row_count=len(page), result_bytes=_serialized_size(page),
-                                     next_page_token=str(offset + len(page)) if has_more else None)
+                                     next_page_token=encode_catalog_token(offset=offset + len(page), context=token_context) if has_more else None)
             validate_result(result, limits)
             return result
         finally:

@@ -11,8 +11,13 @@ from dashboard_api.discovery.catalog import (
     CatalogDiscovery,
     CatalogRequest,
     DiscoveryState,
-    catalog_identity,
     state_for_error,
+)
+from dashboard_api.discovery.catalog_contract import (
+    catalog_identity,
+    decode_catalog_token,
+    encode_catalog_token,
+    field_identity,
 )
 from dashboard_api.security.tenant_authorization import TenantScope
 
@@ -126,7 +131,32 @@ def test_catalog_outcomes_keep_unsupported_and_unavailable_distinct():
 
 
 def test_catalog_identity_is_stable_versioned_and_fingerprint_sensitive():
-    first = catalog_identity(schema_name="sales", object_name="orders", object_type="table")
-    assert first == catalog_identity(schema_name="sales", object_name="orders", object_type="table")
+    first = catalog_identity(schema_name="sales", object_name="orders", object_type="table",
+                             fields=(("id", "integer", False),))
+    assert first == catalog_identity(schema_name="sales", object_name="orders", object_type="table",
+                                      fields=(("id", "integer", False),))
     assert first[0].startswith("cat2_") and first[1].startswith("fp2_")
-    assert first != catalog_identity(schema_name="sales", object_name="orders", object_type="view")
+    assert first != catalog_identity(schema_name="sales", object_name="orders", object_type="table",
+                                     fields=(("id", "bigint", False),))
+    assert first != catalog_identity(schema_name="sales", object_name="orders", object_type="table",
+                                     fields=(("id", "integer", True),))
+
+
+def test_field_identity_is_tenant_source_revision_and_object_scoped():
+    original = field_identity(tenant_id=str(SCOPE.tenant_id), source_id="catalog-source",
+                              source_revision=1, object_id="cat2_" + "a" * 64, name="id")
+    assert original.startswith("fld1_")
+    assert original != field_identity(tenant_id=str(SCOPE.tenant_id), source_id="catalog-source",
+                                      source_revision=2, object_id="cat2_" + "a" * 64, name="id")
+
+
+def test_catalog_continuation_binds_scope_source_revision_and_selection():
+    context = (str(SCOPE.tenant_id), "catalog-source", 3, "sales", "orders", ("sales",), (("sales", "orders"),))
+    token = encode_catalog_token(offset=4, context=context)
+    assert decode_catalog_token(token, max_rows=10, context=context) == 4
+    with pytest.raises(ValueError):
+        decode_catalog_token(token, max_rows=10, context=(str(SCOPE.tenant_id), "other-source", 3, "sales", "orders", ("sales",), (("sales", "orders"),)))
+    with pytest.raises(ValueError):
+        decode_catalog_token(token, max_rows=10, context=(str(SCOPE.tenant_id), "catalog-source", 4, "sales", "orders", ("sales",), (("sales", "orders"),)))
+    with pytest.raises(ValueError):
+        decode_catalog_token(token, max_rows=10, context=(str(SCOPE.tenant_id), "catalog-source", 3, "sales", "customers", ("sales",), (("sales", "orders"),)))
