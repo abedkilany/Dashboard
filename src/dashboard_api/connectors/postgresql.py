@@ -403,7 +403,7 @@ class PostgresConnector(ConnectorOperation):
             "pg_catalog.format_type(a.atttypid,a.atttypmod),'nullable',NOT a.attnotnull) ORDER BY a.attnum) "
             "FROM pg_catalog.pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped), '[]'::json) AS fields "
             "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace "
-            f"WHERE ({where}) AND c.relkind IN ('r','p','v','m','f') "
+            f"WHERE ({where}) AND c.relkind IN ('r','p','v','m','f','S') "
             "ORDER BY n.nspname,c.relname LIMIT %s OFFSET %s"
         )
         params.extend((page_rows + 1, offset))

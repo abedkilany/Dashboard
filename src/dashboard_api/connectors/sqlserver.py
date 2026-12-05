@@ -402,7 +402,7 @@ class SqlServerAdapter:
             object_pred = f"EXISTS (SELECT 1 FROM (VALUES {object_values_clause}) AS og(schema_name, object_name) WHERE og.schema_name=s.name AND og.object_name=o.name)"
             grant_predicate = f"({grant_predicate} OR {object_pred})"
         statement = (
-            "SELECT TOP (?) schema_name, object_name, object_type, field_names FROM ("
+            "SELECT TOP (?) schema_name, object_name, object_type, fields_json FROM ("
             "SELECT s.name AS schema_name, o.name AS object_name, "
             "CASE WHEN o.type='U' THEN 'table' WHEN o.type='V' THEN 'view' "
             "WHEN o.type='ET' THEN 'foreign_table' ELSE 'unsupported' END AS object_type, "

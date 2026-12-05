@@ -442,6 +442,8 @@ def test_catalog_discovery_enumerates_only_explicit_grants_with_revision_context
     assert result.rows[0]["object_name"] == "orders"
     assert result.rows[0]["row_query_supported"] is True
     assert result.rows[0]["object_id"].startswith("cat2_")
+    assert "fields_json" in session.statement
+    assert "field_names" not in session.statement
     assert "ROW_NUMBER() OVER (ORDER BY s.name, o.name)" in session.statement
     assert session.parameters[0] <= 1001
 

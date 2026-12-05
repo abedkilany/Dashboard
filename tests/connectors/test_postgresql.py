@@ -29,7 +29,7 @@ from dashboard_api.connectors.postgresql import (
     RowReadRequest,
     TableReadPolicy,
 )
-from dashboard_api.discovery.catalog import CatalogRequest
+from dashboard_api.discovery.catalog import CatalogDiscovery, CatalogRequest, DiscoveryState
 
 
 SECRET_REF = "secret://synthetic/postgres"
@@ -206,6 +206,25 @@ def test_catalog_exact_object_lookup_narrows_a_schema_wide_grant():
     query = next(sql for sql, _ in connection.calls if "FROM pg_catalog.pg_class" in sql)
     assert "n.nspname = ANY" not in query
     assert "c.relname" in query
+
+
+def test_exact_granted_sequence_is_reported_as_unsupported_not_absent():
+    connection = FakeConnection(
+        rows=[("public", "orders_seq", "unsupported", [])],
+        description=("schema_name", "object_name", "object_type", "fields"),
+    )
+    connector, _, _ = make_connector(
+        connection, discovery_schema_grants=frozenset(),
+        discovery_objects=frozenset({("public", "orders_seq")}),
+    )
+    page = run(CatalogDiscovery(connector).page(
+        SOURCE, scope=SCOPE, source_revision=1,
+        request=CatalogRequest(schema_name="public", object_name="orders_seq"),
+    ))
+    assert page.state is DiscoveryState.UNSUPPORTED
+    assert page.items[0].object_type.value == "unsupported"
+    query = next(sql for sql, _ in connection.calls if "FROM pg_catalog.pg_class" in sql)
+    assert "'S'" in query
 
 
 def test_catalog_discovery_continuation_is_strictly_bounded():

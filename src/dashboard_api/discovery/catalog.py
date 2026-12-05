@@ -17,7 +17,7 @@ from dashboard_api.connectors.contract import (
 )
 from dashboard_api.connectors.limits import ConnectorLimits
 from dashboard_api.security.tenant_authorization import TenantScope
-from .catalog_contract import CatalogField, CatalogObject, CatalogRequest, field_identity
+from .catalog_contract import CatalogField, CatalogObject, CatalogObjectType, CatalogRequest, field_identity
 
 
 class DiscoveryState(StrEnum):
@@ -104,9 +104,12 @@ class CatalogDiscovery:
             source_revision=source_revision, items=scoped_items,
             next_page_token=result.next_page_token,
             state=(
-                DiscoveryState.PRESENT if items or result.next_page_token
+                DiscoveryState.UNSUPPORTED
+                if request.schema_name is not None and request.object_name is not None
+                and len(items) == 1 and items[0].object_type is CatalogObjectType.UNSUPPORTED
+                else DiscoveryState.PRESENT if items or result.next_page_token
                 else DiscoveryState.ABSENT if request.schema_name is not None and request.object_name is not None
-            else DiscoveryState.EMPTY
+                else DiscoveryState.EMPTY
             ),
         )
 
