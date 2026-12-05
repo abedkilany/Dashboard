@@ -7,6 +7,7 @@ Do not interpret these vectors as evidence of implemented behavior.
 """
 
 from dataclasses import dataclass
+import re
 
 import pytest
 
@@ -66,6 +67,48 @@ CASES = (
         "role authorization checked before commit",
     ),
     MappingCase(
+        "owner-and-editor-policy-is-explicit",
+        "tenant-a has an editor and a distinct owner role",
+        "attempt each decision under the documented decision policy",
+        "only the documented authorized roles can decide; actor role is audited",
+        "role is server-derived and cannot be supplied by the caller",
+    ),
+    MappingCase(
+        "role-revoked-before-commit",
+        "tenant-a editor loses decision role after reading a draft",
+        "submit approval after role revocation",
+        "authorization denial and unchanged mapping state",
+        "current authorization is rechecked atomically at decision commit",
+    ),
+    MappingCase(
+        "target-missing-or-unauthorized",
+        "tenant-a mapping references a missing or foreign semantic target",
+        "create or approve mapping to that target",
+        "stable validation/authorization denial and no effective mapping",
+        "target ownership and current catalog membership are checked server-side",
+    ),
+    MappingCase(
+        "list-and-get-do-not-enumerate-foreign-mappings",
+        "tenant-a requests a guessed tenant-b mapping ID in list/get",
+        "read mapping metadata or decision history",
+        "non-enumerating denial/not-found outcome without foreign metadata",
+        "tenant scope applies to collection and item lookup paths",
+    ),
+    MappingCase(
+        "approval-does-not-inherit-or-bulk-approve",
+        "tenant-a has multiple suggested and child mapping revisions",
+        "approve one revision, then request an implicit bulk or inherited approval",
+        "only the exact individually reviewed revision changes state",
+        "approval is explicit per immutable revision; no implicit propagation",
+    ),
+    MappingCase(
+        "replay-after-newer-revision",
+        "mapping rev 2 exists after rev 1 decision token was issued",
+        "replay rev 1 approval using its old token",
+        "stale conflict; rev 2 and its audit trail remain unchanged",
+        "old decision token cannot affect a later revision",
+    ),
+    MappingCase(
         "no-rows-or-secrets-to-provider",
         "request contains row samples, credentials, or unallowlisted metadata",
         "submit suggestion request",
@@ -106,6 +149,13 @@ CASES = (
         "approve current draft",
         "error with prior mapping state and audit history intact",
         "revision, decision and audit commit atomically",
+    ),
+    MappingCase(
+        "audit-and-reason-redaction",
+        "rejection reason or provider output contains synthetic secret-like text",
+        "reject mapping and inspect public error/audit representation",
+        "safe reason code and identifiers only; raw input is absent",
+        "no secrets, raw provider text, or unsafe control content in logs/audit",
     ),
     MappingCase(
         "metadata-size-boundary",
@@ -151,4 +201,10 @@ def test_mapping_v1_case_ids_are_unique_and_synthetic() -> None:
     """Keep test vectors identifiable and free of customer-specific values."""
     ids = [case.case_id for case in CASES]
     assert len(ids) == len(set(ids))
-    assert all("tenant-a" in case.setup or "tenant-a" in case.action or "tenant-a" in case.security_boundary for case in CASES)
+    allowed_synthetic_tenants = {"tenant-a", "tenant-b"}
+    for case in CASES:
+        context = " ".join(
+            (case.setup, case.action, case.expected, case.security_boundary)
+        )
+        mentioned_tenants = set(re.findall(r"\btenant-[a-z]+\b", context))
+        assert mentioned_tenants <= allowed_synthetic_tenants
