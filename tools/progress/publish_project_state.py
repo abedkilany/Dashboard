@@ -14,7 +14,11 @@ NOTE = re.compile(r"^" + re.escape(WEB) + r"issues/(\d+)#issuecomment-(\d+)$")
 REPORTING = {".github/workflows/owner-inbox.yml", "tools/progress/publish_owner_inbox.py",
              "tools/progress/publish_project_state.py", "tools/progress/tests/test_owner_inbox_publisher.py",
              "tools/progress/reporting-config.json", "tools/progress/tests/test_project_state_publisher.py",
-             "tools/progress/tests/test_mission_team.py"}
+             "tools/progress/tests/test_mission_team.py", "tools/progress/tests/owner-status.test.mjs",
+             "docs/.nojekyll", "docs/progress/core.js", "docs/progress/index.html",
+             "docs/progress/owner-inbox.js", "docs/progress/owner-view.js", "docs/progress/package.json",
+             "docs/progress/project-state.js", "docs/progress/report-records.js", "docs/progress/telemetry.js",
+             "docs/progress/ui.js"}
 EXT = {".py", ".dart", ".js", ".mjs", ".ts", ".tsx", ".sql", ".java", ".kt", ".swift", ".go", ".rs", ".cpp", ".c", ".h"}
 TEXT = EXT | {".md", ".json", ".yaml", ".yml", ".toml", ".ini", ".txt", ".html", ".css", ".arb", ".lock"}
 
@@ -107,7 +111,12 @@ def valid_reporting_config(config):
                     and isinstance(m.get("active_phase_ids"),list)
                     and all(re.fullmatch(r"P\d{2}",str(p)) for p in m["active_phase_ids"])
                     and isinstance(m.get("report_scope_id"),str)
-                    and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}",m["report_scope_id"]) for m in missions)
+                    and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}",m["report_scope_id"])
+                    and isinstance(m.get("authorized_worker_roles"),list)
+                    and len(m["authorized_worker_roles"])==3
+                    and all(isinstance(role,str) for role in m["authorized_worker_roles"])
+                    and len(set(m["authorized_worker_roles"]))==3
+                    and all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}",str(role)) for role in m["authorized_worker_roles"]) for m in missions)
             and isinstance(config.get("stacked_pr_bases"),list)
             and all(isinstance(b,str) and re.fullmatch(r"integration/[A-Za-z0-9][A-Za-z0-9._/-]*",b)
                     and ".." not in b and "//" not in b for b in config["stacked_pr_bases"])
@@ -271,7 +280,9 @@ def mission_state(rows, now, config=None):
         return None
     route=registered.get(current["id"],{})
     report_scope=route.get("report_scope_id",current["id"])
+    authorized=set(route.get("authorized_worker_roles",[]))
     scoped=[r for r in rows if r.get("type")=="worker" and r.get("scope_id")==report_scope
+            and r.get("worker_id") in authorized
             and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])]
     # Task totals describe recorded assignments, not a fixed completion denominator.
     assignments=latest(scoped,"worker","task_id")
@@ -312,12 +323,17 @@ def mission_state(rows, now, config=None):
 def team(rows, now, config=None):
     allowed={"scope_id","worker_id","task_id","status","timestamp_utc","assigned_at_utc","delivered_at_utc","evidence"}
     registered={m["id"]:m for m in (config or {}).get("mission_history",[])}
+    routes={m.get("report_scope_id"):set(m.get("authorized_worker_roles",[])) for m in (config or {}).get("mission_history",[])}
     current=mission_state(rows,now,config)
     route=registered.get(current["id"],{}) if current else {}
     report_scope=route.get("report_scope_id",current["id"]) if current else None
-    scoped=[r for r in rows if r.get("scope_id")==report_scope and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])] if current else rows
+    authorized=route.get("authorized_worker_roles",[]) if current else []
+    scoped=[r for r in rows if r.get("scope_id")==report_scope and r.get("worker_id") in authorized
+            and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])] if current else []
     workers=[{k:v for k,v in r.items() if k in allowed} for r in latest(scoped,"worker","worker_id").values()]
-    events=[{k:v for k,v in r.items() if k in allowed} for r in rows if r.get("type")=="worker"]
+    # Keep unregistered-scope events as history only; registered missions are role-filtered.
+    events=[{k:v for k,v in r.items() if k in allowed} for r in rows if r.get("type")=="worker"
+            and (r.get("scope_id") not in routes or r.get("worker_id") in routes[r.get("scope_id")])]
     cp=None
     if current:
         terminal={"completed","cleared","delivered","final_delivery","final_delivered"}

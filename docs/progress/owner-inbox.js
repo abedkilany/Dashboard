@@ -1,6 +1,6 @@
 // Independent read-only owner inbox. Central publication is preferred over browser API calls.
 import {getPages,summarizeIssues,REPO} from "./core.js";
-import {parseRecords} from "./telemetry.js";
+import {parseOwnerRequests} from "./report-records.js";
 const BASE="https://github.com/"+REPO+"/";
 const RAW="https://raw.githubusercontent.com/"+REPO+"/refs/heads/reports/owner-inbox/owner-inbox.json";
 const API="https://api.github.com/repos/"+REPO;
@@ -50,7 +50,7 @@ export async function collectOwnerInbox(previous=null,fetcher=fetch,now=()=>Date
  try{
   const bounded=(url,options)=>timedFetch(url,fetcher,12000,options);
   const [issues,comments]=await Promise.all([getPages(API+"/issues?state=open&per_page=100",bounded),getPages(API+"/issues/10/comments?per_page=100",bounded)]);
-  const snapshot={schema_version:1,complete:true,source:"direct-decision-fallback",generated_at:new Date(now()).toISOString(),requests:mergeRequests(issues,parseRecords(comments))};
+  const snapshot={schema_version:1,complete:true,source:"direct-decision-fallback",generated_at:new Date(now()).toISOString(),requests:mergeRequests(issues,parseOwnerRequests(comments))};
   if(!validInbox(snapshot,now()))throw Error("Invalid decision snapshot");
   return {ok:true,snapshot,checked_at:now()};
  }catch(e){return {ok:false,snapshot:previous?.snapshot||null,checked_at:now(),error:error+" / "+String(e.message||e)}}

@@ -9,8 +9,9 @@ NOW=1796452800000
 T1="2026-12-05T06:00:00Z"
 T2="2026-12-05T06:10:00Z"
 T3="2026-12-05T06:20:00Z"
-CONFIG={"active_mission_id":"W02","mission_history":[{"id":"W01-FINAL","parent_issue":11,"active_phase_ids":["P01"],"report_scope_id":"W01-FINAL"},
-                          {"id":"W02","parent_issue":50,"active_phase_ids":["P02","P07"],"report_scope_id":"W02"}]}
+ROLES=["integration_foundation","progress_dashboard","acceptance_readiness"]
+CONFIG={"active_mission_id":"W02","mission_history":[{"id":"W01-FINAL","parent_issue":11,"active_phase_ids":["P01"],"report_scope_id":"W01-FINAL","authorized_worker_roles":ROLES},
+                          {"id":"W02","parent_issue":50,"active_phase_ids":["P02","P07"],"report_scope_id":"W02","authorized_worker_roles":ROLES}]}
 W01_CONFIG={**CONFIG,"active_mission_id":"W01-FINAL"}
 
 def worker(scope,worker_id,task,status,stamp):
@@ -19,30 +20,30 @@ def checkpoint(mission,stamp,status="active"):
     return dict(type="manager_checkpoint",mission=mission,timestamp_utc=stamp,status=status,evidence="https://github.com/abedkilany/Dashboard/issues/10#issuecomment-1")
 class MissionTests(unittest.TestCase):
     def test_old_cloud_workers_do_not_appear_in_active_roster(self):
-        rows=[worker("DASHBOARD-DEV-v1","old","P01-T03-L01","delivered",T3),
-              checkpoint("W01-FINAL",T1),worker("W01-FINAL","new","W01F-W1","in_progress",T2)]
+        rows=[worker("DASHBOARD-DEV-v1","progress_dashboard","P01-T03-L01","delivered",T3),
+              checkpoint("W01-FINAL",T1),worker("W01-FINAL","integration_foundation","W01F-W1","in_progress",T2)]
         workers,events,activity=p.team(rows,NOW,W01_CONFIG)
-        self.assertEqual([w["worker_id"] for w in workers],["new"])
+        self.assertEqual([w["worker_id"] for w in workers],["integration_foundation"])
         self.assertEqual(len(events),2)
         self.assertEqual(activity["managerCheckpoint"]["status"],"active")
     def test_review_checkpoint_without_mission_inherits_active_mission(self):
         rows=[checkpoint("W01-FINAL",T1),dict(type="manager_checkpoint",timestamp_utc=T2,status="integrated_pending_final_review"),
-              worker("W01-FINAL","new","W01F-W1","in_progress",T2)]
+              worker("W01-FINAL","integration_foundation","W01F-W1","in_progress",T2)]
         m=p.mission_state(rows,NOW,W01_CONFIG)
         self.assertEqual(m["id"],"W01-FINAL")
         self.assertEqual(m["checkpoint_status"],"integrated_pending_final_review")
     def test_assignment_counts_deduplicate_revisions_and_exclude_old_scope(self):
-        rows=[checkpoint("W01-FINAL",T1),worker("W01-FINAL","new","W01F-W1","in_progress",T1),
-              worker("W01-FINAL","new","W01F-W1","reviewed",T2),
-              worker("W01-FINAL","new","W01F-W2","assigned",T3),
-              worker("DASHBOARD-DEV-v1","old","P01-T03-L01","delivered",T3)]
+        rows=[checkpoint("W01-FINAL",T1),worker("W01-FINAL","integration_foundation","W01F-W1","in_progress",T1),
+              worker("W01-FINAL","integration_foundation","W01F-W1","reviewed",T2),
+              worker("W01-FINAL","integration_foundation","W01F-W2","assigned",T3),
+              worker("DASHBOARD-DEV-v1","progress_dashboard","P01-T03-L01","delivered",T3)]
         m=p.mission_state(rows,NOW,W01_CONFIG)
         self.assertEqual((m["delivered"],m["registered"]),(1,2))
     def test_explicit_new_mission_switches_roster(self):
-        rows=[checkpoint("W01-FINAL",T1),worker("W01-FINAL","old","W01F-W1","delivered",T2),
-              checkpoint("W02",T3),worker("W02","new","W02-W1","in_progress",T3)]
+        rows=[checkpoint("W01-FINAL",T1),worker("W01-FINAL","integration_foundation","W01F-W1","delivered",T2),
+              checkpoint("W02",T3),worker("W02","progress_dashboard","W02-W1","in_progress",T3)]
         workers,_,activity=p.team(rows,NOW,CONFIG)
-        self.assertEqual([w["worker_id"] for w in workers],["new"])
+        self.assertEqual([w["worker_id"] for w in workers],["progress_dashboard"])
         self.assertEqual(activity["mission"]["id"],"W02")
     def test_terminal_checkpoint_does_not_claim_manager_active(self):
         rows=[checkpoint("W01-FINAL",T1),checkpoint("W01-FINAL",T2,"completed")]
@@ -63,3 +64,10 @@ class MissionTests(unittest.TestCase):
     def test_late_historical_checkpoint_does_not_displace_active_mission(self):
         rows=[checkpoint("W02",T1),checkpoint("W01-FINAL",T3,"integrated_pending_final_review")]
         self.assertEqual(p.mission_state(rows,NOW,CONFIG)["id"],"W02")
+    def test_unregistered_worker_role_is_excluded(self):
+        rows=[checkpoint("W02",T1),worker("W02","unlisted_worker","P02-T01-L01","in_progress",T2),
+              worker("W02","integration_foundation","P02-T01-L01","assigned",T3)]
+        workers,events,activity=p.team(rows,NOW,CONFIG)
+        self.assertEqual([w["worker_id"] for w in workers],["integration_foundation"])
+        self.assertEqual([r["worker_id"] for r in events],["integration_foundation"])
+        self.assertEqual(activity["mission"]["registered"],1)

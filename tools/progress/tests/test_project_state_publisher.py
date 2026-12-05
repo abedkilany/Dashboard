@@ -31,8 +31,8 @@ class ReconciliationTests(unittest.TestCase):
     def test_reporting_configuration_is_schema_checked(self):
         cfg={"schema_version":"1.0","repository":"abedkilany/Dashboard","report_registry_issue":10,
              "scope_path":"docs/roadmap/scope-v1.json","active_mission_id":"W02","mission_history":[
-                 {"id":"W01-FINAL","parent_issue":11,"active_phase_ids":["P01"],"report_scope_id":"W01-FINAL"},
-                 {"id":"W02","parent_issue":50,"active_phase_ids":["P02","P07"],"report_scope_id":"W02"}],
+                 {"id":"W01-FINAL","parent_issue":11,"active_phase_ids":["P01"],"report_scope_id":"W01-FINAL","authorized_worker_roles":["integration_foundation","progress_dashboard","acceptance_readiness"]},
+                 {"id":"W02","parent_issue":50,"active_phase_ids":["P02","P07"],"report_scope_id":"W02","authorized_worker_roles":["integration_foundation","progress_dashboard","acceptance_readiness"]}],
              "stacked_pr_bases":["integration/w01-foundation"],"integration_pr_numbers":[21]}
         self.assertTrue(p.valid_reporting_config(cfg))
         self.assertFalse(p.valid_reporting_config({**cfg,"scope_path":"../../scope.json"}))

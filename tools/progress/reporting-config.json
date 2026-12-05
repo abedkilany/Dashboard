@@ -9,13 +9,15 @@
       "id": "W01-FINAL",
       "parent_issue": 11,
       "active_phase_ids": ["P01"],
-      "report_scope_id": "W01-FINAL"
+      "report_scope_id": "W01-FINAL",
+      "authorized_worker_roles": ["integration_foundation", "progress_dashboard", "acceptance_readiness"]
     },
     {
       "id": "W02",
       "parent_issue": 50,
       "active_phase_ids": ["P02", "P07"],
-      "report_scope_id": "W02"
+      "report_scope_id": "W02",
+      "authorized_worker_roles": ["integration_foundation", "progress_dashboard", "acceptance_readiness"]
     }
   ],
   "stacked_pr_bases": ["integration/w01-foundation"],
