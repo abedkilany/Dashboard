@@ -13,12 +13,17 @@ runner or collection command. These files do not establish engine or driver supp
 | [`tests/connectors/test_source_lifecycle.py`](../../tests/connectors/test_source_lifecycle.py) | Synthetic tenant ownership, cross-tenant denial, source CRUD and secret rotation boundaries, and audit records that exclude secret references. | NOT_RUN |
 | [`tests/connectors/test_postgresql.py`](../../tests/connectors/test_postgresql.py) | Fake-resolver/connection metadata and structured row reads; bound values and identifier allowlists; raw SQL and unsupported request rejection; read-only transaction; deterministic key ordering and bounded paging; row/byte/deadline/concurrency ceilings; cancellation/close; sanitized driver/secret errors and source-reference isolation. | NOT_RUN |
 | [`tests/connectors/test_sqlserver.py`](../../tests/connectors/test_sqlserver.py) | Fake-session row reads and metadata discovery; bound values and identifier allowlists; raw SQL rejection; deterministic paging; row/byte/deadline/pool bounds; cancellation/close; stable normalized errors and capability declarations. | NOT_RUN |
+| [`tests/connectors/test_sqlserver_adversarial.py`](../../tests/connectors/test_sqlserver_adversarial.py) | Synthetic permission-denial mapping, cross-tenant configuration denial before persistence/audit, injection-shaped values bound as data, wrong schema/object and unsupported-capability denial, one-over row/byte limits, timeout/cancellation cleanup. | NOT_RUN |
 
 The PostgreSQL adapter regression cases use in-memory fake resolver, connection,
 and cursor boundaries. SQL fixtures are provisioning artifacts only and are not
 invoked by these tests. Source tenant authorization and audit behavior is covered
 at the lifecycle policy boundary; adapter operations accept an already selected
 `SourceIdentity` and do not perform tenant authorization themselves.
+
+The PostgreSQL row-read suite also covers the global row-ceiling probe: an extra
+source row beyond `max_rows` produces an explicit limit error rather than a
+successful truncated result. This test is authored and NOT_RUN.
 
 ## PostgreSQL synthetic fixture scripts
 
@@ -37,10 +42,21 @@ are guarded to require a disposable `dashboard_test_*` PostgreSQL database. The
 `permission_probe` object must remain outside a source's allowlist/read grant in
 any later authorized integration setup. No fixture database has been provisioned.
 
+The PostgreSQL scripts set psql `ON_ERROR_STOP`, guard each file to a database
+named `dashboard_test_<suffix>`, and provide only fixture-owned teardown. The
+SQL Server scripts check every batch against a `dashboard_test_` name with a
+non-empty suffix and remove only named fixture objects/role. These are authored
+safety measures; no setup, seed or teardown script has been run.
+
+SQL Server fixture and teardown details are documented in
+[`tests/connectors/fixtures/sqlserver/README.md`](../../tests/connectors/fixtures/sqlserver/README.md).
+
 ## Remaining evidence and limits
 
 - The proposed engine/version, driver/license and deployment matrix remains
-  unapproved; see [`database-capability-design.md`](database-capability-design.md).
+  unapproved and unvalidated; see
+  [`compatibility-matrix.md`](compatibility-matrix.md) and
+  [`database-capability-design.md`](database-capability-design.md).
 - Adapter fake-boundary tests cannot establish actual server/driver compatibility,
   permission grants, TLS behavior, source resource usage, or cancellation cleanup
   over a live protocol.
