@@ -67,6 +67,10 @@ test("browser reads central project state and keeps decision fallback separate",
 test("inline snapshot is labeled stale until the central report refreshes", () => {
   assert.match(index, /id="snapshot-warning"[^>]*role="status"/);
   assert.match(index, /Previous cached snapshot · not current · waiting for central refresh/);
+  assert.match(ui, /hasFreshCentralReport=false/);
+  assert.match(ui, /const next=await getProjectReport\(\);hasFreshCentralReport=true/);
+  assert.match(ui, /catch\(e\)\{hasFreshCentralReport=false/);
+  assert.match(ui, /hasFreshCentralReport&&last\.source==="Central GitHub report"/);
   assert.match(ui, /banner\.hidden=freshCentral/);
   assert.match(ui, /تعذر تحديث التقرير المركزي؛ المعروض آخر لقطة محفوظة/);
 });
