@@ -71,7 +71,7 @@ def latest(rows, kind, key):
     return out
 
 
-def unchanged(old, head, get):
+def unchanged(old, head, get, checkpoint_path=None):
     if not SHA.fullmatch(str(old)) or not SHA.fullmatch(str(head)):
         return False
     if old == head:
@@ -80,7 +80,7 @@ def unchanged(old, head, get):
     files = c.get("files")
     return (c.get("status") in ("ahead", "identical") and c.get("behind_by") == 0
             and isinstance(files, list) and len(files) < 300
-            and all(f.get("filename") in REPORTING and
+            and all((f.get("filename") in REPORTING or f.get("filename")==checkpoint_path) and
                     (not f.get("previous_filename") or f["previous_filename"] in REPORTING) for f in files))
 
 
@@ -365,7 +365,9 @@ def reconcile(scope, rows, get, config=None):
         head = h.get("sha")
         if pr.get("state") == "open" and h.get("ref") == ref and r["head_sha"] == old:
             actual = get("/branches/" + urllib.parse.quote(ref, safe="")).get("commit", {}).get("sha")
-            valid = head == actual and unchanged(old, head, get)
+            mission_for_ref=next((m for m in review_config.get("mission_history",[]) if m.get("integration_ref")==ref),None)
+            checkpoint_path=("docs/management/"+mission_for_ref["id"]+"-CHECKPOINT.md") if mission_for_ref and re.fullmatch(r"W\d{2}",mission_for_ref["id"]) else None
+            valid = head == actual and unchanged(old, head, get, checkpoint_path)
         elif pr.get("merged") is True:
             valid = (pr.get("merge_commit_sha") == old and head == r["head_sha"]) or (
                 r["head_sha"] == old and unchanged(old, head, get))
@@ -385,13 +387,11 @@ def reconcile(scope, rows, get, config=None):
     for mission in (config or {}).get("mission_history",[]):
         if not mission.get("active_leaf_ids") or all(x in ev for x in mission["active_leaf_ids"]):
             continue
-        if mission["id"] != config.get("active_mission_id"):
-            continue
         try:
             checkpoint, notices, _ = reviewed_checkpoint(mission,scope,get)
             warnings.extend(notices)
             for leaf, item in checkpoint.items():
-                if leaf not in ev:
+                if leaf not in ev and (leaf not in latest(rows,"delivery","leaf_id") or latest(rows,"delivery","leaf_id")[leaf].get("status")=="implemented"):
                     ev[leaf]=item
         except Exception:
             warnings.append("Progress checkpoint unavailable: "+mission["id"])
@@ -667,6 +667,11 @@ def main():
     rows=records(comments)
     now=ms()
     config,route_warnings=resolve_mission_routes(config,rows,issues,scope,get,now)
+    # Canonical events can live on the mission issue itself, not just the central registry.
+    issue_numbers=tuple(m["parent_issue"] for m in config["mission_history"] if m["parent_issue"]!=10)
+    for number in dict.fromkeys(issue_numbers):
+        comments.extend(paged(f"/issues/{number}/comments?per_page=100",token,issue_numbers+(10,)))
+    rows=records(comments)
     progress,warnings=reconcile(scope,rows,get,config)
     reconciliation_pending=bool(warnings or route_warnings)
     warnings.extend(route_warnings)
@@ -679,11 +684,7 @@ def main():
         warnings.append("Prior progress retained; current integration requires renewed review")
     workers,events,activity=team(rows,now,config)
     active_route=next(m for m in config["mission_history"] if m["id"]==config["active_mission_id"])
-    if active_route.get("active_leaf_ids"):
-        known={x["leaf_id"] for x in progress["evidence"]}
-        for report in workers:
-            if report.get("task_id") in known and report.get("status") in ("assigned","in_progress","delivered"):
-                report["status"]="reviewed"
+    # A verified task delivery is not evidence of a worker\u0027s current activity; keep report timestamps/status unchanged.
     def clean(kind,key,fields):
         return [{k:v for k,v in r.items() if k in fields} for r in latest(rows,kind,key).values()]
     registry={"workers":workers,"workerEvents":events,

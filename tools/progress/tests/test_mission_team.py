@@ -125,3 +125,29 @@ class DynamicRouteTests(unittest.TestCase):
 class CheckpointEvidenceTests(unittest.TestCase):
     def test_checkpoint_missing_route_does_not_grant_credit(self):
         self.assertEqual(p.reviewed_checkpoint({"id":"W04","active_leaf_ids":[]},{},lambda _:None),({},[],None))
+
+    def test_checkpoint_credit_is_scope_bound_and_not_acceptance(self):
+        import base64
+        head="a"*40
+        base="b"*40
+        leaf="P04-T01-L01"
+        mission={"id":"W04","active_leaf_ids":[leaf],"integration_pr_number":57,
+                 "integration_ref":"integration/w04-sync","integration_base_ref":"integration/w03-discovery"}
+        body=f"- Current integration head: `{head}`\n- Current reviewed W04 progress: 15/15 mission points\nCheckpoint timestamp: `{T1}`\n| {leaf} | 15 | manager-reviewed implemented at {head} | dependencies |"
+        pr={"number":57,"state":"open","user":{"login":"abedkilany"},
+            "head":{"ref":mission["integration_ref"],"sha":head,"repo":{"full_name":p.REPO}},
+            "base":{"ref":mission["integration_base_ref"],"sha":base,"repo":{"full_name":p.REPO}}}
+        def get(path):
+            if path=="/pulls/57": return pr
+            if path.startswith("/branches/"): return {"commit":{"sha":head if "w04" in path else base}}
+            if path.startswith("/contents/"): return {"content":base64.b64encode(body.encode()).decode()}
+            raise AssertionError(path)
+        scope={"phases":[{"leaves":[{"id":leaf,"points":15}]}]}
+        ev,warnings,_=p.reviewed_checkpoint(mission,scope,get)
+        self.assertEqual(warnings,[])
+        self.assertEqual(ev[leaf]["points"],15)
+        self.assertFalse(ev[leaf]["accepted"])
+        self.assertEqual(ev[leaf]["execution_status"],"NOT_RUN")
+        bad,errors,_=p.reviewed_checkpoint(mission,{"phases":[{"leaves":[{"id":leaf,"points":20}]}]},get)
+        self.assertEqual(bad,{})
+        self.assertTrue(errors)
