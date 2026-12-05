@@ -7,6 +7,7 @@ const ui = readFileSync(new URL("../../../docs/progress/ui.js", import.meta.url)
 const inbox = readFileSync(new URL("../../../docs/progress/owner-inbox.js", import.meta.url), "utf8");
 const core = readFileSync(new URL("../../../docs/progress/core.js", import.meta.url), "utf8");
 const index = readFileSync(new URL("../../../docs/progress/index.html", import.meta.url), "utf8");
+const ownerView = readFileSync(new URL("../../../docs/progress/owner-view.js", import.meta.url), "utf8");
 
 test("renders untrusted labels as text and restricts repository links", () => {
   assert.match(ui, /function element\(tag,text,cls\)\{[^}]*if\(text!=null\)e\.textContent=text/);
@@ -73,4 +74,21 @@ test("inline snapshot is labeled stale until the central report refreshes", () =
   assert.match(ui, /hasFreshCentralReport&&last\.source==="Central GitHub report"/);
   assert.match(ui, /banner\.hidden=freshCentral/);
   assert.match(ui, /تعذر تحديث التقرير المركزي؛ المعروض آخر لقطة محفوظة/);
+});
+
+test("Arabic owner view exposes mission status and recorded-task ratio separately", () => {
+  assert.match(ui, /project-state\.js\?v=4\.3/);
+  assert.match(ui, /owner-view\.js\?v=4\.3/);
+  assert.match(index, /ui\.js\?v=4\.3/);
+  assert.match(index, /id="owner-mission-status"/);
+  assert.match(index, /id="owner-mission-status" role="status" aria-live="polite"/);
+  assert.match(index, /id="owner-mission-freshness"/);
+  assert.match(index, /id="owner-mission-ratio"/);
+  assert.match(index, /id="owner-mission-tasks"/);
+  assert.match(index, /id="owner-mission-blockers"/);
+  assert.match(index, /المهام المسلّمة \/ المسجلة/);
+  assert.match(index, /هذا المؤشر منفصل عن نقاط التطوير والقبول النهائي للمشروع/);
+  assert.match(ownerView, /missionModel\(t\.activity\?\.mission,now\)/);
+  assert.match(ownerView, /put\("owner-mission-ratio",mission\?mission\.ratio/);
+  assert.match(ownerView, /put\("owner-mission-freshness",mission\?mission\.freshness/);
 });
