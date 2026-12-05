@@ -93,8 +93,6 @@ def test_foreign_tenant_current_revision_evidence_is_denied():
 @pytest.mark.parametrize("observation,fingerprint", [
     (ObservationState.PRESENT, "fp-b"),
     (ObservationState.ABSENT, None),
-    (ObservationState.UNSUPPORTED, None),
-    (ObservationState.UNAVAILABLE, None),
 ])
 def test_schema_change_impact_identifies_mapping_without_inference(observation, fingerprint):
     impact = schema_change_impact((evidence(),), scope=SCOPE, source_id="src-a",
@@ -105,6 +103,20 @@ def test_schema_change_impact_identifies_mapping_without_inference(observation, 
     assert impact.affected_targets == ("metric-a",)
     assert impact.observation is observation
     assert impact.observed_fingerprint == fingerprint
+
+
+@pytest.mark.parametrize("observation", [
+    ObservationState.UNSUPPORTED,
+    ObservationState.UNAVAILABLE,
+])
+def test_unknown_schema_observation_preserves_state_without_confirming_impact(observation):
+    impact = schema_change_impact((evidence(),), scope=SCOPE, source_id="src-a",
+                                  source_revision=5, object_id="obj-a",
+                                  previous_fingerprint="fp-a", observation=observation,
+                                  observed_fingerprint=None)
+    assert impact.observation is observation
+    assert impact.affected_mapping_ids == ()
+    assert impact.affected_targets == ()
 
 
 def test_unchanged_schema_has_no_impact_and_distinct_target_edges_survive():
@@ -119,6 +131,24 @@ def test_unchanged_schema_has_no_impact_and_distinct_target_edges_survive():
                                 mapping_heads=(head(), head(mapping_id="map-b", revision=1),))
     assert impact.affected_mapping_ids == ()
     assert len(edges) == 2
+
+
+def test_invalid_scope_and_observation_fail_even_with_empty_evidence():
+    with pytest.raises(AuthorizationDenied):
+        schema_change_impact((), scope=None, source_id="src-a", source_revision=1,
+                             object_id="obj-a", previous_fingerprint="fp-a",
+                             observation=ObservationState.ABSENT, observed_fingerprint=None)
+    with pytest.raises(ValueError, match="invalid schema impact evidence"):
+        schema_change_impact((), scope=SCOPE, source_id="src-a", source_revision=1,
+                             object_id="obj-a", previous_fingerprint="fp-a",
+                             observation="unsupported", observed_fingerprint=None)
+
+
+def test_present_observation_requires_a_fingerprint():
+    with pytest.raises(ValueError, match="invalid schema impact evidence"):
+        schema_change_impact((), scope=SCOPE, source_id="src-a", source_revision=1,
+                             object_id="obj-a", previous_fingerprint="fp-a",
+                             observation=ObservationState.PRESENT, observed_fingerprint=None)
 
 
 def test_cross_tenant_evidence_fails_closed_without_disclosing_it():

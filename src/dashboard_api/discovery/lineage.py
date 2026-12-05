@@ -86,7 +86,9 @@ class SchemaImpact:
 
 
 def _check_scope(scope: TenantScope, tenant_id: UUID) -> None:
-    if not isinstance(scope, TenantScope) or scope.tenant_id != tenant_id:
+    if (not isinstance(scope, TenantScope) or not isinstance(scope.tenant_id, UUID)
+            or not isinstance(scope.subject, str) or not scope.subject
+            or scope.tenant_id != tenant_id):
         raise AuthorizationDenied("lineage access denied")
 
 
@@ -149,16 +151,35 @@ def schema_change_impact(
     previous_fingerprint: str, observation: ObservationState,
     observed_fingerprint: str | None,
 ) -> SchemaImpact:
-    """Identify mappings made stale by a changed/absent/unsupported object."""
+    """Identify mappings affected by confirmed fingerprint drift or absence.
+
+    Unsupported and unavailable observations are retained in the result but
+    do not confirm schema impact. A source revision change by itself is not
+    evidence that this object's schema changed.
+    """
+    _check_scope(scope, scope.tenant_id if isinstance(scope, TenantScope) else None)
+    if (not isinstance(source_id, str) or not source_id
+            or type(source_revision) is not int or source_revision < 1
+            or not isinstance(object_id, str) or not object_id
+            or not isinstance(previous_fingerprint, str) or not previous_fingerprint
+            or not isinstance(observation, ObservationState)
+            or (observed_fingerprint is not None
+                and (not isinstance(observed_fingerprint, str) or not observed_fingerprint))
+            or (observation is ObservationState.PRESENT and observed_fingerprint is None)
+            or (observation is not ObservationState.PRESENT and observed_fingerprint is not None)):
+        raise ValueError("invalid schema impact evidence")
     affected: dict[tuple[str, int, str], MappingEvidence] = {}
+    confirmed_change = (
+        observation is ObservationState.ABSENT
+        or (observation is ObservationState.PRESENT
+            and observed_fingerprint != previous_fingerprint)
+    )
     for item in evidence:
         _check_scope(scope, item.tenant_id)
         if (item.state == "approved" and item.source_id == source_id
                 and item.object_id == object_id
                 and item.schema_fingerprint == previous_fingerprint
-                and (item.source_revision != source_revision
-                     or observation != ObservationState.PRESENT
-                     or observed_fingerprint != previous_fingerprint)):
+                and confirmed_change):
             key = (item.mapping_id, item.mapping_revision, item.target_id)
             if key in affected and affected[key] != item:
                 raise ValueError("conflicting duplicate impact provenance")
