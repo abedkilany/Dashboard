@@ -1,0 +1,419 @@
+"""Synthetic provider policy regressions; execution status remains NOT_RUN."""
+
+import asyncio
+import threading
+from collections.abc import Sequence
+from typing import Any
+from uuid import UUID
+
+import pytest
+
+from dashboard_api.connectors import (
+    ConnectorError,
+    ConnectorErrorCode,
+    DriverFailure,
+    FailureKind,
+    PoolConfig,
+    SourceIdentity,
+)
+from dashboard_api.connectors.sqlserver_provider import (
+    OdbcSqlServerSessionProvider,
+    SqlServerCredentials,
+    SqlServerEndpoint,
+)
+from dashboard_api.security.tenant_authorization import AuthorizationDenied, CredentialAction, TenantScope
+
+
+def run(coroutine: Any) -> Any:
+    return asyncio.run(coroutine)
+
+
+TENANT = UUID("11111111-1111-4111-8111-111111111111")
+OTHER_TENANT = UUID("22222222-2222-4222-8222-222222222222")
+SCOPE = TenantScope(tenant_id=TENANT, subject="synthetic-user")
+SOURCE = SourceIdentity(
+    source_id="orders-source",
+    engine="sqlserver",
+    secret_ref="secret://tenant/orders-source",
+)
+
+
+class FakeAuthorizer:
+    def __init__(self, allowed: bool = True) -> None:
+        self.allowed = allowed
+        self.calls: list[tuple[Any, ...]] = []
+
+    async def is_authorized(self, *, scope, source_id, secret_ref, action):
+        self.calls.append((scope, source_id, secret_ref, action))
+        return self.allowed
+
+
+class FakeSecrets:
+    def __init__(self) -> None:
+        self.calls: list[tuple[Any, ...]] = []
+
+    async def resolve_for_source(self, *, scope, source_id, source_revision, secret_ref):
+        self.calls.append((scope, source_id, source_revision, secret_ref))
+        return "synthetic-secret-payload"
+
+
+class FakeCursor:
+    def __init__(
+        self,
+        *,
+        roles=(0, 0, 0, 0, 0, 0, 0),
+        permissions: Sequence[tuple[str]] = (("SELECT",),),
+        select_allowed: bool = True,
+    ) -> None:
+        self.roles = roles
+        self.permissions = permissions
+        self.select_allowed = select_allowed
+        self.query = ""
+        self.closed = False
+        self.executions = 0
+        self.description = (("order_id",), ("label",))
+        self.rows: list[tuple[Any, ...]] = []
+        self.row_index = 0
+        self.fetch_started = threading.Event()
+        self.cancelled = threading.Event()
+        self.block_fetch = False
+
+    def execute(self, statement: str, *parameters: Any) -> None:
+        self.query = statement
+        self.executions += 1
+
+    def fetchone(self):
+        if "IS_ROLEMEMBER" in self.query:
+            return self.roles
+        if "sys.fn_my_permissions" in self.query:
+            allowed = {"CONNECT", "SELECT", "VIEW DEFINITION", "VIEW DATABASE STATE"}
+            return next((permission for permission in self.permissions if permission[0].upper() not in allowed), None)
+        if "HAS_PERMS_BY_NAME" in self.query:
+            return None if self.select_allowed else (1,)
+        if self.block_fetch:
+            self.fetch_started.set()
+            self.cancelled.wait()
+            return None
+        if self.row_index < len(self.rows):
+            row = self.rows[self.row_index]
+            self.row_index += 1
+            return row
+        return None
+
+    def fetchall(self):
+        return self.permissions
+
+    def cancel(self) -> None:
+        self.cancelled.set()
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class FakeConnection:
+    def __init__(
+        self,
+        *,
+        roles=(0, 0, 0, 0, 0, 0, 0),
+        permissions: Sequence[tuple[str]] = (("SELECT",),),
+        select_allowed: bool = True,
+    ) -> None:
+        self.cursor_value = FakeCursor(
+            roles=roles, permissions=permissions, select_allowed=select_allowed
+        )
+        self.closed = False
+
+    def cursor(self) -> FakeCursor:
+        return self.cursor_value
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def make_provider(
+    *,
+    tenant: UUID = TENANT,
+    authorizer: FakeAuthorizer | None = None,
+    secrets: FakeSecrets | None = None,
+    connection: FakeConnection | None = None,
+    connect=None,
+) -> tuple[OdbcSqlServerSessionProvider, FakeAuthorizer, FakeSecrets, FakeConnection, list[str]]:
+    selected_authorizer = authorizer or FakeAuthorizer()
+    selected_secrets = secrets or FakeSecrets()
+    selected_connection = connection or FakeConnection()
+    connection_strings: list[str] = []
+
+    def dbapi_connect(connection_string: str, **kwargs: Any) -> FakeConnection:
+        connection_strings.append(connection_string)
+        assert kwargs["autocommit"] is False
+        assert kwargs["timeout"] >= 1
+        return selected_connection
+
+    provider = OdbcSqlServerSessionProvider(
+        endpoints={(tenant, SOURCE.source_id): SqlServerEndpoint(
+            server="sql.example.test", database="analytics",
+            readable_objects=frozenset({("sales", "orders")}),
+        )},
+        secret_resolver=selected_secrets,
+        credential_authorizer=selected_authorizer,
+        credential_decoder=lambda payload: SqlServerCredentials(
+            username="read-user", password="synthetic;password", read_only_identity=True
+        ),
+        connect=connect or dbapi_connect,
+    )
+    return provider, selected_authorizer, selected_secrets, selected_connection, connection_strings
+
+
+def test_provider_uses_tenant_revision_secret_authorization_and_validated_tls() -> None:
+    provider, authorizer, secrets, connection, connection_strings = make_provider()
+
+    async def open_close() -> None:
+        session = await provider.open(
+            SOURCE,
+            scope=SCOPE,
+            source_revision=7,
+            pool=PoolConfig(max_concurrency=1),
+            acquire_timeout_seconds=1,
+        )
+        await session.close(timeout_seconds=1)
+
+    run(open_close())
+
+    assert authorizer.calls == [(SCOPE, SOURCE.source_id, SOURCE.secret_ref, CredentialAction.RESOLVE)]
+    assert secrets.calls == [(SCOPE, SOURCE.source_id, 7, SOURCE.secret_ref)]
+    assert len(connection_strings) == 1
+    assert "Encrypt={yes}" in connection_strings[0]
+    assert "TrustServerCertificate={no}" in connection_strings[0]
+    assert "ApplicationIntent={ReadOnly}" in connection_strings[0]
+    assert "PWD={synthetic;password}" in connection_strings[0]
+    assert "HAS_PERMS_BY_NAME" in connection.cursor_value.query
+    assert connection.closed
+
+
+def test_same_source_id_in_another_tenant_fails_before_auth_resolution_or_connect() -> None:
+    provider, authorizer, secrets, _, connection_strings = make_provider(tenant=OTHER_TENANT)
+
+    with pytest.raises(ConnectorError) as denied:
+        run(
+            provider.open(
+                SOURCE,
+                scope=SCOPE,
+                source_revision=7,
+                pool=PoolConfig(max_concurrency=1),
+                acquire_timeout_seconds=1,
+            )
+        )
+
+    assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert authorizer.calls == []
+    assert secrets.calls == []
+    assert connection_strings == []
+
+
+def test_foreign_credential_is_denied_before_secret_resolution_or_connection() -> None:
+    provider, authorizer, secrets, _, connection_strings = make_provider(authorizer=FakeAuthorizer(False))
+    foreign_source = SourceIdentity(
+        source_id=SOURCE.source_id,
+        engine="sqlserver",
+        secret_ref="secret://other/foreign-credential",
+    )
+
+    with pytest.raises(ConnectorError) as denied:
+        run(
+            provider.open(
+                foreign_source,
+                scope=SCOPE,
+                source_revision=7,
+                pool=PoolConfig(max_concurrency=1),
+                acquire_timeout_seconds=1,
+            )
+        )
+
+    assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert len(authorizer.calls) == 1
+    assert secrets.calls == []
+    assert connection_strings == []
+
+
+@pytest.mark.parametrize("roles,permissions", [
+    ((1, 0, 0, 0, 0, 0, 0), (("SELECT",),)),
+    ((0, 1, 0, 0, 0, 0, 0), (("SELECT",),)),
+    ((0, 0, 0, 0, 0, 0, 0), (("SELECT",), ("UPDATE",))),
+    ((0, 0, 0, 0, 0, 0, 1), (("SELECT",),)),
+])
+def test_provider_rejects_non_read_only_effective_sql_permissions(roles, permissions) -> None:
+    connection = FakeConnection(roles=roles, permissions=permissions)
+    provider, _, secrets, _, _ = make_provider(connection=connection)
+
+    with pytest.raises(ConnectorError) as denied:
+        run(
+            provider.open(
+                SOURCE,
+                scope=SCOPE,
+                source_revision=7,
+                pool=PoolConfig(max_concurrency=1),
+                acquire_timeout_seconds=1,
+            )
+        )
+
+    assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert len(secrets.calls) == 1
+    assert connection.closed
+
+
+def test_scoped_select_without_broad_db_datareader_role_is_accepted() -> None:
+    connection = FakeConnection(roles=(0, 0, 0, 0, 0, 0, 0), permissions=(("CONNECT",),))
+    provider, _, _, _, _ = make_provider(connection=connection)
+
+    async def open_close() -> None:
+        session = await provider.open(
+            SOURCE,
+            scope=SCOPE,
+            source_revision=7,
+            pool=PoolConfig(max_concurrency=1),
+            acquire_timeout_seconds=1,
+        )
+        await session.close(timeout_seconds=1)
+
+    run(open_close())
+    assert connection.closed
+
+
+def test_scoped_read_without_select_grant_is_rejected() -> None:
+    connection = FakeConnection(select_allowed=False)
+    provider, _, _, _, _ = make_provider(connection=connection)
+
+    with pytest.raises(ConnectorError) as denied:
+        run(
+            provider.open(
+                SOURCE,
+                scope=SCOPE,
+                source_revision=7,
+                pool=PoolConfig(max_concurrency=1),
+                acquire_timeout_seconds=1,
+            )
+        )
+
+    assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert connection.closed
+
+
+def test_stale_revision_secret_resolution_fails_before_connect() -> None:
+    class StaleSecrets(FakeSecrets):
+        async def resolve_for_source(self, **kwargs):
+            await super().resolve_for_source(**kwargs)
+            raise AuthorizationDenied("stale or revoked source revision")
+
+    secrets = StaleSecrets()
+    provider, _, _, _, connection_strings = make_provider(secrets=secrets)
+
+    with pytest.raises(ConnectorError) as denied:
+        run(
+            provider.open(
+                SOURCE,
+                scope=SCOPE,
+                source_revision=6,
+                pool=PoolConfig(max_concurrency=1),
+                acquire_timeout_seconds=1,
+            )
+        )
+
+    assert secrets.calls == [(SCOPE, SOURCE.source_id, 6, SOURCE.secret_ref)]
+    assert connection_strings == []
+    assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
+
+
+def test_provider_fetch_is_incremental_and_enforces_byte_budget() -> None:
+    connection = FakeConnection()
+    connection.cursor_value.rows = [(1, "first"), (2, "x" * 200)]
+    provider, _, _, _, _ = make_provider(connection=connection)
+
+    async def fetch() -> None:
+        session = await provider.open(
+            SOURCE,
+            scope=SCOPE,
+            source_revision=7,
+            pool=PoolConfig(max_concurrency=1),
+            acquire_timeout_seconds=1,
+        )
+        try:
+            await session.fetch(
+                "SELECT [order_id], [label] FROM [sales].[orders] WHERE [order_id] = ?",
+                (1,),
+                timeout_seconds=1,
+                max_result_bytes=40,
+            )
+        finally:
+            await session.close(timeout_seconds=1)
+
+    with pytest.raises(DriverFailure) as too_large:
+        run(fetch())
+    assert too_large.value.kind is FailureKind.RESULT_LIMIT
+    assert connection.closed
+
+
+def test_provider_cancel_interrupts_an_inflight_driver_fetch() -> None:
+    connection = FakeConnection()
+    connection.cursor_value.block_fetch = True
+    provider, _, _, _, _ = make_provider(connection=connection)
+
+    async def fetch_and_cancel() -> None:
+        session = await provider.open(
+            SOURCE,
+            scope=SCOPE,
+            source_revision=7,
+            pool=PoolConfig(max_concurrency=1),
+            acquire_timeout_seconds=1,
+        )
+        fetch_task = asyncio.create_task(
+            session.fetch(
+                "SELECT [order_id], [label] FROM [sales].[orders]",
+                (),
+                timeout_seconds=2,
+                max_result_bytes=1024,
+            )
+        )
+        while not connection.cursor_value.fetch_started.is_set():
+            await asyncio.sleep(0)
+        await session.cancel(timeout_seconds=0.1)
+        assert await fetch_task == ()
+        await session.close(timeout_seconds=1)
+
+    run(fetch_and_cancel())
+    assert connection.closed
+
+
+def test_provider_bounds_blocked_connect_and_closes_a_late_connection() -> None:
+    gate = threading.Event()
+    started = threading.Event()
+    connection = FakeConnection()
+
+    def blocked_connect(_connection_string: str, **_kwargs: Any) -> FakeConnection:
+        started.set()
+        gate.wait()
+        return connection
+
+    provider, _, _, _, _ = make_provider(connect=blocked_connect)
+
+    async def timed_open() -> None:
+        task = asyncio.create_task(
+            provider.open(
+                SOURCE,
+                scope=SCOPE,
+                source_revision=7,
+                pool=PoolConfig(max_concurrency=1, acquire_timeout_seconds=0.01),
+                acquire_timeout_seconds=0.01,
+            )
+        )
+        while not started.is_set():
+            await asyncio.sleep(0)
+        with pytest.raises(ConnectorError):
+            await task
+        gate.set()
+        for _ in range(100):
+            if connection.closed:
+                return
+            await asyncio.sleep(0.001)
+        assert connection.closed
+
+    run(timed_open())

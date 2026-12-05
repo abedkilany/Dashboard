@@ -38,6 +38,11 @@ from .sqlserver import (
     SqlServerSession,
     SqlServerSessionProvider,
 )
+from .sqlserver_provider import (
+    OdbcSqlServerSessionProvider,
+    SqlServerCredentials,
+    SqlServerEndpoint,
+)
 
 __all__ = [
     "CONNECTOR_CONTRACT_VERSION",
@@ -70,6 +75,9 @@ __all__ = [
     "SqlServerSelect",
     "SqlServerSession",
     "SqlServerSessionProvider",
+    "OdbcSqlServerSessionProvider",
+    "SqlServerCredentials",
+    "SqlServerEndpoint",
     "map_failure",
     "require_capabilities",
     "validate_contract_version",

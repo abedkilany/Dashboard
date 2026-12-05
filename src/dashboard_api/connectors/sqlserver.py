@@ -1,10 +1,8 @@
-"""SQL Server connector policy behind a dependency-free session boundary.
+"""SQL Server typed query policy behind a bounded session boundary.
 
-This adapter does not resolve secrets, install ODBC, or open a network
-connection itself. A deployment supplies a trusted session provider that
-resolves the source's opaque secret reference and enforces the supplied pool
-configuration. SQL is generated only from server-authored structured requests
-and constructor allowlists; values are always bound separately.
+The adapter generates SQL only from structured requests and server-owned
+allowlists. Values are bound separately; the concrete ODBC provider lives in
+``sqlserver_provider`` and is kept free of driver package imports.
 """
 
 from __future__ import annotations
@@ -12,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import time
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
@@ -23,21 +22,26 @@ from pydantic import (
     StrictFloat,
     StrictInt,
     StrictStr,
-    ValidationError,
 )
 
 from .capabilities import ConnectorCapabilities
 from .contract import (
     CONNECTOR_CONTRACT_VERSION,
+    ConnectorRequest,
     ConnectorError,
     ConnectorErrorCode,
     FailureKind,
+    MetadataColumn,
+    MetadataDiscoveryRequest,
+    MetadataLogicalType,
+    MetadataObjectType,
     OperationResult,
     SourceIdentity,
     map_failure,
     validate_result,
 )
 from .limits import ConnectorLimits, PoolConfig
+from dashboard_api.security.tenant_authorization import TenantScope
 
 
 class SqlServerFilter(BaseModel):
@@ -50,8 +54,8 @@ class SqlServerFilter(BaseModel):
     value: StrictStr | StrictInt | StrictFloat | StrictBool | None
 
 
-class SqlServerSelect(BaseModel):
-    """Structured server-authored select request carried by the v1 string slot."""
+class SqlServerSelect(ConnectorRequest):
+    """Typed, structured select request; no raw SQL string is accepted."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -82,9 +86,9 @@ class SqlServerSession(Protocol):
         max_result_bytes: int,
     ) -> Sequence[Mapping[str, Any]]: ...
 
-    async def cancel(self) -> None: ...
+    async def cancel(self, *, timeout_seconds: float) -> None: ...
 
-    async def close(self) -> None: ...
+    async def close(self, *, timeout_seconds: float) -> None: ...
 
 
 class SqlServerSessionProvider(Protocol):
@@ -94,6 +98,8 @@ class SqlServerSessionProvider(Protocol):
         self,
         source: SourceIdentity,
         *,
+        scope: TenantScope,
+        source_revision: int,
         pool: PoolConfig,
         acquire_timeout_seconds: float,
     ) -> SqlServerSession: ...
@@ -117,6 +123,7 @@ class SqlServerAdapter:
         sessions: SqlServerSessionProvider,
         allowed_objects: Mapping[tuple[str, str], frozenset[str]],
         primary_keys: Mapping[tuple[str, str], str],
+        allowed_discovery_schemas: frozenset[str] = frozenset(),
         pool: PoolConfig | None = None,
     ) -> None:
         normalized: dict[tuple[str, str], frozenset[str]] = {}
@@ -127,6 +134,9 @@ class SqlServerAdapter:
                 _validate_identifier(column)
             normalized[(schema, table)] = frozenset(columns)
         self._allowed_objects = normalized
+        for schema in allowed_discovery_schemas:
+            _validate_identifier(schema)
+        self._allowed_discovery_schemas = frozenset(allowed_discovery_schemas)
         self._primary_keys = dict(primary_keys)
         for key, primary_key in self._primary_keys.items():
             _validate_identifier(primary_key)
@@ -139,7 +149,9 @@ class SqlServerAdapter:
         self,
         source: SourceIdentity,
         *,
-        query: str,
+        scope: TenantScope,
+        source_revision: int,
+        query: ConnectorRequest,
         page_token: str | None,
         limits: ConnectorLimits,
     ) -> OperationResult:
@@ -147,6 +159,15 @@ class SqlServerAdapter:
 
         if source.engine != "sqlserver" or source.read_only is not True:
             raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
+        if isinstance(query, MetadataDiscoveryRequest):
+            return await self.discover_columns(
+                source,
+                scope=scope,
+                source_revision=source_revision,
+                request=query,
+                page_token=page_token,
+                limits=limits,
+            )
         request = _parse_query(query)
         key = (request.schema_name, request.table_name)
         allowed_columns = self._allowed_objects.get(key)
@@ -174,23 +195,35 @@ class SqlServerAdapter:
             fetch=page_count + 1,
         )
 
-        session = await self._open_session(source)
+        deadline, cleanup_reserve = _operation_deadlines(limits)
+        work_deadline = deadline - cleanup_reserve
+        session = await self._open_session(
+            source,
+            scope=scope,
+            source_revision=source_revision,
+            deadline=work_deadline,
+        )
         try:
             try:
+                remaining = _remaining(work_deadline)
                 rows = await asyncio.wait_for(
                     session.fetch(
                         statement,
                         parameters,
-                        timeout_seconds=limits.deadline_seconds,
+                        timeout_seconds=remaining,
                         max_result_bytes=limits.max_result_bytes,
                     ),
-                    timeout=limits.deadline_seconds,
+                    timeout=remaining,
                 )
             except asyncio.TimeoutError:
-                await _cancel_session(session)
+                await _cancel_session(
+                    session, deadline=deadline, max_seconds=cleanup_reserve / 2
+                )
                 raise map_failure(FailureKind.DEADLINE) from None
             except asyncio.CancelledError:
-                await _cancel_session(session)
+                await _cancel_session(
+                    session, deadline=deadline, max_seconds=cleanup_reserve / 2
+                )
                 raise
             except DriverFailure as failure:
                 raise map_failure(failure.kind) from None
@@ -215,60 +248,125 @@ class SqlServerAdapter:
             validate_result(result, limits)
             return result
         finally:
-            await _close_session(session)
+            await _close_session(session, deadline=deadline)
 
     async def discover_columns(
         self,
         source: SourceIdentity,
         *,
-        schema_name: str,
-        table_name: str,
+        scope: TenantScope,
+        source_revision: int,
+        request: MetadataDiscoveryRequest,
+        page_token: str | None,
         limits: ConnectorLimits,
     ) -> OperationResult:
-        """Return metadata for an allowlisted object without reading table rows."""
+        """Return normalized catalog columns under an explicit server-owned scope."""
 
         if source.engine != "sqlserver" or source.read_only is not True:
             raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
-        if (schema_name, table_name) not in self._allowed_objects:
+        if not isinstance(request, MetadataDiscoveryRequest):
+            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
+        schema_name = request.schema_name
+        object_name = request.object_name
+        _validate_identifier_or_error(schema_name)
+        if object_name is not None:
+            _validate_identifier_or_error(object_name)
+        schema_grant = schema_name in self._allowed_discovery_schemas
+        object_grant = object_name is not None and (schema_name, object_name) in self._allowed_objects
+        if not schema_grant and not object_grant:
             raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
+        offset = _decode_page_token(page_token, max_rows=limits.max_rows)
+        page_count = min(limits.page_size, limits.max_rows - offset)
+        if page_count <= 0:
+            raise ConnectorError(ConnectorErrorCode.RESULT_LIMIT_EXCEEDED)
+        object_predicate = " AND o.name = ?" if object_name is not None else ""
         statement = (
-            "SELECT TOP (?) COLUMN_NAME, DATA_TYPE, IS_NULLABLE, ORDINAL_POSITION "
-            "FROM INFORMATION_SCHEMA.COLUMNS "
-            "WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION"
+            "SELECT TOP (?) schema_name, object_name, object_type, column_name, "
+            "ordinal_position, native_type, nullable FROM ("
+            "SELECT s.name AS schema_name, o.name AS object_name, "
+            "CASE WHEN o.type = 'U' THEN 'table' WHEN o.type = 'V' THEN 'view' "
+            "WHEN o.type = 'ET' THEN 'foreign_table' ELSE 'unsupported' END AS object_type, "
+            "c.name AS column_name, c.column_id AS ordinal_position, "
+            "TYPE_NAME(c.user_type_id) AS native_type, c.is_nullable AS nullable, "
+            "ROW_NUMBER() OVER (ORDER BY s.name, o.name, c.column_id) AS rn "
+            "FROM sys.objects AS o "
+            "JOIN sys.schemas AS s ON s.schema_id = o.schema_id "
+            "JOIN sys.columns AS c ON c.object_id = o.object_id "
+            "WHERE s.name = ? AND o.type IN ('U', 'V', 'ET', 'IF', 'TF', 'FT')"
+            f"{object_predicate}"
+            ") AS catalog_rows WHERE rn > ? ORDER BY rn"
         )
-        session = await self._open_session(source)
+        parameters: tuple[Any, ...] = (page_count + 1, schema_name)
+        if object_name is not None:
+            parameters += (object_name,)
+        parameters += (offset,)
+        deadline, cleanup_reserve = _operation_deadlines(limits)
+        work_deadline = deadline - cleanup_reserve
+        session = await self._open_session(
+            source,
+            scope=scope,
+            source_revision=source_revision,
+            deadline=work_deadline,
+        )
         try:
             rows = await self._fetch_with_limits(
                 session,
                 statement,
-                (min(limits.page_size, limits.max_rows) + 1, schema_name, table_name),
+                parameters,
                 limits,
+                work_deadline,
+                deadline,
+                cleanup_reserve / 2,
             )
-            if len(rows) > min(limits.page_size, limits.max_rows):
+            has_more = len(rows) > page_count
+            raw_page = rows[:page_count]
+            if has_more and offset + len(raw_page) >= limits.max_rows:
                 raise ConnectorError(ConnectorErrorCode.RESULT_LIMIT_EXCEEDED)
-            page_rows = tuple(dict(row) for row in rows)
+            page_rows = tuple(
+                _normalize_metadata_row(row, self._allowed_objects, self._primary_keys)
+                for row in raw_page
+            )
+            result_bytes = _serialized_size(page_rows)
             result = OperationResult(
                 rows=page_rows,
                 row_count=len(page_rows),
-                result_bytes=_serialized_size(page_rows),
+                result_bytes=result_bytes,
+                next_page_token=str(offset + len(page_rows)) if has_more else None,
             )
             validate_result(result, limits)
             return result
         finally:
-            await _close_session(session)
+            await _close_session(session, deadline=deadline)
 
-    async def _open_session(self, source: SourceIdentity) -> SqlServerSession:
+    async def _open_session(
+        self,
+        source: SourceIdentity,
+        *,
+        scope: TenantScope,
+        source_revision: int,
+        deadline: float,
+    ) -> SqlServerSession:
+        remaining = _remaining(deadline)
+        deadline_is_limit = remaining <= self._pool.acquire_timeout_seconds
+        acquire_timeout = min(self._pool.acquire_timeout_seconds, remaining)
         try:
             return await asyncio.wait_for(
                 self._sessions.open(
                     source,
+                    scope=scope,
+                    source_revision=source_revision,
                     pool=self._pool,
-                    acquire_timeout_seconds=self._pool.acquire_timeout_seconds,
+                    acquire_timeout_seconds=acquire_timeout,
                 ),
-                timeout=self._pool.acquire_timeout_seconds,
+                timeout=acquire_timeout,
             )
         except asyncio.TimeoutError:
-            raise map_failure(FailureKind.POOL_EXHAUSTED) from None
+            kind = FailureKind.DEADLINE if deadline_is_limit else FailureKind.POOL_EXHAUSTED
+            raise map_failure(kind) from None
+        except ConnectorError as failure:
+            if deadline_is_limit and time.monotonic() >= deadline:
+                raise map_failure(FailureKind.DEADLINE) from None
+            raise failure
         except asyncio.CancelledError:
             raise
         except DriverFailure as failure:
@@ -282,22 +380,30 @@ class SqlServerAdapter:
         statement: str,
         parameters: Sequence[Any],
         limits: ConnectorLimits,
+        deadline: float,
+        cleanup_deadline: float,
+        cancel_timeout: float,
     ) -> Sequence[Mapping[str, Any]]:
         try:
+            remaining = _remaining(deadline)
             return await asyncio.wait_for(
                 session.fetch(
                     statement,
                     parameters,
-                    timeout_seconds=limits.deadline_seconds,
+                    timeout_seconds=remaining,
                     max_result_bytes=limits.max_result_bytes,
                 ),
-                timeout=limits.deadline_seconds,
+                timeout=remaining,
             )
         except asyncio.TimeoutError:
-            await _cancel_session(session)
+            await _cancel_session(
+                session, deadline=cleanup_deadline, max_seconds=cancel_timeout
+            )
             raise map_failure(FailureKind.DEADLINE) from None
         except asyncio.CancelledError:
-            await _cancel_session(session)
+            await _cancel_session(
+                session, deadline=cleanup_deadline, max_seconds=cancel_timeout
+            )
             raise
         except DriverFailure as failure:
             raise map_failure(failure.kind) from None
@@ -305,10 +411,8 @@ class SqlServerAdapter:
             raise map_failure(FailureKind.INTERNAL) from None
 
 
-def _parse_query(raw_query: str) -> SqlServerSelect:
-    try:
-        query = SqlServerSelect.model_validate_json(raw_query)
-    except (ValidationError, ValueError, TypeError):
+def _parse_query(query: SqlServerSelect) -> SqlServerSelect:
+    if not isinstance(query, SqlServerSelect):
         raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST) from None
     for identifier in (query.schema_name, query.table_name, *query.columns, *query.order_by):
         _validate_identifier_or_error(identifier)
@@ -335,6 +439,66 @@ def _validate_identifier_or_error(value: str) -> None:
 def _quote_identifier(value: str) -> str:
     _validate_identifier_or_error(value)
     return f"[{value}]"
+
+
+def _normalize_metadata_row(
+    row: Mapping[str, Any],
+    allowed_objects: Mapping[tuple[str, str], frozenset[str]],
+    primary_keys: Mapping[tuple[str, str], str],
+) -> Mapping[str, Any]:
+    values = {str(key).lower(): value for key, value in row.items()}
+    schema_name = str(values.get("schema_name", ""))
+    object_name = str(values.get("object_name", ""))
+    column_name = str(values.get("column_name", ""))
+    native_type = str(values.get("native_type", "other"))
+    try:
+        object_type = MetadataObjectType(str(values.get("object_type", "unsupported")))
+    except ValueError:
+        object_type = MetadataObjectType.UNSUPPORTED
+    logical_type = _logical_type(native_type)
+    typed = MetadataColumn(
+        schema_name=schema_name,
+        object_name=object_name,
+        object_type=object_type,
+        column_name=column_name,
+        ordinal_position=int(values.get("ordinal_position", 0)),
+        native_type=native_type,
+        logical_type=logical_type,
+        nullable=bool(values.get("nullable", False)),
+        row_query_supported=(
+            object_type in (MetadataObjectType.TABLE, MetadataObjectType.VIEW)
+            and (schema_name, object_name) in allowed_objects
+            and (schema_name, object_name) in primary_keys
+        ),
+    )
+    return typed.model_dump(mode="json")
+
+
+def _logical_type(native_type: str) -> MetadataLogicalType:
+    normalized = native_type.casefold()
+    if normalized in {"bit"}:
+        return MetadataLogicalType.BOOLEAN
+    if normalized in {"tinyint", "smallint", "int", "bigint"}:
+        return MetadataLogicalType.INTEGER
+    if normalized in {"decimal", "numeric", "money", "smallmoney"}:
+        return MetadataLogicalType.DECIMAL
+    if normalized in {"float", "real"}:
+        return MetadataLogicalType.FLOAT
+    if normalized in {"char", "varchar", "text", "nchar", "nvarchar", "ntext", "sysname", "xml"}:
+        return MetadataLogicalType.STRING
+    if normalized in {"binary", "varbinary", "image", "rowversion", "timestamp"}:
+        return MetadataLogicalType.BINARY
+    if normalized == "date":
+        return MetadataLogicalType.DATE
+    if normalized == "time":
+        return MetadataLogicalType.TIME
+    if normalized in {"datetime", "datetime2", "smalldatetime", "datetimeoffset"}:
+        return MetadataLogicalType.TIMESTAMP
+    if normalized == "uniqueidentifier":
+        return MetadataLogicalType.UUID
+    if normalized == "json":
+        return MetadataLogicalType.JSON
+    return MetadataLogicalType.OTHER
 
 
 def _build_select(
@@ -382,16 +546,53 @@ def _serialized_size(rows: tuple[Mapping[str, Any], ...]) -> int:
         raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST) from None
 
 
-async def _cancel_session(session: SqlServerSession) -> None:
+def _operation_deadlines(limits: ConnectorLimits) -> tuple[float, float]:
+    total = time.monotonic() + limits.deadline_seconds
+    reserve = min(0.5, max(0.001, limits.deadline_seconds * 0.2))
+    return total, reserve
+
+
+def _remaining(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise map_failure(FailureKind.DEADLINE)
+    return remaining
+
+
+async def _cancel_session(
+    session: SqlServerSession,
+    *,
+    deadline: float,
+    max_seconds: float,
+) -> None:
     try:
-        await asyncio.shield(session.cancel())
+        remaining = min(deadline - time.monotonic(), max_seconds)
+        if remaining > 0:
+            await _bounded_cleanup(session.cancel(timeout_seconds=remaining), remaining)
     except Exception:
         pass
 
 
-async def _close_session(session: SqlServerSession) -> None:
+async def _close_session(session: SqlServerSession, *, deadline: float) -> None:
     try:
-        await asyncio.shield(session.close())
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            await _bounded_cleanup(session.close(timeout_seconds=remaining), remaining)
+        else:
+            # Provider close has its own strict bound and holds its concurrency
+            # slot until the underlying connection has actually closed.
+            await _bounded_cleanup(session.close(timeout_seconds=0.001), 0.001)
     except Exception:
         # A discarded/broken session is the provider's responsibility to evict.
         pass
+
+
+async def _bounded_cleanup(coroutine: Any, timeout_seconds: float) -> None:
+    task = asyncio.create_task(coroutine)
+    done, _pending = await asyncio.wait({task}, timeout=max(0, timeout_seconds))
+    if task in done:
+        if not task.cancelled():
+            task.exception()
+        return
+    task.cancel()
+    task.add_done_callback(lambda completed: completed.exception() if not completed.cancelled() else None)

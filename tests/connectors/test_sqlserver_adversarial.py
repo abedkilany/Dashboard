@@ -1,7 +1,6 @@
 """SQL Server adversarial synthetic regressions; authored only, NOT_RUN."""
 
 import asyncio
-import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 from uuid import uuid4
@@ -20,15 +19,18 @@ from dashboard_api.connectors import (
     SourceLifecycle,
     SourceNotFound,
     SqlServerAdapter,
+    SqlServerSelect,
     SqlServerSession,
     require_capabilities,
 )
-from dashboard_api.security.tenant_authorization import TenantScope
+from dashboard_api.security.tenant_authorization import CredentialAction, TenantScope
 
 
 TENANT_A = uuid4()
 TENANT_B = uuid4()
 SUBJECT = "synthetic-user-a"
+SCOPE_A = TenantScope(tenant_id=TENANT_A, subject=SUBJECT)
+SOURCE_REVISION = 1
 
 
 def run(coro: Any) -> Any:
@@ -61,10 +63,10 @@ class ProbeSession:
             raise DriverFailure(self.failure)
         return self.rows
 
-    async def cancel(self) -> None:
+    async def cancel(self, *, timeout_seconds: float) -> None:
         self.cancelled = True
 
-    async def close(self) -> None:
+    async def close(self, *, timeout_seconds: float) -> None:
         self.closed = True
 
 
@@ -73,7 +75,12 @@ class ProbeProvider:
         self.session = session
         self.opened_sources: list[str] = []
 
-    async def open(self, source: SourceIdentity, *, pool, acquire_timeout_seconds: float) -> SqlServerSession:
+    async def open(
+        self, source: SourceIdentity, *, scope: TenantScope, source_revision: int,
+        pool, acquire_timeout_seconds: float,
+    ) -> SqlServerSession:
+        assert scope.tenant_id == TENANT_A
+        assert source_revision == SOURCE_REVISION
         self.opened_sources.append(source.source_id)
         return self.session
 
@@ -96,7 +103,7 @@ def source(source_id: str = "synthetic-source-a") -> SourceIdentity:
     )
 
 
-def query(*, schema: str = "synthetic_fixture", table: str = "orders", **extra: Any) -> str:
+def query(*, schema: str = "synthetic_fixture", table: str = "orders", **extra: Any) -> SqlServerSelect:
     request = {
         "schema_name": schema,
         "table_name": table,
@@ -105,7 +112,7 @@ def query(*, schema: str = "synthetic_fixture", table: str = "orders", **extra: 
         "order_by": ["order_total"],
         **extra,
     }
-    return json.dumps(request)
+    return SqlServerSelect(**request)
 
 
 def test_permission_denial_is_sanitized_and_write_sql_is_never_sent() -> None:
@@ -114,7 +121,8 @@ def test_permission_denial_is_sanitized_and_write_sql_is_never_sent() -> None:
     adapter = make_adapter(denied)
 
     with pytest.raises(ConnectorError) as permission:
-        run(adapter.read_page(source(), query=query(), page_token=None, limits=ConnectorLimits()))
+        run(adapter.read_page(source(), scope=SCOPE_A, source_revision=SOURCE_REVISION,
+                              query=query(), page_token=None, limits=ConnectorLimits()))
     assert permission.value.code is ConnectorErrorCode.PERMISSION_DENIED
     assert "secret://" not in str(permission.value)
     assert denied.closed
@@ -123,7 +131,8 @@ def test_permission_denial_is_sanitized_and_write_sql_is_never_sent() -> None:
     with pytest.raises(ConnectorError):
         run(
             make_adapter(write_attempt).read_page(
-                source(), query="DELETE FROM synthetic_fixture.orders", page_token=None, limits=ConnectorLimits()
+                source(), scope=SCOPE_A, source_revision=SOURCE_REVISION,
+                query="DELETE FROM synthetic_fixture.orders", page_token=None, limits=ConnectorLimits()
             )
         )
     assert write_attempt.statement is None
@@ -140,23 +149,25 @@ def test_source_lifecycle_blocks_cross_tenant_configuration_use() -> None:
             self.events: list[SourceAuditEvent] = []
             self.saved: list[SourceConfiguration] = []
 
-        async def get(self, *, source_id: str) -> SourceConfiguration | None:
-            return source_config if source_id == source_config.identity.source_id else None
+        async def get(self, *, tenant_id, source_id: str) -> SourceConfiguration | None:
+            if tenant_id == source_config.tenant_id and source_id == source_config.identity.source_id:
+                return source_config
+            return None
 
-        async def create(self, configuration: SourceConfiguration) -> None:
+        async def create_with_audit(self, *, configuration: SourceConfiguration, event: SourceAuditEvent) -> bool:
             self.saved.append(configuration)
-
-        async def save(self, configuration: SourceConfiguration) -> None:
-            self.saved.append(configuration)
-
-        async def delete(self, *, source_id: str) -> None:
-            raise AssertionError("cross-tenant delete must not reach persistence")
-
-        async def append(self, event: SourceAuditEvent) -> None:
             self.events.append(event)
+            return True
+
+        async def mutate_with_audit(self, **kwargs: Any) -> bool:
+            raise AssertionError("cross-tenant mutation must not reach persistence")
+
+    class Credentials:
+        async def is_authorized(self, *, scope, source_id, secret_ref, action: CredentialAction) -> bool:
+            return True
 
     store = Store()
-    lifecycle = SourceLifecycle(repository=store, audit=store)
+    lifecycle = SourceLifecycle(repository=store, credential_authorizer=Credentials())
     denied_identity = SourceIdentity(
         source_id=source_config.identity.source_id,
         engine="sqlserver",
@@ -185,7 +196,8 @@ def test_server_generated_filter_values_remain_parameters() -> None:
 
     result = run(
         make_adapter(session).read_page(
-            source(), query=malicious_query, page_token=None, limits=ConnectorLimits()
+            source(), scope=SCOPE_A, source_revision=SOURCE_REVISION,
+            query=malicious_query, page_token=None, limits=ConnectorLimits()
         )
     )
 
@@ -199,7 +211,8 @@ def test_bad_schema_or_table_and_unsupported_capability_fail_closed() -> None:
     adapter = make_adapter(session)
     for bad in (query(schema="dbo"), query(table="accounts")):
         with pytest.raises(ConnectorError):
-            run(adapter.read_page(source(), query=bad, page_token=None, limits=ConnectorLimits()))
+            run(adapter.read_page(source(), scope=SCOPE_A, source_revision=SOURCE_REVISION,
+                                  query=bad, page_token=None, limits=ConnectorLimits()))
     assert session.statement is None
 
     with pytest.raises(ConnectorError) as unsupported:
@@ -212,7 +225,8 @@ def test_one_over_row_and_byte_limits_are_denied_without_silent_partial_result()
     with pytest.raises(ConnectorError) as too_many:
         run(
             make_adapter(rows).read_page(
-                source(), query=query(), page_token="1", limits=ConnectorLimits(max_rows=2, page_size=1)
+                source(), scope=SCOPE_A, source_revision=SOURCE_REVISION,
+                query=query(), page_token="1", limits=ConnectorLimits(max_rows=2, page_size=1)
             )
         )
     assert too_many.value.code is ConnectorErrorCode.RESULT_LIMIT_EXCEEDED
@@ -221,7 +235,8 @@ def test_one_over_row_and_byte_limits_are_denied_without_silent_partial_result()
     with pytest.raises(ConnectorError) as too_large:
         run(
             make_adapter(large).read_page(
-                source(), query=query(), page_token=None, limits=ConnectorLimits(max_result_bytes=16)
+                source(), scope=SCOPE_A, source_revision=SOURCE_REVISION,
+                query=query(), page_token=None, limits=ConnectorLimits(max_result_bytes=16)
             )
         )
     assert too_large.value.code is ConnectorErrorCode.RESULT_LIMIT_EXCEEDED
@@ -233,7 +248,8 @@ def test_timeout_and_cancellation_cancel_and_close_sessions() -> None:
     with pytest.raises(ConnectorError) as timeout:
         run(
             make_adapter(timed).read_page(
-                source(), query=query(), page_token=None, limits=ConnectorLimits(deadline_seconds=0.01)
+                source(), scope=SCOPE_A, source_revision=SOURCE_REVISION,
+                query=query(), page_token=None, limits=ConnectorLimits(deadline_seconds=0.01)
             )
         )
     assert timeout.value.code is ConnectorErrorCode.DEADLINE_EXCEEDED
@@ -245,7 +261,8 @@ def test_timeout_and_cancellation_cancel_and_close_sessions() -> None:
 
     async def cancel_read() -> None:
         task = asyncio.create_task(
-            adapter.read_page(source(), query=query(), page_token=None, limits=ConnectorLimits())
+            adapter.read_page(source(), scope=SCOPE_A, source_revision=SOURCE_REVISION,
+                              query=query(), page_token=None, limits=ConnectorLimits())
         )
         await asyncio.sleep(0)
         task.cancel()
