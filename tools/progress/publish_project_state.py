@@ -255,6 +255,72 @@ def valid_note(url, marker, leaf, sha, get):
             and has(leaf) is not None and has(sha) is not None)
 
 
+def reviewed_checkpoint(mission, scope, get):
+    """Read the manager's integrated checkpoint, independently of issue-comment formatting.
+
+    Credit only explicit reviewed leaves in the authorized mission, with scope
+    weights and a pinned reviewed head. Never infer acceptance or test execution.
+    A later product commit makes the checkpoint stale, not silently current.
+    """
+    ident=mission["id"]
+    if not re.fullmatch(r"W\d{2}",ident) or not mission.get("active_leaf_ids") or not mission.get("integration_pr_number"):
+        return {}, [], None
+    path="docs/management/"+ident+"-CHECKPOINT.md"
+    pr=get("/pulls/"+str(mission["integration_pr_number"]))
+    ref=mission["integration_ref"]
+    base_ref=mission["integration_base_ref"]
+    head=get("/branches/"+urllib.parse.quote(ref,safe=""))["commit"]["sha"]
+    base=get("/branches/"+urllib.parse.quote(base_ref,safe=""))["commit"]["sha"]
+    cfg={"stacked_pr_bases":[base_ref]}
+    if not valid_mission_integration_pr(pr,mission,cfg,head,base) or (pr.get("user") or {}).get("login")!="abedkilany":
+        return {}, ["Progress checkpoint PR identity mismatch: "+ident], None
+    try:
+        blob=get("/contents/"+path+"?ref="+head)
+    except Exception:
+        return {}, ["Progress checkpoint missing: "+ident], None
+    body=base64.b64decode(blob["content"]).decode("utf-8")
+    pin=re.search(r"(?m)^- Current integration head: `([0-9a-f]{40})`",body)
+    stamp=re.search(r"(?m)^Checkpoint timestamp: `([^\x60]+)`",body)
+    if not pin or not stamp or timestamp(stamp[1]) is None:
+        return {}, ["Progress checkpoint format invalid: "+ident], None
+    reviewed=pin[1]
+    if reviewed!=head:
+        diff=get("/compare/"+reviewed+"..."+head)
+        files=diff.get("files")
+        if (diff.get("status")!="ahead" or diff.get("behind_by")!=0 or not isinstance(files,list)
+                or len(files)>=300 or any(f.get("filename")!=path or f.get("previous_filename") for f in files)):
+            return {}, ["Progress checkpoint behind integration: "+ident], None
+    weights={l["id"]:l["points"] for p in scope["phases"] for l in p["leaves"]}
+    allowed=set(mission["active_leaf_ids"])
+    ledger={}
+    for line in body.splitlines():
+        cells=[v.strip() for v in line.strip().strip("|").split("|")]
+        if len(cells)<3 or not LEAF.fullmatch(cells[0]):
+            continue
+        leaf,points,status=cells[:3]
+        if leaf not in allowed or points!=str(weights.get(leaf)) or leaf in ledger:
+            return {}, ["Progress checkpoint scope or weight mismatch: "+ident], None
+        ledger[leaf]=status
+    if set(ledger)!=allowed:
+        return {}, ["Progress checkpoint ledger incomplete: "+ident], None
+    ev={}
+    for leaf,status in ledger.items():
+        if not re.match(r"manager(?:-reviewed implemented| source-reviewed PASS and merged)",status):
+            continue
+        # Explicit negative/blocked states cannot be credited.
+        if re.search(r"\b(?:blocked|pending|failed|unreviewed)\b",status,re.I):
+            continue
+        ev[leaf]={"leaf_id":leaf,"points":weights[leaf],"accepted":False,
+                  "verified":True,"manager_review_verified":True,"integration_sha":reviewed,
+                  "current_head":head,"evidence":WEB+"blob/"+head+"/"+path,
+                  "status":"implemented","test_authoring":"unknown","execution_status":"NOT_RUN",
+                  "source":"manager_checkpoint"}
+    totals=re.search(r"Current reviewed "+ident+r" progress: (\d+)/(\d+) mission points",body)
+    if not totals or int(totals[1])!=sum(v["points"] for v in ev.values()) or int(totals[2])!=sum(weights[x] for x in allowed):
+        return {}, ["Progress checkpoint total mismatch: "+ident], None
+    return ev, [], {"timestamp_utc":stamp[1],"integration_sha":reviewed,"evidence":WEB+"blob/"+head+"/"+path}
+
+
 def reconcile(scope, rows, get, config=None):
     leaves = {l["id"]: l for p in scope["phases"] for l in p["leaves"]}
     if (scope.get("status") != "approved" or scope.get("approval", {}).get("state") != "approved"
@@ -315,6 +381,20 @@ def reconcile(scope, rows, get, config=None):
                     "verified": True, "manager_review_verified": True, "integration_sha": old,
                     "current_head": head, "evidence": r["evidence"], "status": "implemented",
                     "test_authoring": r["test_authoring"], "execution_status": r.get("execution_status", "UNKNOWN")}
+    # Manager's integrated ledger is a second evidence path; never add the same leaf twice.
+    for mission in (config or {}).get("mission_history",[]):
+        if not mission.get("active_leaf_ids") or all(x in ev for x in mission["active_leaf_ids"]):
+            continue
+        if mission["id"] != config.get("active_mission_id"):
+            continue
+        try:
+            checkpoint, notices, _ = reviewed_checkpoint(mission,scope,get)
+            warnings.extend(notices)
+            for leaf, item in checkpoint.items():
+                if leaf not in ev:
+                    ev[leaf]=item
+        except Exception:
+            warnings.append("Progress checkpoint unavailable: "+mission["id"])
     total = lambda items, cond: sum(l["points"] for l in items if cond(ev.get(l["id"])))
     ls = list(leaves.values())
     return {"scopeId": scope["scope_id"], "total": scope["denominator_points"], "leafCount": len(ls),
@@ -598,6 +678,12 @@ def main():
         progress_at=old.get("timestamps",{}).get("progress",0)
         warnings.append("Prior progress retained; current integration requires renewed review")
     workers,events,activity=team(rows,now,config)
+    active_route=next(m for m in config["mission_history"] if m["id"]==config["active_mission_id"])
+    if active_route.get("active_leaf_ids"):
+        known={x["leaf_id"] for x in progress["evidence"]}
+        for report in workers:
+            if report.get("task_id") in known and report.get("status") in ("assigned","in_progress","delivered"):
+                report["status"]="reviewed"
     def clean(kind,key,fields):
         return [{k:v for k,v in r.items() if k in fields} for r in latest(rows,kind,key).values()]
     registry={"workers":workers,"workerEvents":events,

@@ -120,3 +120,8 @@ class DynamicRouteTests(unittest.TestCase):
         self.assertEqual(p.mission_state(rows,NOW,effective)["id"],"W03")
         bad,_=p.resolve_mission_routes(cfg,rows,[{**issues[0],"user":{"login":"stranger"}}],scope,get,NOW)
         self.assertEqual(bad["active_mission_id"],"W02")
+
+
+class CheckpointEvidenceTests(unittest.TestCase):
+    def test_checkpoint_missing_route_does_not_grant_credit(self):
+        self.assertEqual(p.reviewed_checkpoint({"id":"W04","active_leaf_ids":[]},{},lambda _:None),({},[],None))
