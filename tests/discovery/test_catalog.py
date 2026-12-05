@@ -11,6 +11,7 @@ from dashboard_api.discovery.catalog import (
     CatalogDiscovery,
     CatalogRequest,
     DiscoveryState,
+    catalog_identity,
     state_for_error,
 )
 from dashboard_api.security.tenant_authorization import TenantScope
@@ -32,7 +33,9 @@ class FakeAdapter:
 
     async def discover_catalog(self, source, **kwargs):
         self.call = (source, kwargs)
-        rows = tuple(self.rows)
+        rows = tuple({**row, **dict(zip(("object_id", "fingerprint"), catalog_identity(
+            schema_name=row["schema_name"], object_name=row["object_name"], object_type=row["object_type"]
+        )))} for row in self.rows)
         return OperationResult(
             rows=rows,
             row_count=len(rows),
@@ -65,7 +68,18 @@ def test_catalog_empty_page_is_absent_and_does_not_claim_unsupported():
         SOURCE, scope=SCOPE, source_revision=1, request=CatalogRequest()
     ))
     assert result.items == ()
-    assert result.state is DiscoveryState.ABSENT
+    assert result.state is DiscoveryState.EMPTY
+
+
+def test_empty_exact_scope_is_absent_but_continuation_is_present():
+    empty = run(CatalogDiscovery(FakeAdapter()).page(
+        SOURCE, scope=SCOPE, source_revision=1, request=CatalogRequest(schema_name="sales")
+    ))
+    assert empty.state is DiscoveryState.ABSENT
+    continued = run(CatalogDiscovery(FakeAdapter([], next_page_token="opaque")).page(
+        SOURCE, scope=SCOPE, source_revision=1, request=CatalogRequest()
+    ))
+    assert continued.state is DiscoveryState.PRESENT
 
 
 @pytest.mark.parametrize("row", [
@@ -109,3 +123,10 @@ def test_catalog_outcomes_keep_unsupported_and_unavailable_distinct():
     with pytest.raises(ConnectorError) as failure:
         state_for_error(ConnectorError(ConnectorErrorCode.PERMISSION_DENIED))
     assert failure.value.code is ConnectorErrorCode.PERMISSION_DENIED
+
+
+def test_catalog_identity_is_stable_versioned_and_fingerprint_sensitive():
+    first = catalog_identity(schema_name="sales", object_name="orders", object_type="table")
+    assert first == catalog_identity(schema_name="sales", object_name="orders", object_type="table")
+    assert first[0].startswith("cat1_") and first[1].startswith("fp1_")
+    assert first != catalog_identity(schema_name="sales", object_name="orders", object_type="view")
