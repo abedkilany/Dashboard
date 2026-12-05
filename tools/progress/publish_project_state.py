@@ -97,6 +97,24 @@ def valid_pr_base(base, head_repo, config, current_base_sha=None):
             and base.get("sha") == current_base_sha)
 
 
+def valid_mission_integration_pr(pr, mission, config, current_head_sha, current_base_sha=None):
+    """Validate one configured mission's integration PR against its live refs."""
+    head = pr.get("head") or {}
+    base = pr.get("base") or {}
+    return (pr.get("number") == mission.get("integration_pr_number")
+            and pr.get("state") == "open"
+            and valid_pr_base(base, (head.get("repo") or {}).get("full_name"), config, current_base_sha)
+            and base.get("ref") == mission.get("integration_base_ref")
+            and head.get("ref") == mission.get("integration_ref")
+            and (head.get("repo") or {}).get("full_name") == REPO
+            and SHA.fullmatch(str(head.get("sha"))) is not None
+            and head.get("sha") == current_head_sha)
+
+
+def integration_key(mission):
+    return "integration_" + re.sub(r"[^a-z0-9]+", "_", mission["id"].lower()).strip("_")
+
+
 def valid_reporting_config(config):
     if not isinstance(config,dict):
         return False
@@ -120,8 +138,12 @@ def valid_reporting_config(config):
             and isinstance(config.get("stacked_pr_bases"),list)
             and all(isinstance(b,str) and re.fullmatch(r"integration/[A-Za-z0-9][A-Za-z0-9._/-]*",b)
                     and ".." not in b and "//" not in b for b in config["stacked_pr_bases"])
-            and isinstance(config.get("integration_pr_numbers"),list) and bool(config["integration_pr_numbers"])
-            and all(type(n) is int and n>0 for n in config["integration_pr_numbers"]))
+            and all(type(m.get("integration_pr_number")) is int and m["integration_pr_number"] > 0
+                    and isinstance(m.get("integration_ref"), str) and REF.fullmatch(m["integration_ref"])
+                    and isinstance(m.get("integration_base_ref"), str)
+                    and (m["integration_base_ref"] == "main" or m["integration_base_ref"] in config.get("stacked_pr_bases", []))
+                    for m in missions)
+            and len({m.get("integration_pr_number") for m in missions}) == len(missions))
 
 
 def valid_note(url, marker, leaf, sha, get):
@@ -458,13 +480,35 @@ def main():
               "incidents":clean("incident","incident_id",{"incident_id","summary","status","evidence","timestamp_utc"}),
               "runReports":sum(r["type"]=="test_run" for r in rows),"verifiedExecuted":None,"verifiedPassed":None,"verifiedFailed":None}
     inv={}
-    integration_pr=config.get("integration_pr_numbers",[21])[0]
-    for key,ref in (("main",main_sha),("preview",get("/pulls/9")["head"]["sha"]),("integration",get("/pulls/"+str(integration_pr))["head"]["sha"])):
+    for key,ref in (("main",main_sha),("preview",get("/pulls/9")["head"]["sha"])):
         try:
             inv[key]=inventory(ref,get,old.get(key))
         except Exception:
             inv[key]=old.get(key)
             warnings.append(key+": inventory unavailable")
+    integration_refs={}
+    for mission in config["mission_history"]:
+        key=integration_key(mission)
+        try:
+            pr=get("/pulls/"+str(mission["integration_pr_number"]))
+            head_ref=mission["integration_ref"]
+            base_ref=mission["integration_base_ref"]
+            current_head=get("/branches/"+urllib.parse.quote(head_ref,safe=""))["commit"]["sha"]
+            current_base=(get("/branches/"+urllib.parse.quote(base_ref,safe=""))["commit"]["sha"] if base_ref != "main" else None)
+            if not valid_mission_integration_pr(pr,mission,config,current_head,current_base):
+                raise ValueError("mission integration PR refs do not match configuration")
+            inv[key]=inventory(current_head,get,old.get(key) or (old.get("integration") if mission["id"] == "W01-FINAL" else None))
+            integration_refs[mission["id"]]={"number":pr["number"],"url":pr["html_url"],"headRef":head_ref,
+                "baseRef":base_ref,"sha":current_head,"verified":True}
+        except Exception:
+            inv[key]=old.get(key) or (old.get("integration") if mission["id"] == "W01-FINAL" else None)
+            integration_refs[mission["id"]]={"number":mission["integration_pr_number"],"headRef":mission["integration_ref"],
+                "baseRef":mission["integration_base_ref"],"verified":False}
+            warnings.append(key+": inventory unavailable or PR refs invalid")
+    active_mission=next(m for m in config["mission_history"] if m["id"] == config["active_mission_id"])
+    active_integration_key=integration_key(active_mission)
+    if inv.get(active_integration_key):
+        inv["integration"]=inv[active_integration_key]
     parent_issues=[i for i in issues if not i.get("pull_request") and re.match(r"^P\d{2}-T\d{2}(?:\s|$)",i.get("title",""))]
     rs=[]
     for l in scope["phases"][0]["leaves"]:
@@ -474,7 +518,7 @@ def main():
     summary={"rows":rs,"total":len(rs),"completed":sum(x["status"]=="Closed completed" for x in rs),"active":None,"decisions":[],
              "openIssues":sum(i["state"]=="open" and not i.get("pull_request") for i in issues),"openPRs":sum(i["state"]=="open" and bool(i.get("pull_request")) for i in issues)}
     mi=inv.get("main") or {}
-    telemetry={"progress":progress,"queue":queue(scope,progress,workers,activity,now),"registry":registry,"activity":activity,**inv,
+    telemetry={"progress":progress,"queue":queue(scope,progress,workers,activity,now),"registry":registry,"activity":activity,"integrationRefs":integration_refs,**inv,
                "observedAt":now,"progressReconciliationPending":reconciliation_pending,"timestamps":{"scope":now,"progress":progress_at,"records":now,"activity":now,**{k:v["observedAt"] for k,v in inv.items() if v}},
                "errors":warnings}
     sdk=next((r for r in registry["sdk"] if r.get("tool","").lower()=="flutter"),None)

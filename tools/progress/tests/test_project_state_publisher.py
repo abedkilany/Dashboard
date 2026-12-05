@@ -31,11 +31,29 @@ class ReconciliationTests(unittest.TestCase):
     def test_reporting_configuration_is_schema_checked(self):
         cfg={"schema_version":"1.0","repository":"abedkilany/Dashboard","report_registry_issue":10,
              "scope_path":"docs/roadmap/scope-v1.json","active_mission_id":"W02","mission_history":[
-                 {"id":"W01-FINAL","parent_issue":11,"active_phase_ids":["P01"],"report_scope_id":"W01-FINAL","authorized_worker_roles":["integration_foundation","progress_dashboard","acceptance_readiness"]},
-                 {"id":"W02","parent_issue":50,"active_phase_ids":["P02","P07"],"report_scope_id":"W02","authorized_worker_roles":["integration_foundation","progress_dashboard","acceptance_readiness"]}],
-             "stacked_pr_bases":["integration/w01-foundation"],"integration_pr_numbers":[21]}
+                 {"id":"W01-FINAL","parent_issue":11,"active_phase_ids":["P01"],"report_scope_id":"W01-FINAL","authorized_worker_roles":["integration_foundation","progress_dashboard","acceptance_readiness"],"integration_pr_number":21,"integration_ref":"integration/w01-foundation","integration_base_ref":"main"},
+                 {"id":"W02","parent_issue":50,"active_phase_ids":["P02","P07"],"report_scope_id":"W02","authorized_worker_roles":["integration_foundation","progress_dashboard","acceptance_readiness"],"integration_pr_number":52,"integration_ref":"integration/w02-connectors","integration_base_ref":"integration/w01-foundation"}],
+             "stacked_pr_bases":["integration/w01-foundation"]}
         self.assertTrue(p.valid_reporting_config(cfg))
         self.assertFalse(p.valid_reporting_config({**cfg,"scope_path":"../../scope.json"}))
+        self.assertFalse(p.valid_reporting_config({**cfg,"mission_history":[cfg["mission_history"][0],{**cfg["mission_history"][1],"integration_pr_number":21}]}))
+    def test_mission_integration_prs_are_bound_to_their_configured_refs(self):
+        cfg={"stacked_pr_bases":["integration/w01-foundation"]}
+        w01={"id":"W01-FINAL","integration_pr_number":21,"integration_ref":"integration/w01-foundation","integration_base_ref":"main"}
+        w02={"id":"W02","integration_pr_number":52,"integration_ref":"integration/w02-connectors","integration_base_ref":"integration/w01-foundation"}
+        repo={"full_name":"abedkilany/Dashboard"}
+        pr21={"number":21,"state":"open","head":{"ref":w01["integration_ref"],"sha":HEAD,"repo":repo},
+              "base":{"ref":"main","sha":OLD,"repo":repo}}
+        pr52={"number":52,"state":"open","head":{"ref":w02["integration_ref"],"sha":HEAD,"repo":repo},
+              "base":{"ref":w02["integration_base_ref"],"sha":OLD,"repo":repo}}
+        self.assertTrue(p.valid_mission_integration_pr(pr21,w01,cfg,HEAD))
+        self.assertTrue(p.valid_mission_integration_pr(pr52,w02,cfg,HEAD,OLD))
+        self.assertEqual(p.integration_key(w01),"integration_w01_final")
+        self.assertEqual(p.integration_key(w02),"integration_w02")
+        self.assertFalse(p.valid_mission_integration_pr(pr21,w02,cfg,HEAD,OLD))
+        self.assertFalse(p.valid_mission_integration_pr({**pr52,"head":{**pr52["head"],"ref":w01["integration_ref"]}},w02,cfg,HEAD,OLD))
+        self.assertFalse(p.valid_mission_integration_pr({**pr52,"base":{**pr52["base"],"sha":HEAD}},w02,cfg,HEAD,OLD))
+        self.assertFalse(p.valid_mission_integration_pr(pr52,w02,cfg,OLD,OLD))
     def test_latest_worker_delivery_overrides_assignment(self):
         base={"type":"worker","worker_id":"w","task_id":"P01-T03-L01"}
         earlier={**base,"timestamp_utc":"2026-12-05T04:00:00Z","status":"in_progress"}
