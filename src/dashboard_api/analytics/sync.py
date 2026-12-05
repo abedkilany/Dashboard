@@ -33,6 +33,8 @@ from dashboard_api.analytics.sync_cancellation import (
     CANCELLATION_GRACE_SECONDS,
     FencedCancellation,
     ProviderDeadlineExceeded,
+    pending_commit,
+    retain_commit_fence,
     run_provider_bounded,
 )
 from dashboard_api.security.tenant_authorization import (
@@ -333,7 +335,6 @@ class IncrementalSync:
         self._source = source
         self._storage = storage
         self._clock = clock
-        self._inflight_commits: dict[tuple[UUID, str, str, int, int], asyncio.Task] = {}
 
     @staticmethod
     def _fence_key(
@@ -346,12 +347,6 @@ class IncrementalSync:
             dataset.source_revision,
             dataset.dataset_revision,
         )
-
-    def _clear_commit_fence(
-        self, key: tuple[UUID, str, str, int, int], task: asyncio.Task
-    ) -> None:
-        if self._inflight_commits.get(key) is task:
-            self._inflight_commits.pop(key, None)
 
     async def run(
         self,
@@ -377,11 +372,8 @@ class IncrementalSync:
         except (TypeError, ValueError):
             raise AnalyticsAuthorizationDenied("analytics access denied") from None
         fence_key = self._fence_key(scope, dataset)
-        pending_commit = self._inflight_commits.get(fence_key)
-        if pending_commit is not None:
-            if not pending_commit.done():
-                return _failed_outcome(dataset, None, SyncIssue.DESTINATION_UNAVAILABLE)
-            self._clear_commit_fence(fence_key, pending_commit)
+        if pending_commit(self._storage, fence_key) is not None:
+            return _failed_outcome(dataset, None, SyncIssue.DESTINATION_UNAVAILABLE)
         checkpoint: SyncCheckpoint | None = None
         loop = asyncio.get_running_loop()
         deadline_at = loop.time() + control.limits.deadline_seconds
@@ -501,11 +493,13 @@ class IncrementalSync:
                 except SyncContractError as error:
                     return _failed_outcome(dataset, checkpoint, error.issue)
                 try:
-                    def retain_commit(task: asyncio.Task) -> None:
-                        self._inflight_commits[fence_key] = task
-                        task.add_done_callback(
-                            lambda settled: self._clear_commit_fence(fence_key, settled)
+                    if pending_commit(self._storage, fence_key) is not None:
+                        return _failed_outcome(
+                            dataset, checkpoint, SyncIssue.DESTINATION_UNAVAILABLE
                         )
+
+                    def retain_commit(task: asyncio.Task) -> None:
+                        retain_commit_fence(self._storage, fence_key, task)
 
                     receipt = await run_provider_bounded(
                         self._storage.commit_batch(

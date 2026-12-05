@@ -247,15 +247,16 @@ def test_deadline_discards_late_source_page_and_never_reports_freshness():
     run(scenario())
 
 
-def test_unsettled_commit_fences_overlap_and_retry_reloads_after_settlement():
+def test_unsettled_commit_fences_second_coordinator_until_checkpoint_reload():
     async def scenario():
         gate = CancellationResistant()
         storage = FakeStorage(commit_gate=gate)
         source = FakeSource([one_change_page(), empty_complete_page(after=1)])
-        sync = service(source, storage)
+        first_coordinator = service(source, storage)
+        second_coordinator = service(source, storage)
 
         pending = asyncio.create_task(
-            sync.run(scope=SCOPE, dataset=DATASET, control=control())
+            first_coordinator.run(scope=SCOPE, dataset=DATASET, control=control())
         )
         await gate.entered.wait()
         pending.cancel()
@@ -263,7 +264,7 @@ def test_unsettled_commit_fences_overlap_and_retry_reloads_after_settlement():
             await pending
         assert len(storage.commit_calls) == 1
 
-        overlapping = await sync.run(
+        overlapping = await second_coordinator.run(
             scope=SCOPE,
             dataset=DATASET,
             control=control(),
@@ -275,7 +276,7 @@ def test_unsettled_commit_fences_overlap_and_retry_reloads_after_settlement():
         gate.release.set()
         await storage.commit_settled.wait()
         await asyncio.sleep(0)
-        recovered = await sync.run(
+        recovered = await second_coordinator.run(
             scope=SCOPE,
             dataset=DATASET,
             control=control(),

@@ -12,6 +12,7 @@ from typing import TypeVar
 
 _Result = TypeVar("_Result")
 _DETACHED_OPERATIONS: set[asyncio.Task] = set()
+_COMMIT_FENCES: dict[tuple[int, object], asyncio.Task] = {}
 CANCELLATION_GRACE_SECONDS = 0.1
 
 
@@ -39,6 +40,30 @@ class FencedCancellation:
 
     def fence(self) -> None:
         self._fenced.set()
+
+
+def pending_commit(storage: object, key: object) -> asyncio.Task | None:
+    """Return the pending task shared by coordinators using this storage object."""
+
+    registry_key = (id(storage), key)
+    task = _COMMIT_FENCES.get(registry_key)
+    if task is not None and task.done():
+        _COMMIT_FENCES.pop(registry_key, None)
+        return None
+    return task
+
+
+def retain_commit_fence(storage: object, key: object, task: asyncio.Task) -> None:
+    """Fence one storage identity until its atomic commit task settles."""
+
+    registry_key = (id(storage), key)
+    _COMMIT_FENCES[registry_key] = task
+
+    def clear_fence(settled: asyncio.Task) -> None:
+        if _COMMIT_FENCES.get(registry_key) is settled:
+            _COMMIT_FENCES.pop(registry_key, None)
+
+    task.add_done_callback(clear_fence)
 
 
 async def run_provider_bounded(
