@@ -1,17 +1,35 @@
 // Authored only. NOT_RUN. Owner authorization is required before execution.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parentId,summarizeIssues,summarizeTree,summarizeReports,freshness,formatBytes,getJson,getPages,collect} from "../../../docs/progress/core.js";
-test("task IDs exclude preview and subtask IDs",()=>{assert.equal(parentId("P01-T02 — Architecture"),"P01-T02");assert.equal(parentId("P01-T08-PREVIEW"),null);assert.equal(parentId("P01-T02-A"),null);});
-test("phase count excludes PRs, canceled work, previews and ambiguous IDs",()=>{const s=summarizeIssues([{title:"P01-T01 — Governance",state:"closed",state_reason:"completed"},{title:"P01-T02 — Architecture",state:"open",number:6},{title:"P01-T03 — A",state:"closed",state_reason:"not_planned"},{title:"P01-T04 — A",state:"closed",state_reason:"completed",pull_request:{}},{title:"P01-T08-PREVIEW",state:"closed",state_reason:"completed"},{title:"P01-PRE-DEC-01",state:"open"}]);assert.equal(s.completed,1);assert.equal(s.total,9);assert.equal(s.active.number,6);assert.equal(s.decisions.length,1);assert.equal(s.rows[3].status,"Not scheduled");});
-test("tree counts only tracked blobs, distinguishes tests and truncation",()=>{const tree={tree:[{type:"blob",path:"lib/a.dart",size:4},{type:"blob",path:"test/a_test.dart",size:2},{type:"tree",path:"lib"}]};assert.deepEqual(summarizeTree(tree),{files:2,bytes:6,sourceFiles:1,byType:{".dart":2}});assert.equal(summarizeTree({...tree,truncated:true}),null);});
-test("worker report is not live presence, latest review replaces delivery",()=>{const result=summarizeReports([{id:1,body:"## P01-T02-A worker delivery",created_at:"2026-12-04T21:00:00Z"},{id:2,body:"## Manager delivery review — P01-T02-A",created_at:"2026-12-04T21:01:00Z"}],"P01-T02",Date.parse("2026-12-04T21:02:00Z"));assert.equal(result.slots[0].status,"Manager reviewed");assert.equal(result.slots[1],null);assert.equal(result.age,60000);});
-test("freshness and byte formatting",()=>{assert.equal(freshness(null,1000),"Unavailable");assert.equal(freshness(0,1000000),"Stale");assert.equal(freshness(1000,1000),"Fetched");assert.equal(formatBytes(1024),"1.0 KB");assert.equal(formatBytes(null),"Not available");});
-const response=(data,link="",status=200)=>({ok:status===200,status,headers:{get:()=>link},json:async()=>data});
-test("HTTP denial and pagination are not silently treated as zero",async()=>{await assert.rejects(()=>getJson("https://api.github.com/example",async()=>response({}, "",403)),/403/);const pages=await getPages("https://api.github.com/first",async u=>u.endsWith("first")?response([1],'<https://api.github.com/second>; rel="next"'):response([2]));assert.deepEqual(pages,[1,2]);await assert.rejects(()=>getPages("https://api.github.com/first",async()=>response([1],'<https://other.example/>; rel="next"')),/Invalid/);});
-test("collector pins inventory to tree of exact main commit",async()=>{const urls=[];const s=await collect(async url=>{urls.push(url);if(url.includes("/issues?"))return response([]);if(url.endsWith("/branches/main"))return response({commit:{sha:"commit1",commit:{tree:{sha:"tree1"}}}});if(url.includes("/git/trees/tree1"))return response({tree:[]});throw Error("Unexpected URL");});assert.equal(s.sha,"commit1");assert.equal(s.inventory.files,0);assert.equal(urls.length,3);});
+import {summarizeDecisionIssues,freshness,formatBytes,getJson,getPages} from "../../../docs/progress/core.js";
 
-import {countTextLines,countTestFiles,applyGroup,refreshPartial} from "../../../docs/progress/core.js";
-test("text line counts preserve physical lines and ignore trailing newline",()=>{assert.equal(countTextLines(""),0);assert.equal(countTextLines("one\ntwo\n"),2);assert.equal(countTextLines("one\r\ntwo"),2);assert.equal(countTestFiles({tree:[{type:"blob",path:"tests/a_test.dart"},{type:"blob",path:"docs/tests/readme.md"}]}),1);});
-test("group refresh preserves unrelated source data and timestamps",()=>{const p={inventory:{files:7},times:{inventory:100}};assert.deepEqual(applyGroup(p,{summary:{completed:1}},"issues",200),{inventory:{files:7},summary:{completed:1},times:{inventory:100,issues:200}});});
-test("failed GitHub refresh preserves last known snapshot rather than blanking it",async()=>{const prior={sha:"old",summary:{completed:1,active:null},inventory:{files:7},reports:{slots:[]},times:{issues:100,inventory:100,reports:100}};const s=await refreshPartial(prior,async()=>response({}, "",403));assert.equal(s.inventory.files,7);assert.equal(s.summary.completed,1);assert.equal(s.times.issues,100);assert.equal(s.errors.length,2);});
+test("decision fallback selects only open owner-decision issues",()=>{
+ const requests=summarizeDecisionIssues([
+  {number:1,title:"DEC-01 owner decision required",state:"open"},
+  {number:2,title:"Routine delivery",state:"open",labels:[{name:"owner-decision"}]},
+  {number:3,title:"DR-02",state:"closed"},
+  {number:4,title:"Routine pull request",state:"open",pull_request:{},labels:[{name:"owner-decision"}]},
+ ]);
+ assert.deepEqual(requests.map(x=>x.number),[1,2]);
+});
+
+test("central report timestamps distinguish stale and unavailable values",()=>{
+ assert.equal(freshness(null,1000),"Unavailable");
+ assert.equal(freshness(0,1000000),"Stale");
+ assert.equal(freshness(1000,1000),"Fetched");
+ assert.equal(formatBytes(1024),"1.0 KB");
+ assert.equal(formatBytes(null),"Not available");
+});
+
+const response=(data,link="",status=200)=>({ok:status===200,status,headers:{get:()=>link},json:async()=>data});
+test("decision fallback pagination stays on the same repository collection",async()=>{
+ const url="https://api.github.com/repos/abedkilany/Dashboard/issues?state=open&per_page=100";
+ const pages=await getPages(url,async current=>current===url?response([1],'<https://api.github.com/repositories/1483961682/issues?state=open&per_page=100&page=2>; rel="next"'):response([2]));
+ assert.deepEqual(pages,[1,2]);
+ await assert.rejects(()=>getPages(url,async()=>response([1],'<https://api.github.com/repos/another/repo/issues?page=2>; rel="next"')),/Invalid pagination URL/);
+ await assert.rejects(()=>getPages("https://api.github.com/repos/another/repo/issues",async()=>response([])),/Invalid decision source URL/);
+});
+
+test("GitHub API failures remain errors instead of becoming empty decision data",async()=>{
+ await assert.rejects(()=>getJson("https://api.github.com/repos/abedkilany/Dashboard/issues",async()=>response({},"",403)),/403/);
+});

@@ -4,6 +4,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const ui = readFileSync(new URL("../../../docs/progress/ui.js", import.meta.url), "utf8");
+const inbox = readFileSync(new URL("../../../docs/progress/owner-inbox.js", import.meta.url), "utf8");
+const core = readFileSync(new URL("../../../docs/progress/core.js", import.meta.url), "utf8");
+const index = readFileSync(new URL("../../../docs/progress/index.html", import.meta.url), "utf8");
 
 test("renders untrusted labels as text and restricts repository links", () => {
   assert.match(ui, /function element\(tag,text,cls\)\{[^}]*if\(text!=null\)e\.textContent=text/);
@@ -49,4 +52,21 @@ test("shows a manager task only for an active matching checkpoint", () => {
     ui,
     /else byId\("current-task"\)\.replaceChildren\(element\("span","No current manager task reported","muted"\)\)/,
   );
+});
+
+test("browser reads central project state and keeps decision fallback separate", () => {
+  assert.match(ui, /getProjectReport\(\)/);
+  assert.match(ui, /collectOwnerInbox\(inboxState\)/);
+  assert.doesNotMatch(ui, /collectTelemetry|inventoryAt|verifyDeliveries|refreshPartial/);
+  assert.doesNotMatch(core, /export\s+async\s+function\s+(?:collect|refreshPartial)/);
+  assert.match(inbox, /getPages\(API\+"\/issues\?state=open/);
+  assert.match(inbox, /getPages\(API\+"\/issues\/"\+sources\.registry_issue\+"\/comments/);
+  assert.doesNotMatch(inbox, /\/git\/trees|\/pulls\/|\/commits\//);
+});
+
+test("inline snapshot is labeled stale until the central report refreshes", () => {
+  assert.match(index, /id="snapshot-warning"[^>]*role="status"/);
+  assert.match(index, /Previous cached snapshot · not current · waiting for central refresh/);
+  assert.match(ui, /banner\.hidden=freshCentral/);
+  assert.match(ui, /تعذر تحديث التقرير المركزي؛ المعروض آخر لقطة محفوظة/);
 });

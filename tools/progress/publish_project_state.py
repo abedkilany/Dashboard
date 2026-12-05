@@ -16,13 +16,13 @@ REPORTING = {".github/workflows/owner-inbox.yml", "tools/progress/publish_owner_
              "tools/progress/tests/test_project_state_publisher.py", "tools/progress/tests/test_reporting_sources.py",
              "docs/progress/reporting-sources.json", "docs/progress/README.md", "docs/progress/REPORTING.md",
              "docs/progress/core.js", "docs/progress/index.html", "docs/progress/owner-inbox.js",
-             "docs/progress/owner-view.js", "docs/progress/project-state.js", "docs/progress/reporting-sources.js", "docs/progress/telemetry.js",
+             "docs/progress/owner-view.js", "docs/progress/project-state.js", "docs/progress/report-records.js",
+             "docs/progress/reporting-sources.js",
              "docs/progress/ui.js", "docs/progress/package.json", "docs/.nojekyll",
-             "tools/progress/tests/core.test.mjs", "tools/progress/tests/freshness.test.mjs",
+             "tools/progress/tests/core.test.mjs",
              "tools/progress/tests/owner-inbox.test.mjs", "tools/progress/tests/owner-view.test.mjs",
              "tools/progress/tests/project-state.test.mjs", "tools/progress/tests/reporting-sources.test.mjs",
-             "tools/progress/tests/queue.test.mjs",
-             "tools/progress/tests/records.test.mjs", "tools/progress/tests/telemetry.test.mjs",
+             "tools/progress/tests/records.test.mjs",
              "tools/progress/tests/ui-contract.test.mjs"}
 EXT = {".py", ".dart", ".js", ".mjs", ".ts", ".tsx", ".sql", ".java", ".kt", ".swift", ".go", ".rs", ".cpp", ".c", ".h"}
 TEXT = EXT | {".md", ".json", ".yaml", ".yml", ".toml", ".ini", ".txt", ".html", ".css", ".arb", ".lock"}
