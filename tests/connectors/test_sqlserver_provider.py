@@ -69,6 +69,7 @@ class FakeCursor:
         database_metadata_permission: str | None = None,
         unapproved_schema_metadata: bool = False,
         schema_view_definition: bool = False,
+        object_view_definition: bool = False,
     ) -> None:
         self.roles = roles
         self.permissions = permissions
@@ -78,6 +79,7 @@ class FakeCursor:
         self.database_metadata_permission = database_metadata_permission
         self.unapproved_schema_metadata = unapproved_schema_metadata
         self.schema_view_definition = schema_view_definition
+        self.object_view_definition = object_view_definition
         self.schema_grant_allowed = True
         self.query = ""
         self.closed = False
@@ -108,6 +110,8 @@ class FakeCursor:
                 return ("VIEW DEFINITION",)
             if "'SCHEMA')" in self.query and self.schema_view_definition:
                 return None
+            if "object permission" in self.query and self.object_view_definition:
+                return None if self.schema_grant_allowed else ("VIEW DEFINITION",)
             if self.unapproved_select and "SELECT outside approved objects" in self.query:
                 return ("SELECT",)
             allowed = {"CONNECT", "SELECT"}
@@ -146,6 +150,7 @@ class FakeConnection:
         database_metadata_permission: str | None = None,
         unapproved_schema_metadata: bool = False,
         schema_view_definition: bool = False,
+        object_view_definition: bool = False,
     ) -> None:
         self.cursor_value = FakeCursor(
             roles=roles, permissions=permissions, select_allowed=select_allowed,
@@ -154,6 +159,7 @@ class FakeConnection:
             database_metadata_permission=database_metadata_permission,
             unapproved_schema_metadata=unapproved_schema_metadata,
             schema_view_definition=schema_view_definition,
+            object_view_definition=object_view_definition,
         )
         self.closed = False
 
@@ -445,7 +451,51 @@ def test_metadata_only_identity_can_have_schema_scoped_discovery() -> None:
     connection = FakeConnection(
         permissions=(("CONNECT",),),
         schema_view_definition=True,
+        object_view_definition=True,
     )
+    provider, _, _, _, _ = make_provider(
+        connection=connection,
+        readable_objects=frozenset(),
+        discoverable_schemas=frozenset({"sales"}),
+    )
+
+    async def open_close() -> None:
+        session = await provider.open(
+            SOURCE,
+            scope=SCOPE,
+            source_revision=7,
+            pool=PoolConfig(max_concurrency=1),
+            acquire_timeout_seconds=1,
+        )
+        await session.close(timeout_seconds=1)
+
+    run(open_close())
+    assert connection.closed
+
+
+def test_object_metadata_permission_outside_discovery_schema_is_rejected() -> None:
+    connection = FakeConnection(object_view_definition=True)
+    provider, _, _, _, _ = make_provider(
+        connection=connection,
+        readable_objects=frozenset(),
+        discoverable_schemas=frozenset(),
+    )
+
+    with pytest.raises(ConnectorError) as denied:
+        run(provider.open(
+            SOURCE,
+            scope=SCOPE,
+            source_revision=7,
+            pool=PoolConfig(max_concurrency=1),
+            acquire_timeout_seconds=1,
+        ))
+
+    assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert connection.closed
+
+
+def test_inherited_object_metadata_permission_is_allowed_inside_discovery_schema() -> None:
+    connection = FakeConnection(object_view_definition=True)
     provider, _, _, _, _ = make_provider(
         connection=connection,
         readable_objects=frozenset(),
