@@ -405,18 +405,13 @@ async def _close_connection(
 ) -> bool:
     task = asyncio.create_task(asyncio.to_thread(connection.close))
     timeout = min(0.5, max(0, deadline - time.monotonic()))
-    done, _pending = await asyncio.wait({task}, timeout=timeout)
-    if task in done:
-        if not task.cancelled():
-            task.exception()
-        return False
-
     def release_after_close(completed: asyncio.Task[Any]) -> None:
         if not completed.cancelled():
             completed.exception()
         semaphore.release()
 
     task.add_done_callback(release_after_close)
+    await asyncio.wait({task}, timeout=timeout)
     return True
 
 
