@@ -1,6 +1,9 @@
 # W02 Connector Test Inventory
 
-**Revision context:** W02 synthetic authoring only. All connector test execution,
+**Revision context:** source-reviewed connector implementation target
+`85513aa6dfc1a9f7f1103bbf67915a67c1b1f112` on `integration/w02-connectors`.
+This inventory revision is a documentation-only follow-on. W02 synthetic
+authoring only. All connector test execution,
 test discovery, database/container operations, builds, lint/typechecks, benchmarks,
 and CI remain **NOT_RUN**. The inventory is based on source review, not a test
 runner or collection command. These files do not establish engine or driver support.
