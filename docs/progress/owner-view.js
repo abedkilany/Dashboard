@@ -1,4 +1,5 @@
 // Owner-facing Arabic presentation. Read-only. Does not alter evidence or execution state.
+import {selectInbox} from "./owner-inbox.js";
 const BASE="https://github.com/abedkilany/Dashboard/";
 const TASKS={"P01-T01":"تأسيس المشروع وقواعد العمل","P01-T02":"تصميم النظام وخارطة التطوير","P01-T03":"تجهيز Flutter","P01-T04":"تأسيس الخادم FastAPI","P01-T05":"قاعدة البيانات PostgreSQL","P01-T06":"تجهيز Docker","P01-T07":"منظومة الاختبارات اليدوية","P01-T08":"لوحة المتابعة والإحصاءات","P01-T09":"تكامل المرحلة الأولى"};
 const PHASES=["تأسيس المشروع","الاتصال بقواعد البيانات","اكتشاف البيانات وربطها","المزامنة والتحليل","المؤشرات والتحليلات","بناء لوحات الأعمال","الأمان والجودة","التكامل والنشر","الجاهزية النهائية"];
@@ -38,13 +39,16 @@ function tone(v){return ["accepted","implemented","done"].includes(v)?"good":["b
 function put(id,text){const e=document.getElementById(id);if(e)e.textContent=text}
 function replace(id,...children){document.getElementById(id)?.replaceChildren(...children)}
 function bar(id,n,d){const e=document.getElementById(id);if(e)e.style.width=Number.isFinite(n)&&Number.isFinite(d)&&d>0?Math.min(100,Math.max(0,100*n/d))+"%":"0%"}
+export function renderOwnerInbox(state,now=Date.now()){
+ const o=selectInbox(state,now),title=document.getElementById("owner-attention"),box=document.getElementById("owner-requests");
+ if(o.requests.length){title.textContent=o.current?"تحتاج إلى قرارك: "+o.requests.length:"آخر طلبات معروفة: "+o.requests.length;box.className="attention urgent";replace("owner-request-list",...o.requests.map(r=>{const e=node("div",null,"request-card");e.append(node("strong","طلب قرار من المدير"),anchor(r.title,r.url),node("small","التقرير: "+date(r.at)));return e}));put("owner-request-note",o.current?"طلبات مفتوحة مسجلة على GitHub.":"الطلبات محفوظة من آخر قراءة؛ لم نتحقق من التغييرات اللاحقة.");}
+ else if(o.current){title.textContent="لا يوجد طلب قرار منك";box.className="attention clear";replace("owner-request-list");put("owner-request-note","تم التحقق من سجل القرارات بشكل مستقل عن الإحصاءات.")}
+ else{title.textContent=state?"تعذر تحديث طلبات المدير":"جارٍ التحقق من طلبات المدير";box.className="attention waiting";replace("owner-request-list");put("owner-request-note","لا يمكن تأكيد عدم وجود طلب حتى تصل قراءة حديثة من سجل القرارات.")}
+ put("owner-freshness",o.at?"آخر بيانات للقرارات: "+date(o.at)+(o.current?"":" · غير مؤكدة حالياً"):"لم تصل قراءة مكتملة لسجل القرارات");
+}
 export function renderOwner(s,now=Date.now()){
  const o=ownerModel(s,now),p=o.p,phase=o.phase;
- const title=document.getElementById("owner-attention"),box=document.getElementById("owner-requests");
- if(o.requests.length){title.textContent="تحتاج إلى قرارك: "+o.requests.length;box.className="attention urgent";replace("owner-request-list",...o.requests.map(r=>{const e=node("div",null,"request-card");e.append(node("strong","طلب قرار من المدير"),anchor(r.title,r.url),node("small","التقرير: "+date(r.at)));return e}));put("owner-request-note",o.decisionCurrent&&o.recordsCurrent?"طلبات مفتوحة مسجلة على GitHub.":"طلبات آخر بيانات معروفة؛ لم يُتحقق من تحديث جميع المصادر.");}
- else if(o.decisionCurrent&&o.recordsCurrent){title.textContent="لا توجد طلبات قرار مفتوحة مسجلة";box.className="attention clear";replace("owner-request-list");put("owner-request-note","لا تتطلب العقبات التقنية تدخلك تلقائياً. راجع وضع الفريق أدناه.")}
- else{title.textContent="حالة طلبات المدير غير مؤكدة";box.className="attention waiting";replace("owner-request-list");put("owner-request-note","البيانات قديمة أو لم تكتمل المزامنة. افتح سجل المدير للتحقق.")}
- put("owner-freshness",o.errors.length?"تحديث جزئي — عرض آخر بيانات متاحة":"آخر قراءة لطلبات المشروع: "+date(o.dataAt));
+ renderOwnerInbox(s.ownerInbox,now);
  put("owner-progress-note",(o.progressStale?"آخر نسبة متاحة — قد لا تشمل أحدث التسليمات":"نسبة الإنجاز وفق الأدلة المسجلة")+" · "+date(o.progressAt));
  put("owner-project-pct",pct(p?.implemented,p?.total));bar("owner-project-bar",p?.implemented,p?.total);
  put("owner-phase-pct",pct(phase?.implemented,phase?.total));bar("owner-phase-bar",phase?.implemented,phase?.total);
