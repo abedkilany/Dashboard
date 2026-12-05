@@ -46,8 +46,17 @@ their guarantees and revalidate current authorization on each source operation.
 - [PostgreSQL adapter](../../src/dashboard_api/connectors/postgresql.py):
   metadata and allowlisted structured row reads with parameterized values,
   bounded pages, explicit row/byte/deadline limits, and cancellation cleanup.
-  It opens a connection per operation under a bounded semaphore; a reusable
-  source pool is not implemented.
+  Discovery requires a server-owned schema-wide grant or exact object allowlist
+  and returns the common `MetadataColumn` identity/type/nullability shape for
+  visible table, view, materialized-view and foreign-table columns. `native_type`
+  preserves engine detail; `logical_type` and `row_query_supported` expose the
+  normalized family and current row-read capability. Page tokens and shared
+  result limits bound metadata as well as rows. Each read requires trusted
+  `TenantScope` and source revision, authorizes the credential reference before
+  resolution, and passes tenant/source/revision/reference together to the
+  resolver for atomic ownership and revocation revalidation. The adapter opens
+  a connection per operation under a bounded semaphore; a reusable source pool
+  is not implemented.
 - [SQL Server adapter](../../src/dashboard_api/connectors/sqlserver.py):
   structured SQL Server reads and metadata discovery behind a session/provider
   interface. No concrete ODBC provider is included; the provider must enforce

@@ -1,9 +1,11 @@
 """Connector contract behavior coverage; authored only, execution NOT_RUN."""
 
 import asyncio
+from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
+from dashboard_api.security.tenant_authorization import TenantScope
 
 from dashboard_api.connectors import (
     CONNECTOR_CONTRACT_VERSION,
@@ -12,6 +14,10 @@ from dashboard_api.connectors import (
     ConnectorErrorCode,
     ConnectorOperation,
     ConnectorLimits,
+    MetadataColumn,
+    MetadataDiscoveryRequest,
+    MetadataLogicalType,
+    MetadataObjectType,
     FailureKind,
     OperationResult,
     PoolConfig,
@@ -69,6 +75,24 @@ def test_source_identity_keeps_credentials_as_opaque_secret_reference() -> None:
             secret_ref="secret://sources/db",
             read_only=False,
         )
+    with pytest.raises(ValueError, match="read-only"):
+        SourceIdentity(
+            source_id="warehouse-prod",
+            engine="postgresql",
+            secret_ref="secret://sources/db",
+            read_only=1,
+        )
+
+
+def test_source_identity_accepts_omitted_and_explicit_true_read_only_values() -> None:
+    base = {
+        "source_id": "warehouse-prod",
+        "engine": "postgresql",
+        "secret_ref": "secret://sources/db",
+    }
+
+    assert SourceIdentity(**base).read_only is True
+    assert SourceIdentity(**base, read_only=True).read_only is True
 
 
 def test_limits_accept_ceiling_and_smaller_values() -> None:
@@ -77,6 +101,38 @@ def test_limits_accept_ceiling_and_smaller_values() -> None:
     assert ConnectorLimits().max_result_bytes == 10 * 1024 * 1024
     assert ConnectorLimits().page_size == 1_000
     assert ConnectorLimits(deadline_seconds=2, max_rows=250, page_size=20)
+
+
+def test_normalized_metadata_column_contract_preserves_identity_and_capability() -> None:
+    column = MetadataColumn(
+        schema_name="sales",
+        object_name="orders_view",
+        object_type=MetadataObjectType.VIEW,
+        column_name="total",
+        ordinal_position=1,
+        native_type="numeric(12,2)",
+        logical_type=MetadataLogicalType.DECIMAL,
+        nullable=True,
+        row_query_supported=False,
+    )
+
+    assert column.object_type is MetadataObjectType.VIEW
+    assert column.logical_type is MetadataLogicalType.DECIMAL
+    assert column.native_type == "numeric(12,2)"
+    assert not column.row_query_supported
+
+    with pytest.raises(ValidationError):
+        MetadataColumn(
+            schema_name="sales",
+            object_name="orders_view",
+            object_type="unknown relation",
+            column_name="total",
+            ordinal_position=0,
+            native_type="numeric(12,2)",
+            logical_type="decimal",
+            nullable=True,
+            row_query_supported=False,
+        )
 
 
 @pytest.mark.parametrize(
@@ -159,7 +215,9 @@ def test_cancellation_contract_preserves_cancellation_signal() -> None:
             self,
             source: SourceIdentity,
             *,
-            query: str,
+            scope: TenantScope,
+            source_revision: int,
+            query: MetadataDiscoveryRequest,
             page_token: str | None,
             limits: ConnectorLimits,
         ) -> OperationResult:
@@ -175,7 +233,9 @@ def test_cancellation_contract_preserves_cancellation_signal() -> None:
     async def read() -> None:
         await operation.read_page(
             source,
-            query="select 1",
+            scope=TenantScope(UUID("00000000-0000-0000-0000-000000000001"), "synthetic"),
+            source_revision=1,
+            query=MetadataDiscoveryRequest(),
             page_token=None,
             limits=ConnectorLimits(),
         )

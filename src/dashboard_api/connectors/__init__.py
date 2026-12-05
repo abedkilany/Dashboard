@@ -3,10 +3,15 @@
 from .capabilities import ConnectorCapabilities, require_capabilities
 from .contract import (
     CONNECTOR_CONTRACT_VERSION,
+    ConnectorRequest,
     ConnectorError,
     ConnectorErrorCode,
     ConnectorOperation,
     FailureKind,
+    MetadataColumn,
+    MetadataDiscoveryRequest,
+    MetadataLogicalType,
+    MetadataObjectType,
     OperationResult,
     SourceIdentity,
     map_failure,
@@ -36,12 +41,17 @@ from .sqlserver import (
 
 __all__ = [
     "CONNECTOR_CONTRACT_VERSION",
+    "ConnectorRequest",
     "ConnectorCapabilities",
     "ConnectorError",
     "ConnectorErrorCode",
     "ConnectorLimits",
     "ConnectorOperation",
     "FailureKind",
+    "MetadataColumn",
+    "MetadataDiscoveryRequest",
+    "MetadataLogicalType",
+    "MetadataObjectType",
     "OperationResult",
     "PoolConfig",
     "SourceIdentity",

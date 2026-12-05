@@ -3,6 +3,7 @@
 import asyncio
 from types import SimpleNamespace
 from typing import Any
+from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
@@ -11,8 +12,14 @@ from dashboard_api.connectors import (
     ConnectorError,
     ConnectorErrorCode,
     ConnectorLimits,
+    MetadataDiscoveryRequest,
     PoolConfig,
     SourceIdentity,
+)
+from dashboard_api.security.tenant_authorization import (
+    AuthorizationDenied,
+    CredentialAction,
+    TenantScope,
 )
 from dashboard_api.connectors.postgresql import (
     FilterOperator,
@@ -27,7 +34,21 @@ from dashboard_api.connectors.postgresql import (
 SECRET_REF = "secret://synthetic/postgres"
 RAW_CONNINFO = "host=synthetic.invalid user=reader password=synthetic-only"
 SOURCE = SourceIdentity(source_id="warehouse", engine="postgresql", secret_ref=SECRET_REF)
-COLUMN_NAMES = ("table_schema", "table_name", "column_name", "ordinal_position", "data_type", "is_nullable")
+SCOPE = TenantScope(tenant_id=UUID("00000000-0000-0000-0000-000000000001"), subject="synthetic-user")
+COLUMN_NAMES = (
+    "schema_name", "object_name", "object_type", "column_name",
+    "ordinal_position", "native_type", "nullable",
+)
+
+
+class FakeCredentialAuthorizer:
+    def __init__(self, *, allowed: bool = True) -> None:
+        self.allowed = allowed
+        self.calls: list[tuple[TenantScope, str, str, CredentialAction]] = []
+
+    async def is_authorized(self, *, scope, source_id, secret_ref, action) -> bool:
+        self.calls.append((scope, source_id, secret_ref, action))
+        return self.allowed
 
 
 def run(coroutine):
@@ -36,10 +57,10 @@ def run(coroutine):
 
 class FakeResolver:
     def __init__(self) -> None:
-        self.references: list[str] = []
+        self.references: list[tuple[TenantScope, str, int, str]] = []
 
-    async def resolve(self, secret_ref: str) -> str:
-        self.references.append(secret_ref)
+    async def resolve_for_source(self, *, scope, source_id, source_revision, secret_ref: str) -> str:
+        self.references.append((scope, source_id, source_revision, secret_ref))
         return RAW_CONNINFO
 
 
@@ -65,7 +86,7 @@ class FakeConnection:
 
     async def execute(self, query: str, params=()):
         self.calls.append((query, tuple(params)))
-        if query.startswith("SELECT table_schema"):
+        if "FROM pg_catalog.pg_class" in query:
             return FakeCursor(description=self.description, rows=self.rows)
         return FakeCursor()
 
@@ -76,7 +97,14 @@ class FakeConnection:
         self.cancelled = True
 
 
-def make_connector(connection: FakeConnection, *, pool: PoolConfig = PoolConfig()):
+def make_connector(
+    connection: FakeConnection,
+    *,
+    pool: PoolConfig = PoolConfig(),
+    authorizer: FakeCredentialAuthorizer | None = None,
+    discovery_schema_grants: frozenset[str] = frozenset({"public"}),
+    discovery_objects: frozenset[tuple[str, str]] = frozenset(),
+):
     resolver = FakeResolver()
     connections: list[str] = []
 
@@ -84,7 +112,12 @@ def make_connector(connection: FakeConnection, *, pool: PoolConfig = PoolConfig(
         connections.append(conninfo)
         return connection
 
-    connector = PostgresConnector(secrets=resolver, pool=pool, connect=connect)
+    authorizer = authorizer or FakeCredentialAuthorizer()
+    connector = PostgresConnector(
+        secrets=resolver, credential_authorizer=authorizer,
+        discovery_schema_grants=discovery_schema_grants,
+        discovery_objects=discovery_objects, pool=pool, connect=connect,
+    )
     return connector, resolver, connections
 
 
@@ -98,6 +131,7 @@ def make_row_connector(connection: FakeConnection):
 
     connector = PostgresConnector(
         secrets=resolver,
+        credential_authorizer=FakeCredentialAuthorizer(),
         allowed_tables={
             ("public", "orders"): TableReadPolicy(
                 columns=frozenset({"id", "status", "label"}),
@@ -109,29 +143,43 @@ def make_row_connector(connection: FakeConnection):
     return connector, resolver, connections
 
 
+def read_page(connector, source=SOURCE, *, scope=SCOPE, source_revision=1, **kwargs):
+    return connector.read_page(
+        source, scope=scope, source_revision=source_revision, **kwargs
+    )
+
+
 def test_postgres_metadata_read_is_read_only_parameterized_and_capped() -> None:
-    connection = FakeConnection(rows=[("public", "orders", "id", 1, "integer", "NO")])
+    connection = FakeConnection(rows=[("public", "orders", "table", "id", 1, "integer", False)])
     connector, resolver, connections = make_connector(connection)
 
     result = run(
-        connector.read_page(
+        read_page(connector,
             SOURCE,
-            query=MetadataRequest(schema_name="public", table_name="orders"),
+            query=MetadataDiscoveryRequest(schema_name="public", object_name="orders"),
             page_token=None,
             limits=ConnectorLimits(page_size=25),
         )
     )
 
     assert result.row_count == 1
-    assert result.rows[0]["table_name"] == "orders"
+    assert result.rows[0]["object_name"] == "orders"
+    assert result.rows[0]["column_name"] == "id"
+    assert result.rows[0]["ordinal_position"] == 1
+    assert result.rows[0]["native_type"] == "integer"
+    assert result.rows[0]["logical_type"] == "integer"
+    assert result.rows[0]["nullable"] is False
+    assert result.rows[0]["object_type"] == "table"
+    assert result.rows[0]["row_query_supported"] is False
     assert result.next_page_token is None
-    assert resolver.references == [SECRET_REF]
+    assert resolver.references == [(SCOPE, "warehouse", 1, SECRET_REF)]
     assert connections == [RAW_CONNINFO]
     assert connection.calls[0][0] == "SET TRANSACTION READ ONLY"
     metadata_sql, values = connection.calls[-1]
-    assert "information_schema.columns" in metadata_sql
+    assert "pg_catalog.pg_attribute" in metadata_sql
     assert "orders" not in metadata_sql
-    assert values == ("public", "orders", "orders", 26, 0)
+    assert "%s IS NULL" not in metadata_sql
+    assert values == ("public", "orders", 26, 0)
     assert connection.closed
 
 
@@ -149,7 +197,7 @@ def test_structured_row_read_binds_filter_values_and_orders_by_unique_key() -> N
     connector, _, _ = make_row_connector(connection)
     malicious_literal = "x' OR TRUE; DROP TABLE orders; --"
     result = run(
-        connector.read_page(
+        read_page(connector, 
             SOURCE,
             query=RowReadRequest(
                 schema_name="public",
@@ -189,7 +237,7 @@ def test_row_reads_reject_raw_sql_unlisted_objects_columns_and_filters(query) ->
     connector, resolver, connections = make_row_connector(connection)
 
     with pytest.raises(ConnectorError) as failure:
-        run(connector.read_page(SOURCE, query=query, page_token=None, limits=ConnectorLimits()))
+        run(read_page(connector, SOURCE, query=query, page_token=None, limits=ConnectorLimits()))
 
     assert failure.value.code in {
         ConnectorErrorCode.INVALID_REQUEST,
@@ -222,6 +270,7 @@ def test_reserved_and_mixed_case_identifiers_are_quoted_after_allowlist() -> Non
 
     connector = PostgresConnector(
         secrets=resolver,
+        credential_authorizer=FakeCredentialAuthorizer(),
         allowed_tables={
             ("public", "select"): TableReadPolicy(
                 columns=frozenset({"row_id", "MixedCase"}),
@@ -231,7 +280,7 @@ def test_reserved_and_mixed_case_identifiers_are_quoted_after_allowlist() -> Non
         connect=connect,
     )
     result = run(
-        connector.read_page(
+        read_page(connector, 
             SOURCE,
             query=RowReadRequest(table_name="select", columns=("row_id", "MixedCase")),
             page_token=None,
@@ -260,7 +309,7 @@ def test_row_result_pagination_respects_page_and_total_row_caps() -> None:
     request = RowReadRequest(table_name="orders", columns=("id", "label"))
 
     first = run(
-        connector.read_page(
+        read_page(connector, 
             SOURCE,
             query=request,
             page_token=None,
@@ -272,7 +321,7 @@ def test_row_result_pagination_respects_page_and_total_row_caps() -> None:
     assert connection.calls[-1][1] == (3, 0)
 
     second = run(
-        connector.read_page(
+        read_page(connector, 
             SOURCE,
             query=request,
             page_token=first.next_page_token,
@@ -299,7 +348,7 @@ def test_global_row_ceiling_detects_one_extra_row_without_silent_truncation() ->
 
     with pytest.raises(ConnectorError) as too_many:
         run(
-            connector.read_page(
+            read_page(connector, 
                 SOURCE,
                 query=request,
                 page_token=None,
@@ -311,12 +360,12 @@ def test_global_row_ceiling_detects_one_extra_row_without_silent_truncation() ->
 
 
 def test_pagination_is_bounded_to_global_row_ceiling() -> None:
-    rows = [("public", "t", f"c{i}", i, "text", "YES") for i in range(4)]
+    rows = [("public", "t", "table", f"c{i}", i + 1, "text", True) for i in range(4)]
     connection = FakeConnection(rows=rows)
     connector, _, _ = make_connector(connection)
 
     result = run(
-        connector.read_page(
+        read_page(connector, 
             SOURCE,
             query=MetadataRequest(),
             page_token="2",
@@ -347,7 +396,7 @@ def test_invalid_or_disallowed_metadata_requests_fail_before_connection(
 
     with pytest.raises(ConnectorError) as failure:
         run(
-            connector.read_page(
+            read_page(connector, 
                 SOURCE,
                 query=query,
                 page_token=page_token,
@@ -360,13 +409,60 @@ def test_invalid_or_disallowed_metadata_requests_fail_before_connection(
     assert connections == []
 
 
+def test_metadata_schema_discovery_requires_an_explicit_schema_grant() -> None:
+    connection = FakeConnection()
+    connector, resolver, connections = make_connector(
+        connection, discovery_schema_grants=frozenset(),
+    )
+
+    with pytest.raises(ConnectorError) as denied:
+        run(read_page(connector, query=MetadataRequest(schema_name="public"), page_token=None, limits=ConnectorLimits()))
+
+    assert denied.value.code is ConnectorErrorCode.UNSUPPORTED_CAPABILITY
+    assert resolver.references == []
+    assert connections == []
+
+
+def test_metadata_object_allowlist_permits_only_exact_discovery_objects() -> None:
+    connection = FakeConnection(rows=[("public", "orders", "view", "id", 1, "integer", True)])
+    connector, resolver, connections = make_connector(
+        connection,
+        discovery_schema_grants=frozenset(),
+        discovery_objects=frozenset({("public", "orders")}),
+    )
+
+    result = run(read_page(
+        connector, query=MetadataRequest(schema_name="public", object_name="orders"),
+        page_token=None, limits=ConnectorLimits(),
+    ))
+    assert result.rows[0]["object_type"] == "view"
+    assert result.rows[0]["row_query_supported"] is False
+
+    denied_connection = FakeConnection()
+    denied_connector, denied_resolver, denied_opens = make_connector(
+        denied_connection,
+        discovery_schema_grants=frozenset(),
+        discovery_objects=frozenset({("public", "orders")}),
+    )
+    with pytest.raises(ConnectorError) as denied:
+        run(read_page(
+            denied_connector, query=MetadataRequest(schema_name="public", object_name="payroll"),
+            page_token=None, limits=ConnectorLimits(),
+        ))
+    assert denied.value.code is ConnectorErrorCode.UNSUPPORTED_CAPABILITY
+    assert denied_resolver.references == []
+    assert denied_opens == []
+    assert resolver.references == [(SCOPE, "warehouse", 1, SECRET_REF)]
+    assert connections == [RAW_CONNINFO]
+
+
 def test_wrong_engine_is_unsupported_and_no_connection_is_opened() -> None:
     connection = FakeConnection()
     connector, resolver, connections = make_connector(connection)
     other_source = SourceIdentity(source_id="warehouse", engine="sqlserver", secret_ref=SECRET_REF)
 
     with pytest.raises(ConnectorError) as failure:
-        run(connector.read_page(other_source, query=MetadataRequest(), page_token=None, limits=ConnectorLimits()))
+        run(read_page(connector, other_source, query=MetadataRequest(), page_token=None, limits=ConnectorLimits()))
 
     assert failure.value.code is ConnectorErrorCode.UNSUPPORTED_CAPABILITY
     assert resolver.references == []
@@ -386,10 +482,10 @@ def test_secret_references_are_resolved_per_source_without_cross_source_reuse() 
     )
 
     class MappedResolver:
-        references: list[str] = []
+        references: list[tuple[TenantScope, str, int, str]] = []
 
-        async def resolve(self, secret_ref: str) -> str:
-            self.references.append(secret_ref)
+        async def resolve_for_source(self, *, scope, source_id, source_revision, secret_ref: str) -> str:
+            self.references.append((scope, source_id, source_revision, secret_ref))
             return {
                 first.secret_ref: "host=synthetic-a password=fixture-a",
                 second.secret_ref: "host=synthetic-b password=fixture-b",
@@ -405,11 +501,14 @@ def test_secret_references_are_resolved_per_source_without_cross_source_reuse() 
         connections[conninfo] = connection
         return connection
 
-    connector = PostgresConnector(secrets=resolver, connect=connect)
+    connector = PostgresConnector(
+        secrets=resolver, credential_authorizer=FakeCredentialAuthorizer(),
+        discovery_schema_grants=frozenset({"public"}), connect=connect,
+    )
 
     async def read_both() -> None:
         for source in (first, second):
-            await connector.read_page(
+            await read_page(connector, 
                 source,
                 query=MetadataRequest(),
                 page_token=None,
@@ -417,7 +516,10 @@ def test_secret_references_are_resolved_per_source_without_cross_source_reuse() 
             )
 
     run(read_both())
-    assert resolver.references == [first.secret_ref, second.secret_ref]
+    assert resolver.references == [
+        (SCOPE, first.source_id, 1, first.secret_ref),
+        (SCOPE, second.source_id, 1, second.secret_ref),
+    ]
     assert opened == [
         "host=synthetic-a password=fixture-a",
         "host=synthetic-b password=fixture-b",
@@ -425,11 +527,68 @@ def test_secret_references_are_resolved_per_source_without_cross_source_reuse() 
     assert all(connection.closed for connection in connections.values())
 
 
+def test_foreign_or_revoked_tenant_scope_is_denied_before_secret_resolution_and_connect() -> None:
+    foreign_scope = TenantScope(
+        tenant_id=UUID("00000000-0000-0000-0000-000000000002"),
+        subject="synthetic-user",
+    )
+    authorizer = FakeCredentialAuthorizer(allowed=False)
+    connection = FakeConnection()
+    connector, resolver, connections = make_connector(connection, authorizer=authorizer)
+
+    with pytest.raises(ConnectorError) as denied:
+        run(read_page(
+            connector,
+            SOURCE,
+            scope=foreign_scope,
+            query=MetadataRequest(object_name="orders"),
+            page_token=None,
+            limits=ConnectorLimits(),
+        ))
+
+    assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    # Same source ID/reference in another tenant never establishes ownership.
+    assert authorizer.calls == [(foreign_scope, SOURCE.source_id, SECRET_REF, CredentialAction.RESOLVE)]
+    assert resolver.references == []
+    assert connections == []
+
+
+def test_stale_source_revision_is_rechecked_atomically_before_connect() -> None:
+    class StaleRevisionResolver(FakeResolver):
+        async def resolve_for_source(self, *, scope, source_id, source_revision, secret_ref: str) -> str:
+            self.references.append((scope, source_id, source_revision, secret_ref))
+            raise AuthorizationDenied("source revision is stale")
+
+    resolver = StaleRevisionResolver()
+    opened: list[str] = []
+
+    async def connect(conninfo: str) -> FakeConnection:
+        opened.append(conninfo)
+        return FakeConnection()
+
+    connector = PostgresConnector(
+        secrets=resolver,
+        credential_authorizer=FakeCredentialAuthorizer(),
+        discovery_schema_grants=frozenset({"public"}),
+        connect=connect,
+    )
+    with pytest.raises(ConnectorError) as denied:
+        run(read_page(
+            connector, SOURCE, source_revision=4,
+            query=MetadataRequest(object_name="orders"),
+            page_token=None, limits=ConnectorLimits(),
+        ))
+
+    assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert resolver.references == [(SCOPE, SOURCE.source_id, 4, SECRET_REF)]
+    assert opened == []
+
+
 def test_secret_resolution_failure_has_stable_error_without_secret_diagnostics() -> None:
     credential_string = "postgresql://synthetic-user:synthetic-password@fixture.invalid/db"
 
     class FailingResolver:
-        async def resolve(self, secret_ref: str) -> str:
+        async def resolve_for_source(self, *, scope, source_id, source_revision, secret_ref: str) -> str:
             raise RuntimeError(credential_string)
 
     opened: list[str] = []
@@ -438,10 +597,13 @@ def test_secret_resolution_failure_has_stable_error_without_secret_diagnostics()
         opened.append(conninfo)
         return FakeConnection()
 
-    connector = PostgresConnector(secrets=FailingResolver(), connect=connect)
+    connector = PostgresConnector(
+        secrets=FailingResolver(), credential_authorizer=FakeCredentialAuthorizer(),
+        discovery_schema_grants=frozenset({"public"}), connect=connect,
+    )
     with pytest.raises(ConnectorError) as failure:
         run(
-            connector.read_page(
+            read_page(connector, 
                 SOURCE,
                 query=MetadataRequest(),
                 page_token=None,
@@ -455,12 +617,14 @@ def test_secret_resolution_failure_has_stable_error_without_secret_diagnostics()
 
 
 def test_result_byte_limit_fails_closed_and_connection_is_closed() -> None:
-    connection = FakeConnection(rows=[("public", "t", "column-with-long-name", 1, "text", "NO")])
+    connection = FakeConnection(
+        rows=[("public", "t", "table", "column-with-long-name", 1, "text", False)]
+    )
     connector, _, _ = make_connector(connection)
 
     with pytest.raises(ConnectorError) as failure:
         run(
-            connector.read_page(
+            read_page(connector, 
                 SOURCE,
                 query=MetadataRequest(),
                 page_token=None,
@@ -474,7 +638,7 @@ def test_result_byte_limit_fails_closed_and_connection_is_closed() -> None:
 
 def test_deadline_expires_while_resolving_secret_with_stable_code() -> None:
     class DelayedResolver(FakeResolver):
-        async def resolve(self, secret_ref: str) -> str:
+        async def resolve_for_source(self, *, scope, source_id, source_revision, secret_ref: str) -> str:
             await asyncio.Event().wait()
 
     connection = FakeConnection()
@@ -484,11 +648,14 @@ def test_deadline_expires_while_resolving_secret_with_stable_code() -> None:
         connections.append(conninfo)
         return connection
 
-    connector = PostgresConnector(secrets=DelayedResolver(), connect=connect)
+    connector = PostgresConnector(
+        secrets=DelayedResolver(), credential_authorizer=FakeCredentialAuthorizer(),
+        discovery_schema_grants=frozenset({"public"}), connect=connect,
+    )
 
     with pytest.raises(ConnectorError) as failure:
         run(
-            connector.read_page(
+            read_page(connector, 
                 SOURCE,
                 query=MetadataRequest(),
                 page_token=None,
@@ -526,7 +693,7 @@ def test_driver_failures_are_stably_mapped_without_raw_diagnostics(sqlstate, exp
     connector, _, _ = make_connector(connection)
 
     with pytest.raises(ConnectorError) as failure:
-        run(connector.read_page(SOURCE, query=MetadataRequest(), page_token=None, limits=ConnectorLimits()))
+        run(read_page(connector, SOURCE, query=MetadataRequest(), page_token=None, limits=ConnectorLimits()))
 
     assert failure.value.code is expected_code
     assert "private diagnostic" not in str(failure.value)
@@ -546,7 +713,7 @@ def test_cancellation_cancels_driver_work_and_closes_connection() -> None:
 
     async def cancel_read() -> None:
         task = asyncio.create_task(
-            connector.read_page(
+            read_page(connector, 
                 SOURCE,
                 query=MetadataRequest(),
                 page_token=None,
@@ -576,7 +743,7 @@ def test_effective_connection_concurrency_obeys_pool_bound() -> None:
                 if query == "SET TRANSACTION READ ONLY":
                     started.set()
                     await release.wait()
-                if query.startswith("SELECT table_schema"):
+                if "FROM pg_catalog.pg_class" in query:
                     return FakeCursor(description=COLUMN_NAMES, rows=[])
                 return FakeCursor()
 
@@ -587,16 +754,18 @@ def test_effective_connection_concurrency_obeys_pool_bound() -> None:
 
         connector = PostgresConnector(
             secrets=FakeResolver(),
+            credential_authorizer=FakeCredentialAuthorizer(),
+            discovery_schema_grants=frozenset({"public"}),
             pool=PoolConfig(max_concurrency=8, pool_size=1, max_overflow=0),
             connect=connect,
         )
         limits = ConnectorLimits()
         first = asyncio.create_task(
-            connector.read_page(SOURCE, query=MetadataRequest(), page_token=None, limits=limits)
+            read_page(connector, SOURCE, query=MetadataRequest(), page_token=None, limits=limits)
         )
         await started.wait()
         second = asyncio.create_task(
-            connector.read_page(SOURCE, query=MetadataRequest(), page_token=None, limits=limits)
+            read_page(connector, SOURCE, query=MetadataRequest(), page_token=None, limits=limits)
         )
         await asyncio.sleep(0)
         assert len(opened) == 1

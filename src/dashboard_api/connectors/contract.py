@@ -11,9 +11,68 @@ from typing import Any, Mapping, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from dashboard_api.security.tenant_authorization import TenantScope
+
 from .limits import ConnectorLimits
 
 CONNECTOR_CONTRACT_VERSION = "1.0"
+
+
+class ConnectorRequest(BaseModel):
+    """Base for validated, engine-specific structured requests.
+
+    Requests are data contracts. Implementations must not interpret arbitrary
+    SQL text as a request.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class MetadataDiscoveryRequest(ConnectorRequest):
+    """Normalized metadata discovery selection shared by database adapters."""
+
+    schema_name: str = Field(default="public", min_length=1, max_length=128)
+    object_name: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class MetadataObjectType(StrEnum):
+    TABLE = "table"
+    VIEW = "view"
+    MATERIALIZED_VIEW = "materialized_view"
+    FOREIGN_TABLE = "foreign_table"
+    UNSUPPORTED = "unsupported"
+
+
+class MetadataLogicalType(StrEnum):
+    BOOLEAN = "boolean"
+    INTEGER = "integer"
+    DECIMAL = "decimal"
+    FLOAT = "float"
+    STRING = "string"
+    BINARY = "binary"
+    DATE = "date"
+    TIME = "time"
+    TIMESTAMP = "timestamp"
+    JSON = "json"
+    UUID = "uuid"
+    ARRAY = "array"
+    OTHER = "other"
+
+
+class MetadataColumn(BaseModel):
+    """Normalized, value-free column metadata returned by discovery."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    schema_name: str = Field(min_length=1, max_length=128)
+    object_name: str = Field(min_length=1, max_length=128)
+    object_type: MetadataObjectType
+    column_name: str = Field(min_length=1, max_length=128)
+    ordinal_position: int = Field(ge=1)
+    native_type: str = Field(min_length=1, max_length=256)
+    logical_type: MetadataLogicalType
+    nullable: bool
+    row_query_supported: bool
 
 
 class SourceIdentity(BaseModel):
@@ -31,7 +90,9 @@ class SourceIdentity(BaseModel):
     read_only: bool = True
 
     def __init__(self, **data: Any) -> None:
-        if data.get("read_only") is not True:
+        # Apply the declared default when omitted, but reject every explicit
+        # non-boolean or false value before Pydantic can coerce it.
+        if "read_only" in data and data["read_only"] is not True:
             raise ValueError("source connector identity must be read-only")
         super().__init__(**data)
 
@@ -123,7 +184,9 @@ class ConnectorOperation(Protocol):
         self,
         source: SourceIdentity,
         *,
-        query: str,
+        scope: TenantScope,
+        source_revision: int,
+        query: ConnectorRequest,
         page_token: str | None,
         limits: ConnectorLimits,
     ) -> OperationResult: ...

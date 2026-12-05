@@ -16,34 +16,92 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .capabilities import ConnectorCapabilities
 from .contract import (
     CONNECTOR_CONTRACT_VERSION,
+    ConnectorRequest,
     ConnectorError,
     ConnectorErrorCode,
     ConnectorOperation,
+    MetadataColumn,
+    MetadataDiscoveryRequest,
+    MetadataLogicalType,
     OperationResult,
     SourceIdentity,
     validate_result,
 )
 from .limits import ConnectorLimits, PoolConfig
+from dashboard_api.security.tenant_authorization import (
+    AuthorizationDenied,
+    AuthorizedSecretResolver,
+    CredentialAction,
+    CredentialReferenceAuthorizer,
+    TenantScope,
+)
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]{0,62}$")
-_METADATA_SQL = """\
-SELECT table_schema, table_name, column_name, ordinal_position,
-       data_type, is_nullable
-FROM information_schema.columns
-WHERE table_schema = %s
-  AND (%s IS NULL OR table_name = %s)
-ORDER BY table_schema, table_name, ordinal_position
-LIMIT %s OFFSET %s
+_METADATA_COLUMNS = """\
+SELECT n.nspname AS schema_name, c.relname AS object_name,
+       CASE c.relkind
+         WHEN 'r' THEN 'table'
+         WHEN 'p' THEN 'table'
+         WHEN 'v' THEN 'view'
+         WHEN 'm' THEN 'materialized_view'
+         WHEN 'f' THEN 'foreign_table'
+         ELSE 'unsupported'
+       END AS object_type,
+       a.attname AS column_name, a.attnum AS ordinal_position,
+       pg_catalog.format_type(a.atttypid, a.atttypmod) AS native_type,
+       NOT a.attnotnull AS nullable
+FROM pg_catalog.pg_class AS c
+JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid
+WHERE n.nspname = %s
+  AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+  AND a.attnum > 0 AND NOT a.attisdropped
+  AND pg_catalog.has_schema_privilege(n.oid, 'USAGE')
+  AND pg_catalog.has_table_privilege(c.oid, 'SELECT')
 """
+_METADATA_SCHEMA_SQL = (
+    _METADATA_COLUMNS + "ORDER BY n.nspname, c.relname, a.attnum LIMIT %s OFFSET %s"
+)
+_METADATA_OBJECT_SQL = (
+    _METADATA_COLUMNS
+    + "AND c.relname = %s ORDER BY n.nspname, c.relname, a.attnum LIMIT %s OFFSET %s"
+)
 
 
-class MetadataRequest(BaseModel):
-    """Structured table metadata selection; never accepts SQL from callers."""
+def _normalize_postgres_type(native_type: str) -> MetadataLogicalType:
+    """Map a native PostgreSQL type spelling to a stable logical type family."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    normalized = native_type.strip().lower()
+    if normalized.endswith("[]"):
+        return MetadataLogicalType.ARRAY
+    base_type = normalized.split("(", maxsplit=1)[0].strip()
+    if base_type in {"bool", "boolean"}:
+        return MetadataLogicalType.BOOLEAN
+    if base_type in {"smallint", "integer", "bigint", "int2", "int4", "int8", "serial", "bigserial"}:
+        return MetadataLogicalType.INTEGER
+    if base_type in {"numeric", "decimal", "money"}:
+        return MetadataLogicalType.DECIMAL
+    if base_type in {"real", "double precision", "float", "float4", "float8"}:
+        return MetadataLogicalType.FLOAT
+    if base_type in {"text", "character varying", "varchar", "character", "char", "name", "citext"}:
+        return MetadataLogicalType.STRING
+    if base_type == "bytea":
+        return MetadataLogicalType.BINARY
+    if base_type == "date":
+        return MetadataLogicalType.DATE
+    if base_type.startswith("time"):
+        return MetadataLogicalType.TIME
+    if base_type.startswith("timestamp"):
+        return MetadataLogicalType.TIMESTAMP
+    if base_type in {"json", "jsonb"}:
+        return MetadataLogicalType.JSON
+    if base_type == "uuid":
+        return MetadataLogicalType.UUID
+    return MetadataLogicalType.OTHER
 
-    schema_name: str = Field(default="public", min_length=1, max_length=63)
-    table_name: str | None = Field(default=None, min_length=1, max_length=63)
+
+# Preserve the adapter import name while using the exact shared contract model.
+MetadataRequest = MetadataDiscoveryRequest
 
 
 class FilterOperator(StrEnum):
@@ -79,7 +137,7 @@ class RowFilter(BaseModel):
     value: str | int | float | bool | None = None
 
 
-class RowReadRequest(BaseModel):
+class RowReadRequest(ConnectorRequest):
     """Structured SELECT shape. SQL text is never accepted from the caller."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -100,10 +158,6 @@ class TableReadPolicy:
     def __post_init__(self) -> None:
         object.__setattr__(self, "columns", frozenset(self.columns))
         object.__setattr__(self, "unique_key", tuple(self.unique_key))
-
-
-class SecretResolver(Protocol):
-    async def resolve(self, secret_ref: str) -> str: ...
 
 
 class AsyncCursor(Protocol):
@@ -147,13 +201,18 @@ class PostgresConnector(ConnectorOperation):
     def __init__(
         self,
         *,
-        secrets: SecretResolver,
+        secrets: AuthorizedSecretResolver,
+        credential_authorizer: CredentialReferenceAuthorizer,
         allowed_schemas: frozenset[str] = frozenset({"public"}),
+        discovery_schema_grants: frozenset[str] = frozenset(),
+        discovery_objects: frozenset[tuple[str, str]] = frozenset(),
         allowed_tables: Mapping[tuple[str, str], TableReadPolicy] | None = None,
         pool: PoolConfig = PoolConfig(),
         connect: Connect = _psycopg_connect,
     ) -> None:
         allowed_schemas = frozenset(allowed_schemas)
+        discovery_schema_grants = frozenset(discovery_schema_grants)
+        discovery_objects = frozenset(discovery_objects)
         if not allowed_schemas or any(not _IDENTIFIER.fullmatch(item) for item in allowed_schemas):
             raise ValueError("allowed schema names must be non-empty PostgreSQL identifiers")
         table_policies = dict(allowed_tables or {})
@@ -168,8 +227,18 @@ class PostgresConnector(ConnectorOperation):
                 or any(name not in policy.columns for name in policy.unique_key)
             ):
                 raise ValueError("table read policies must contain valid allowlisted identifiers")
+        if not discovery_schema_grants.issubset(allowed_schemas) or any(
+            schema not in allowed_schemas
+            or not _IDENTIFIER.fullmatch(schema)
+            or not _IDENTIFIER.fullmatch(object_name)
+            for schema, object_name in discovery_objects
+        ):
+            raise ValueError("metadata discovery grants must be valid allowed schemas or objects")
         self._secrets = secrets
+        self._credential_authorizer = credential_authorizer
         self._allowed_schemas = allowed_schemas
+        self._discovery_schema_grants = discovery_schema_grants
+        self._discovery_objects = discovery_objects
         self._allowed_tables = table_policies
         self._connect = connect
         # This adapter opens a connection per operation; the semaphore enforces the
@@ -181,17 +250,32 @@ class PostgresConnector(ConnectorOperation):
         self,
         source: SourceIdentity,
         *,
-        query: str | MetadataRequest | RowReadRequest | Mapping[str, Any],
+        scope: TenantScope,
+        source_revision: int,
+        query: ConnectorRequest | Mapping[str, Any],
         page_token: str | None,
         limits: ConnectorLimits,
     ) -> OperationResult:
         if source.engine != "postgresql" or not source.read_only:
             raise ConnectorError(ConnectorErrorCode.UNSUPPORTED_CAPABILITY)
+        if not isinstance(scope, TenantScope):
+            raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
+        if type(source_revision) is not int or source_revision < 1:
+            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
         request = self._parse_request(query)
         if request.schema_name not in self._allowed_schemas:
             raise ConnectorError(ConnectorErrorCode.UNSUPPORTED_CAPABILITY)
         table_policy = None
-        if isinstance(request, RowReadRequest):
+        if isinstance(request, MetadataRequest):
+            if request.object_name is None:
+                if request.schema_name not in self._discovery_schema_grants:
+                    raise ConnectorError(ConnectorErrorCode.UNSUPPORTED_CAPABILITY)
+            elif (
+                request.schema_name not in self._discovery_schema_grants
+                and (request.schema_name, request.object_name) not in self._discovery_objects
+            ):
+                raise ConnectorError(ConnectorErrorCode.UNSUPPORTED_CAPABILITY)
+        else:
             table_policy = self._allowed_tables.get((request.schema_name, request.table_name))
             if table_policy is None:
                 raise ConnectorError(ConnectorErrorCode.UNSUPPORTED_CAPABILITY)
@@ -204,7 +288,30 @@ class PostgresConnector(ConnectorOperation):
         try:
             async with asyncio.timeout(limits.deadline_seconds):
                 async with self._concurrency:
-                    conninfo = await self._secrets.resolve(source.secret_ref)
+                    try:
+                        authorized = await self._credential_authorizer.is_authorized(
+                            scope=scope,
+                            source_id=source.source_id,
+                            secret_ref=source.secret_ref,
+                            action=CredentialAction.RESOLVE,
+                        )
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED) from None
+                    if authorized is not True:
+                        raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
+                    try:
+                        conninfo = await self._secrets.resolve_for_source(
+                            scope=scope,
+                            source_id=source.source_id,
+                            source_revision=source_revision,
+                            secret_ref=source.secret_ref,
+                        )
+                    except asyncio.CancelledError:
+                        raise
+                    except AuthorizationDenied:
+                        raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED) from None
                     connection = await self._connect(conninfo)
                     try:
                         return await self._read_from_connection(
@@ -279,16 +386,12 @@ class PostgresConnector(ConnectorOperation):
                 row_ceiling=limits.max_rows,
                 limits=limits,
             )
-        cursor = await connection.execute(
-            _METADATA_SQL,
-            (
-                request.schema_name,
-                request.table_name,
-                request.table_name,
-                fetch_count,
-                offset,
-            ),
-        )
+        metadata_sql = _METADATA_SCHEMA_SQL
+        metadata_params: tuple[Any, ...] = (request.schema_name, fetch_count, offset)
+        if request.object_name is not None:
+            metadata_sql = _METADATA_OBJECT_SQL
+            metadata_params = (request.schema_name, request.object_name, fetch_count, offset)
+        cursor = await connection.execute(metadata_sql, metadata_params)
         return await self._make_result(
             cursor=cursor,
             fetch_count=fetch_count,
@@ -296,6 +399,7 @@ class PostgresConnector(ConnectorOperation):
             offset=offset,
             row_ceiling=limits.max_rows,
             limits=limits,
+            metadata_supported_objects=frozenset(self._allowed_tables),
         )
 
     @staticmethod
@@ -307,6 +411,7 @@ class PostgresConnector(ConnectorOperation):
         offset: int,
         row_ceiling: int,
         limits: ConnectorLimits,
+        metadata_supported_objects: frozenset[tuple[str, str]] | None = None,
     ) -> OperationResult:
         names = tuple(column.name for column in (cursor.description or ()))
         rows: list[dict[str, Any]] = []
@@ -322,6 +427,12 @@ class PostgresConnector(ConnectorOperation):
                 has_more = True
                 break
             row = dict(zip(names, batch[0], strict=True))
+            if metadata_supported_objects is not None:
+                row["row_query_supported"] = (
+                    row.get("schema_name"), row.get("object_name")
+                ) in metadata_supported_objects
+                row["logical_type"] = _normalize_postgres_type(str(row.get("native_type", "")))
+                row = MetadataColumn.model_validate(row).model_dump()
             serialized_row = json.dumps(row, ensure_ascii=False, separators=(",", ":"), default=str)
             result_bytes += len(serialized_row.encode("utf-8")) + (1 if rows else 0)
             # Stop immediately when the serialized page would cross the byte
@@ -392,7 +503,7 @@ class PostgresConnector(ConnectorOperation):
 
     @staticmethod
     def _parse_request(
-        query: str | MetadataRequest | RowReadRequest | Mapping[str, Any],
+        query: ConnectorRequest | Mapping[str, Any],
     ) -> MetadataRequest | RowReadRequest:
         try:
             if isinstance(query, Mapping):
@@ -400,8 +511,6 @@ class PostgresConnector(ConnectorOperation):
                 request = request_type.model_validate(query)
             else:
                 request = query
-            if isinstance(request, str):
-                raise ValueError
             if not isinstance(request, (MetadataRequest, RowReadRequest)):
                 raise ValueError
         except (ValidationError, ValueError, TypeError):
@@ -409,7 +518,7 @@ class PostgresConnector(ConnectorOperation):
         if not _IDENTIFIER.fullmatch(request.schema_name):
             raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
         if isinstance(request, MetadataRequest):
-            if request.table_name is not None and not _IDENTIFIER.fullmatch(request.table_name):
+            if request.object_name is not None and not _IDENTIFIER.fullmatch(request.object_name):
                 raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
         elif not _IDENTIFIER.fullmatch(request.table_name):
             raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
