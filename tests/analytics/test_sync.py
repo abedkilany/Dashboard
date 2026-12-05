@@ -415,6 +415,23 @@ def test_regressed_source_time_and_oversized_page_do_not_claim_freshness() -> No
     assert byte_limited_storage.requests == []
 
 
+def test_future_source_time_is_rejected_before_commit_or_freshness_claim() -> None:
+    future_page = page(
+        after=0,
+        changes=(change(1),),
+        watermark=1,
+        as_of=NOW.replace(hour=13),
+    )
+    sync, storage = coordinator(FakeSource([future_page]))
+
+    result = run(sync.run(scope=SCOPE, dataset=DATASET, control=control()))
+
+    assert result.freshness is SyncFreshness.UNAVAILABLE
+    assert result.issue is SyncIssue.SOURCE_STALE
+    assert result.checkpoint is None
+    assert storage.requests == []
+
+
 def test_destination_grant_must_match_tenant_and_dataset_before_source_read() -> None:
     source = FakeSource([page(after=0, changes=(), watermark=0)])
     wrong_grant = FakeAuthorization(grant(OTHER_SCOPE))

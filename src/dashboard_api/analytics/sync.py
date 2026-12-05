@@ -415,11 +415,16 @@ class IncrementalSync:
                     page = _validate_page(raw_page)
                 except SyncContractError as error:
                     return _failed_outcome(dataset, checkpoint, error.issue)
+                try:
+                    committed_at = _now_utc(self._clock)
+                except SyncContractError as error:
+                    return _failed_outcome(dataset, checkpoint, error.issue)
                 issue = _page_issue(
                     dataset=dataset,
                     checkpoint=checkpoint,
                     page=page,
                     control=control,
+                    committed_at=committed_at,
                 )
                 if issue is not None:
                     return _failed_outcome(dataset, checkpoint, issue)
@@ -431,7 +436,7 @@ class IncrementalSync:
                         next_sequence=page.next_sequence,
                         source_watermark=page.source_watermark,
                         source_as_of=page.source_as_of,
-                        committed_at=_now_utc(self._clock),
+                        committed_at=committed_at,
                         changes=page.changes,
                         idempotency_key=key,
                     )
@@ -524,6 +529,7 @@ def _page_issue(
     checkpoint: SyncCheckpoint | None,
     page: SourceChangePage,
     control: AnalyticsOperationControl,
+    committed_at: datetime,
 ) -> SyncIssue | None:
     if page.dataset != dataset:
         return SyncIssue.SOURCE_REVISION_CHANGED
@@ -536,6 +542,8 @@ def _page_issue(
         return SyncIssue.REQUEST_LIMIT
     if len(page.model_dump_json().encode("utf-8")) > control.limits.max_bytes:
         return SyncIssue.REQUEST_LIMIT
+    if page.source_as_of > committed_at:
+        return SyncIssue.SOURCE_STALE
     if checkpoint is not None:
         if page.source_watermark < checkpoint.last_sequence:
             return SyncIssue.SOURCE_GAP
