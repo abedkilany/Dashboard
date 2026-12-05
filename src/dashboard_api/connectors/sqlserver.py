@@ -548,7 +548,7 @@ def _serialized_size(rows: tuple[Mapping[str, Any], ...]) -> int:
 
 def _operation_deadlines(limits: ConnectorLimits) -> tuple[float, float]:
     total = time.monotonic() + limits.deadline_seconds
-    reserve = min(0.5, max(0.001, limits.deadline_seconds * 0.2))
+    reserve = min(0.5, limits.deadline_seconds * 0.2)
     return total, reserve
 
 

@@ -405,6 +405,7 @@ async def _close_connection(
 ) -> bool:
     task = asyncio.create_task(asyncio.to_thread(connection.close))
     timeout = min(0.5, max(0, deadline - time.monotonic()))
+
     def release_after_close(completed: asyncio.Task[Any]) -> None:
         if not completed.cancelled():
             completed.exception()
@@ -422,8 +423,8 @@ def _verify_read_only_principal(
 ) -> None:
     """Require a constrained SQL Server reader identity before returning it.
 
-    SQL Server permissions remain the security boundary. This requires the
-    rejects broad reader/writer/owner/admin roles, checks for unexpected
+    SQL Server permissions remain the security boundary. It rejects broad
+    reader/writer/owner/admin roles, checks for unexpected
     effective write permissions, and verifies scoped SELECT on each configured
     readable object. Deployment must still use a dedicated principal with no
     custom permissions or metadata-hidden write grants.
