@@ -1,8 +1,9 @@
 import {refreshPartial,formatBytes,freshness,UNAVAILABLE} from "./core.js";
 import {collectTelemetry} from "./telemetry.js";
+import {renderOwner} from "./owner-view.js";
 const byId=id=>document.getElementById(id);
 let last=JSON.parse(byId("initial-data").textContent),busy=false;
-const cacheKey="dashboard-progress-v3";
+const cacheKey="dashboard-progress-v4-ar";
 try{const cached=JSON.parse(localStorage.getItem(cacheKey)||"null");if(cached&&cached.fetchedAt>last.fetchedAt)last=cached;}catch{}
 function element(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
 function link(text,url){if(!url||!url.startsWith("https://github.com/abedkilany/Dashboard/"))return element("span",text);const a=element("a",text);a.href=url;return a;}
@@ -97,5 +98,5 @@ function renderTelemetry(t){
  if(!(reg.workers||[]).length)byId("structured-workers").append(element("p","No new structured worker assignments reported","muted"));
 }
 function showStatus(){const el=byId("status");const errors=last.errors||[];const ts=Object.values(last.times||{}).filter(Number.isFinite);const oldest=ts.length?Math.min(...ts):null;el.textContent=(last.source||"Published snapshot")+" · "+(oldest!=null?"oldest source "+when(oldest):"source time unknown")+(errors.length?" · "+errors.join(" / "):"")+(freshness(oldest)==="Stale"?" · STALE DATA":"");el.className=errors.length||last.source!=="Live GitHub"||freshness(oldest)==="Stale"?"warn":"muted";}
-async function refresh(){if(busy)return;busy=true;byId("refresh").disabled=true;try{last=await refreshPartial(last);render(last);showStatus();try{last.telemetry=await collectTelemetry(last.sha,last.telemetry||{});renderTelemetry(last.telemetry);}catch(e){byId("telemetry-health").textContent="Telemetry refresh failed: "+String(e.message||e)+" · last known values retained";}try{localStorage.setItem(cacheKey,JSON.stringify(last));}catch{}}catch(e){last={...last,errors:[String(e.message||e)],source:"Last known data"};showStatus();}finally{busy=false;byId("refresh").disabled=false;}}
-render(last);renderTelemetry(last.telemetry);showStatus();byId("refresh").addEventListener("click",refresh);refresh();setInterval(()=>{if(!document.hidden)refresh();},300000);document.addEventListener("visibilitychange",()=>{if(!document.hidden&&(!last||Date.now()-last.fetchedAt>300000))refresh();});
+async function refresh(){if(busy)return;busy=true;byId("refresh").disabled=true;try{last=await refreshPartial(last);render(last);showStatus();renderOwner(last);try{last.telemetry=await collectTelemetry(last.sha,last.telemetry||{});renderTelemetry(last.telemetry);renderOwner(last);}catch(e){byId("telemetry-health").textContent="Telemetry refresh failed: "+String(e.message||e)+" · last known values retained";last.telemetry={...last.telemetry,errors:["Telemetry refresh failed: "+String(e.message||e)]};renderOwner(last);}try{localStorage.setItem(cacheKey,JSON.stringify(last));}catch{}}catch(e){last={...last,errors:[String(e.message||e)],source:"Last known data"};showStatus();renderOwner(last);}finally{busy=false;byId("refresh").disabled=false;}}
+render(last);renderTelemetry(last.telemetry);showStatus();renderOwner(last);byId("refresh").addEventListener("click",refresh);refresh();setInterval(()=>{if(!document.hidden)refresh();},300000);document.addEventListener("visibilitychange",()=>{if(!document.hidden&&(!last||Date.now()-last.fetchedAt>300000))refresh();});
