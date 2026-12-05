@@ -91,7 +91,11 @@ test("execution uses least privilege, bounded jobs, safe checkout, and the app t
   assert.match(workflow, /^          ref: \$\{\{ inputs\.revision \}\}$/m);
   assert.match(workflow, /^          persist-credentials: false$/m);
   assert.match(workflow, /^        run: python -m pytest tests$/m);
-  assert.match(workflow, /^        run: flutter test apps\/dashboard\/test$/m);
+  assert.match(
+    workflow,
+    /^      - name: Run Flutter tests\r?\n        if: inputs\.suite == 'flutter' \|\| inputs\.suite == 'all'\r?\n        working-directory: apps\/dashboard\r?\n        shell: bash\r?\n        run: flutter test test$/m,
+  );
+  assert.doesNotMatch(workflow, /^\s+run: flutter test apps\/dashboard\/test$/m);
   assert.equal(existsSync(flutterTestPath), true);
 });
 
