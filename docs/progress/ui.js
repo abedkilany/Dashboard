@@ -1,10 +1,10 @@
 import {formatBytes,freshness,UNAVAILABLE} from "./core.js";
 import {getProjectReport} from "./project-state.js?v=4.2";
-import {renderOwner,renderOwnerInbox} from "./owner-view.js?v=4.2";
+import {renderOwner,renderOwnerInbox} from "./owner-view.js?v=4.3";
 import {collectOwnerInbox} from "./owner-inbox.js?v=4.1";
 const byId=id=>document.getElementById(id);
 let last=JSON.parse(byId("initial-data").textContent),busy=false;
-const cacheKey="dashboard-progress-v42-central";
+const cacheKey="dashboard-progress-v43-central";
 let inboxState=null,inboxBusy=false;
 const inboxKey="dashboard-owner-inbox-v1";
 try{inboxState=JSON.parse(localStorage.getItem(inboxKey)||"null");}catch{}
