@@ -1,7 +1,7 @@
 # W05 Semantic Model & KPIs — manager checkpoint
 
-Checkpoint timestamp: `2026-12-05T23:51:40Z`.
-- Current integration head: `4f784717a70d1fa017ed9915c723e0729e533433`.
+Checkpoint timestamp: `2026-12-05T23:53:59Z`.
+- Current integration head: `48e6f583342b0f82d9ff1d5b7269db935166aaaf`.
 Manager status: In progress. Four W05 tasks are reviewed and integrated; P05-T04 and P05-T05 remain.
 
 ## Mission and baseline
@@ -23,7 +23,7 @@ Manager status: In progress. Four W05 tasks are reviewed and integrated; P05-T04
 | P05-T01-L01 | 20 | manager-reviewed implemented | Engine-neutral semantic dimensions, measures, relationships and typed definitions with stable IDs independent of source columns | P03-T02-L01, P04-T02-L01 |
 | P05-T02-L01 | 25 | manager-reviewed implemented | Dynamic KPI definitions, versioning/compatibility, units, aggregation, filters and ownership | Reviewed P05-T01-L01 |
 | P05-T03-L01 | 20 | manager-reviewed implemented | Missing, null, invalid, stale, unavailable and zero semantics with provenance | P03-T03-L01, P03-T04-L01, reviewed P05-T01-L01 |
-| P05-T04-L01 | 20 | planned | Stable semantic API/error contract, tenant authorization and localization-ready labels | Reviewed P05-T01-L01, P05-T02-L01, P07-T01-L01 |
+| P05-T04-L01 | 20 | in progress | Stable semantic API/error contract, tenant authorization and localization-ready labels | Reviewed P05-T01-L01, P05-T02-L01, P07-T01-L01 |
 | P05-T05-L01 | 15 | planned | Synthetic semantic/KPI behavior and permission specifications | Reviewed P05-T01-L01 through P05-T04-L01 |
 
 Current reviewed W05 progress: 90/125 mission points. Weights and task criteria are immutable. All behavior tasks require authored, source-reviewed synthetic tests; execution remains `NOT_RUN`.
@@ -40,8 +40,8 @@ Current reviewed W05 progress: 90/125 mission points. Weights and task criteria 
 | Worker | Assignment/status | Requested model | Runtime evidence | Branch/worktree |
 |---|---|---|---|---|
 | `integration_foundation` | P07-T01-L01 and P05-T03-L01 manager-reviewed and integrated | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | `task/w05-p07-t01`, then `task/w05-p05-t03` |
-| `progress_dashboard` | P05-T01-L01 and P05-T02-L01 manager-reviewed and integrated | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | `task/w05-p05-t01`, then `task/w05-p05-t02` |
-| `acceptance_readiness` | Read-only central reporting reconciliation completed; available for next dependency-ready task | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | No product worktree for read-only reconciliation |
+| `progress_dashboard` | P05-T01-L01 and P05-T02-L01 manager-reviewed and integrated; available | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | `task/w05-p05-t01`, then `task/w05-p05-t02` |
+| `acceptance_readiness` | P05-T04-L01 in progress after read-only central reporting reconciliation | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | No product worktree for read-only reconciliation |
 
 Manager model selection and runtime identity are not exposed by this session. No manager `gpt-6-luna` selection is claimed; manager runtime is `RUNTIME_UNVERIFIED`. This records a limitation, not a model mismatch.
 
@@ -52,7 +52,7 @@ Manager model selection and runtime identity are not exposed by this session. No
 - P07-T01-L01 and P05-T01-L01 were integrated at product head `ef353cb21591693fbf1e7a65b7e44b3a906f0f6b`. P05-T02-L01 delivery `b469e584dc8b6ec2b9e38d4f23b26d7418202a06` passed manager source review and is integrated at `1fa898e604609ee61ad970a91648e2326f276692`. P05-T03-L01 follow-up `41ef095fca0f3aea38aa63dbd9099b6d0f450549` passed review after adding finite-number checks and is integrated at `4f784717a70d1fa017ed9915c723e0729e533433`.
 - Manager review evidence: [Issue #67 comment #7447795531](https://github.com/abedkilany/Dashboard/issues/67#issuecomment-7447795531); canonical reports: [Issue #10 comment #7447842008](https://github.com/abedkilany/Dashboard/issues/10#issuecomment-7447842008).
 - Canonical `mission_route`, initial checkpoint and all three worker statuses are recorded on Issue #10 comment #7447717800. Later assignment, delivery, review and checkpoint records are appended there using `dashboard-report` schema.
-- Reporting reconciliation at 23:47:16Z found 575/1,000 implementation and 25/1,000 final acceptance in the central snapshot; that snapshot predated the latest report updates and had a W05 checkpoint-format error. The checkpoint format has been corrected here; refresh remains to be confirmed.
+- Reporting reconciliation at 23:47:16Z found 575/1,000 implementation and 25/1,000 final acceptance in the central snapshot; it predated latest reports and had a W05 checkpoint-format error. The format has been corrected. Subsequent reporting-only workflow run #495 failed with HTTP 403 while fetching its publisher script; central snapshot refresh remains blocked/unverified. Canonical incident report is Issue #10 comment #7447931212.
 - The publisher and displayed percentage are not manually modified. Current task and branch progress must be evidenced by canonical reports and the central snapshot.
 
 ## Dependency order and next actions
