@@ -108,8 +108,9 @@ async def resolve_tenant_scope(
         principal is None
         or not isinstance(principal, VerifiedPrincipal)
         or principal.verified is not True
+        or not isinstance(principal.subject, str)
         or not principal.subject
-        or tenant_selector is None
+        or not isinstance(tenant_selector, UUID)
     ):
         raise AuthorizationDenied("tenant access denied")
 
