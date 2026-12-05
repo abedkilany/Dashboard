@@ -8,6 +8,7 @@ source work, and must not return partial data as success after cancellation.
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Mapping, Protocol
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -201,6 +202,32 @@ def validate_contract_version(version: str) -> None:
         raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST) from None
     if major != 1 or minor < 0:
         raise ConnectorError(ConnectorErrorCode.UNSUPPORTED_CAPABILITY)
+
+
+def validate_read_context(
+    source: SourceIdentity,
+    *,
+    scope: TenantScope,
+    source_revision: int,
+    engine: str,
+    engine_mismatch_code: ConnectorErrorCode = ConnectorErrorCode.UNSUPPORTED_CAPABILITY,
+) -> None:
+    """Reject malformed or mismatched source context before adapter work."""
+
+    if not isinstance(scope, TenantScope) or type(scope.tenant_id) is not UUID:
+        raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
+    if not isinstance(scope.subject, str) or not scope.subject.strip():
+        raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
+    if type(source) is not SourceIdentity:
+        raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
+    try:
+        validated_source = SourceIdentity.model_validate(source.model_dump(), strict=True)
+    except (TypeError, ValueError):
+        raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST) from None
+    if validated_source.engine != engine or validated_source.read_only is not True:
+        raise ConnectorError(engine_mismatch_code)
+    if type(source_revision) is not int or source_revision < 1:
+        raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
 
 
 def validate_result(result: OperationResult, limits: ConnectorLimits) -> None:

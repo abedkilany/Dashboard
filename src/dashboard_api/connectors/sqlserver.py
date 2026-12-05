@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
 import time
 from collections.abc import Mapping, Sequence
@@ -22,6 +23,7 @@ from pydantic import (
     StrictFloat,
     StrictInt,
     StrictStr,
+    field_validator,
 )
 
 from .capabilities import ConnectorCapabilities
@@ -39,8 +41,9 @@ from .contract import (
     SourceIdentity,
     map_failure,
     validate_result,
+    validate_read_context,
 )
-from .limits import ConnectorLimits, PoolConfig
+from .limits import ConnectorLimits, PoolConfig, validate_connector_limits
 from dashboard_api.security.tenant_authorization import TenantScope
 from dashboard_api.discovery.catalog_contract import CatalogRequest, catalog_identity, decode_catalog_token, encode_catalog_token, field_identity
 
@@ -53,6 +56,17 @@ class SqlServerFilter(BaseModel):
     column: str = Field(min_length=1, max_length=128)
     operator: str = Field(pattern=r"^(eq|ne|lt|le|gt|ge)$")
     value: StrictStr | StrictInt | StrictFloat | StrictBool | None
+
+    @field_validator("value")
+    @classmethod
+    def value_is_bounded_and_finite(cls, value: Any) -> Any:
+        # Candidate per-value input ceiling, aligned with PostgreSQL's current
+        # row-filter guard. It is a local abuse bound, not an owner-approved SLO.
+        if isinstance(value, str) and len(value) > 4_096:
+            raise ValueError("filter value exceeds the proposed input bound")
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("filter value must be finite")
+        return value
 
 
 class SqlServerSelect(ConnectorRequest):
@@ -163,8 +177,17 @@ class SqlServerAdapter:
     ) -> OperationResult:
         """Run one bounded page from a structured query and bound value set."""
 
-        if source.engine != "sqlserver" or source.read_only is not True:
-            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
+        validate_read_context(
+            source,
+            scope=scope,
+            source_revision=source_revision,
+            engine="sqlserver",
+            engine_mismatch_code=ConnectorErrorCode.INVALID_REQUEST,
+        )
+        try:
+            limits = validate_connector_limits(limits)
+        except ValueError:
+            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST) from None
         if isinstance(query, MetadataDiscoveryRequest):
             return await self.discover_columns(
                 source,
@@ -268,8 +291,17 @@ class SqlServerAdapter:
     ) -> OperationResult:
         """Return normalized catalog columns under an explicit server-owned scope."""
 
-        if source.engine != "sqlserver" or source.read_only is not True:
-            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
+        validate_read_context(
+            source,
+            scope=scope,
+            source_revision=source_revision,
+            engine="sqlserver",
+            engine_mismatch_code=ConnectorErrorCode.INVALID_REQUEST,
+        )
+        try:
+            limits = validate_connector_limits(limits)
+        except ValueError:
+            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST) from None
         if not isinstance(request, MetadataDiscoveryRequest):
             raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
         schema_name = request.schema_name
@@ -353,10 +385,17 @@ class SqlServerAdapter:
         SO sequences and SN synonyms are returned as unsupported; routine types
         and other sys.objects kinds are outside this catalog contract.
         """
-        if source.engine != "sqlserver" or source.read_only is not True or not isinstance(scope, TenantScope):
-            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
-        if type(source_revision) is not int or source_revision < 1:
-            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
+        validate_read_context(
+            source,
+            scope=scope,
+            source_revision=source_revision,
+            engine="sqlserver",
+            engine_mismatch_code=ConnectorErrorCode.INVALID_REQUEST,
+        )
+        try:
+            limits = validate_connector_limits(limits)
+        except ValueError:
+            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST) from None
         if not isinstance(request, CatalogRequest):
             raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
         if request.schema_name is not None:

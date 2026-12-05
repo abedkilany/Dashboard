@@ -26,8 +26,9 @@ from .contract import (
     OperationResult,
     SourceIdentity,
     validate_result,
+    validate_read_context,
 )
-from .limits import ConnectorLimits, PoolConfig
+from .limits import ConnectorLimits, PoolConfig, validate_connector_limits
 from dashboard_api.security.tenant_authorization import (
     AuthorizationDenied,
     AuthorizedSecretResolver,
@@ -255,12 +256,11 @@ class PostgresConnector(ConnectorOperation):
         page_token: str | None,
         limits: ConnectorLimits,
     ) -> OperationResult:
-        if source.engine != "postgresql" or not source.read_only:
-            raise ConnectorError(ConnectorErrorCode.UNSUPPORTED_CAPABILITY)
-        if not isinstance(scope, TenantScope):
-            raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
-        if type(source_revision) is not int or source_revision < 1:
-            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
+        validate_read_context(source, scope=scope, source_revision=source_revision, engine="postgresql")
+        try:
+            limits = validate_connector_limits(limits)
+        except ValueError:
+            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST) from None
         request = self._parse_request(query)
         if request.schema_name not in self._allowed_schemas:
             raise ConnectorError(ConnectorErrorCode.UNSUPPORTED_CAPABILITY)
@@ -356,10 +356,11 @@ class PostgresConnector(ConnectorOperation):
         Indexes, TOAST/internal relations and all other pg_class kinds are
         outside this bounded catalog surface, so absence is relative to it.
         """
-        if source.engine != "postgresql" or source.read_only is not True:
-            raise ConnectorError(ConnectorErrorCode.UNSUPPORTED_CAPABILITY)
-        if not isinstance(scope, TenantScope) or type(source_revision) is not int or source_revision < 1:
-            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
+        validate_read_context(source, scope=scope, source_revision=source_revision, engine="postgresql")
+        try:
+            limits = validate_connector_limits(limits)
+        except ValueError:
+            raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST) from None
         if not isinstance(request, CatalogRequest):
             raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
         schema, name = request.schema_name, request.object_name
