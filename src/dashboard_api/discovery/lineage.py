@@ -9,7 +9,9 @@ provided by integration layers.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
+import re
 from uuid import UUID
 
 from dashboard_api.security.tenant_authorization import AuthorizationDenied, TenantScope
@@ -18,6 +20,8 @@ from dashboard_api.security.tenant_authorization import AuthorizationDenied, Ten
 class LineageState(StrEnum):
     EFFECTIVE = "effective"
     STALE = "stale"
+    UNSUPPORTED = "unsupported"
+    UNAVAILABLE = "unavailable"
 
 
 class ObservationState(StrEnum):
@@ -53,7 +57,8 @@ class CurrentSchemaEvidence:
     source_id: str
     object_id: str
     source_revision: int
-    schema_fingerprint: str
+    schema_fingerprint: str | None
+    observation: ObservationState = ObservationState.PRESENT
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +75,7 @@ class MappingHead:
 class LineageEdge:
     evidence: MappingEvidence
     state: LineageState
+    observation: ObservationState = ObservationState.PRESENT
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +89,13 @@ class SchemaImpact:
     observation: ObservationState
     affected_mapping_ids: tuple[str, ...]
     affected_targets: tuple[str, ...]
+
+
+_SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+_OBJECT_ID = re.compile(r"^cat2_[a-f0-9]{64}$")
+_FIELD_ID = re.compile(r"^fld1_[a-f0-9]{64}$")
+_FINGERPRINT = re.compile(r"^fp2_[a-f0-9]{64}$")
+_MAPPING_STATES = {"draft", "suggested", "approved", "rejected", "superseded"}
 
 
 def _check_scope(scope: TenantScope, tenant_id: UUID) -> None:
@@ -102,6 +115,15 @@ def materialize_lineage(
     Both catalog state and mapping heads carry tenant identity and are checked
     here rather than relying on an unqualified caller-provided dictionary.
     """
+    _check_scope(scope, scope.tenant_id if isinstance(scope, TenantScope) else None)
+    if not isinstance(evidence, tuple) or not isinstance(current_schemas, tuple) or not isinstance(mapping_heads, tuple):
+        raise ValueError("invalid lineage evidence")
+    for item in evidence:
+        _validate_mapping_evidence(item)
+    for item in current_schemas:
+        _validate_current_schema(item)
+    for item in mapping_heads:
+        _validate_mapping_head(item)
     schemas = _unique_by_identity(
         current_schemas, lambda value: (value.tenant_id, value.source_id, value.object_id),
         "conflicting current schema evidence",
@@ -119,16 +141,27 @@ def materialize_lineage(
             continue
         schema = schemas.get((item.tenant_id, item.source_id, item.object_id))
         head = heads.get((item.tenant_id, item.mapping_id))
-        state = LineageState.EFFECTIVE if (
-            schema is not None
-            and (schema.source_revision, schema.schema_fingerprint)
+        if head is None or head.revision != item.mapping_revision or head.state != "approved":
+            state = LineageState.STALE
+            observation = schema.observation if schema is not None else ObservationState.UNAVAILABLE
+        elif schema is None:
+            # Omitted discovery evidence is unknown, not proof of drift.
+            state, observation = LineageState.UNAVAILABLE, ObservationState.UNAVAILABLE
+        elif schema.observation is ObservationState.UNAVAILABLE:
+            state, observation = LineageState.UNAVAILABLE, ObservationState.UNAVAILABLE
+        elif schema.observation is ObservationState.UNSUPPORTED:
+            state, observation = LineageState.UNSUPPORTED, ObservationState.UNSUPPORTED
+        elif schema.observation is ObservationState.ABSENT:
+            state, observation = LineageState.STALE, ObservationState.ABSENT
+        else:
+            state = LineageState.EFFECTIVE if (
+                (schema.source_revision, schema.schema_fingerprint)
                 == (item.source_revision, item.schema_fingerprint)
-            and head is not None and head.revision == item.mapping_revision
-            and head.state == "approved"
-        ) else LineageState.STALE
+            ) else LineageState.STALE
+            observation = ObservationState.PRESENT
         key = (item.tenant_id, item.source_id, item.source_revision, item.object_id,
                item.field_id, item.mapping_id, item.mapping_revision, item.target_id)
-        edge = LineageEdge(item, state)
+        edge = LineageEdge(item, state, observation)
         if key in edges and edges[key].evidence != item:
             raise ValueError("conflicting duplicate lineage provenance")
         edges[key] = edge
@@ -145,6 +178,63 @@ def _unique_by_identity(values, key_for, error: str):
     return indexed
 
 
+def _validate_mapping_evidence(value: MappingEvidence) -> None:
+    if (not isinstance(value, MappingEvidence)
+            or not isinstance(value.tenant_id, UUID)
+            or not isinstance(value.source_id, str) or _SAFE_REF.fullmatch(value.source_id) is None
+            or type(value.source_revision) is not int or value.source_revision < 1
+            or not isinstance(value.object_id, str) or _OBJECT_ID.fullmatch(value.object_id) is None
+            or not isinstance(value.field_id, str) or _FIELD_ID.fullmatch(value.field_id) is None
+            or not isinstance(value.schema_fingerprint, str) or _FINGERPRINT.fullmatch(value.schema_fingerprint) is None
+            or not isinstance(value.mapping_id, str) or _SAFE_REF.fullmatch(value.mapping_id) is None
+            or type(value.mapping_revision) is not int or value.mapping_revision < 1
+            or not isinstance(value.target_id, str) or _SAFE_REF.fullmatch(value.target_id) is None
+            or not isinstance(value.state, str) or value.state not in _MAPPING_STATES):
+        raise ValueError("invalid mapping lineage evidence")
+    if value.approved_by is not None and (
+        not isinstance(value.approved_by, str) or _SAFE_REF.fullmatch(value.approved_by) is None
+    ):
+        raise ValueError("invalid mapping approval provenance")
+    if value.approved_at is not None and not _valid_approval_time(value.approved_at):
+        raise ValueError("invalid mapping approval provenance")
+    if value.state == "approved" and (not value.approved_by or not value.approved_at):
+        raise ValueError("approved mapping is missing decision provenance")
+
+
+def _validate_current_schema(value: CurrentSchemaEvidence) -> None:
+    if (not isinstance(value, CurrentSchemaEvidence)
+            or not isinstance(value.tenant_id, UUID)
+            or not isinstance(value.source_id, str) or _SAFE_REF.fullmatch(value.source_id) is None
+            or not isinstance(value.object_id, str) or _OBJECT_ID.fullmatch(value.object_id) is None
+            or type(value.source_revision) is not int or value.source_revision < 1
+            or not isinstance(value.observation, ObservationState)
+            or (value.observation is ObservationState.PRESENT
+                and (not isinstance(value.schema_fingerprint, str)
+                     or _FINGERPRINT.fullmatch(value.schema_fingerprint) is None))
+            or (value.observation is not ObservationState.PRESENT
+                and value.schema_fingerprint is not None)):
+        raise ValueError("invalid current schema evidence")
+
+
+def _validate_mapping_head(value: MappingHead) -> None:
+    if (not isinstance(value, MappingHead)
+            or not isinstance(value.tenant_id, UUID)
+            or not isinstance(value.mapping_id, str) or _SAFE_REF.fullmatch(value.mapping_id) is None
+            or type(value.revision) is not int or value.revision < 1
+            or not isinstance(value.state, str) or value.state not in _MAPPING_STATES):
+        raise ValueError("invalid mapping head evidence")
+
+
+def _valid_approval_time(value: str) -> bool:
+    if not isinstance(value, str) or not value:
+        return False
+    try:
+        parsed = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+    except ValueError:
+        return False
+    return parsed.tzinfo is not None and parsed.utcoffset() is not None
+
+
 def schema_change_impact(
     evidence: tuple[MappingEvidence, ...], *, scope: TenantScope,
     source_id: str, source_revision: int, object_id: str,
@@ -158,13 +248,14 @@ def schema_change_impact(
     evidence that this object's schema changed.
     """
     _check_scope(scope, scope.tenant_id if isinstance(scope, TenantScope) else None)
-    if (not isinstance(source_id, str) or not source_id
+    if (not isinstance(evidence, tuple)
+            or not isinstance(source_id, str) or _SAFE_REF.fullmatch(source_id) is None
             or type(source_revision) is not int or source_revision < 1
-            or not isinstance(object_id, str) or not object_id
-            or not isinstance(previous_fingerprint, str) or not previous_fingerprint
+            or not isinstance(object_id, str) or _OBJECT_ID.fullmatch(object_id) is None
+            or not isinstance(previous_fingerprint, str) or _FINGERPRINT.fullmatch(previous_fingerprint) is None
             or not isinstance(observation, ObservationState)
             or (observed_fingerprint is not None
-                and (not isinstance(observed_fingerprint, str) or not observed_fingerprint))
+                and (not isinstance(observed_fingerprint, str) or not _FINGERPRINT.fullmatch(observed_fingerprint)))
             or (observation is ObservationState.PRESENT and observed_fingerprint is None)
             or (observation is not ObservationState.PRESENT and observed_fingerprint is not None)):
         raise ValueError("invalid schema impact evidence")
@@ -175,6 +266,7 @@ def schema_change_impact(
             and observed_fingerprint != previous_fingerprint)
     )
     for item in evidence:
+        _validate_mapping_evidence(item)
         _check_scope(scope, item.tenant_id)
         if (item.state == "approved" and item.source_id == source_id
                 and item.object_id == object_id
