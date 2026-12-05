@@ -1,6 +1,14 @@
 -- SYNTHETIC FIXTURE ONLY. Authoring artifact; NOT RUN during W02 development.
 -- Values below are fabricated test inputs, including an injection-shaped literal.
 
+DO $$
+BEGIN
+    IF current_database() !~ '^dashboard_test_[a-z0-9][a-z0-9_]*$' THEN
+        RAISE EXCEPTION 'connector fixture requires a dashboard_test_* database';
+    END IF;
+END
+$$;
+
 INSERT INTO connector_fixture.accounts (account_id, account_code, display_name, notes)
 VALUES
     (1, 'SYN-ACCOUNT-001', 'Synthetic North', NULL),

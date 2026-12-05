@@ -27,9 +27,13 @@ at the lifecycle policy boundary; adapter operations accept an already selected
   table, a denied-object probe, a view, and reserved/mixed-case identifiers.
 - [`tests/connectors/fixtures/postgresql/seed.sql`](../../tests/connectors/fixtures/postgresql/seed.sql)
   inserts fabricated records, including an injection-shaped value used as data.
+- [`tests/connectors/fixtures/postgresql/teardown.sql`](../../tests/connectors/fixtures/postgresql/teardown.sql)
+  removes only the specifically named fixture view/tables, preserving schema and database.
+- [`tests/connectors/fixtures/postgresql/README.md`](../../tests/connectors/fixtures/postgresql/README.md)
+  records the required disposable-database guard and safe authored script order.
 
-Both scripts are **NOT_RUN**. They contain no customer schema or credentials and
-are intended only for a disposable synthetic PostgreSQL test database. The
+All fixture scripts are **NOT_RUN**. They contain no customer schema or credentials and
+are guarded to require a disposable `dashboard_test_*` PostgreSQL database. The
 `permission_probe` object must remain outside a source's allowlist/read grant in
 any later authorized integration setup. No fixture database has been provisioned.
 
