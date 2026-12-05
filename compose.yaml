@@ -1,0 +1,61 @@
+name: dashboard-dev
+
+services:
+  db:
+    image: postgres:17.6-bookworm@sha256:f3bd19c606e442c3d7bdfa8002e03fe260a1023351e0ea4598032022b68dd6e3
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: dashboard_dev
+      POSTGRES_USER: dashboard_dev_admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
+    secrets:
+      - source: postgres_admin_password
+        target: postgres_admin_password
+    ports:
+      - "127.0.0.1:${DASHBOARD_POSTGRES_PORT:-55432}:5432"
+    volumes:
+      - dashboard_postgres_data:/var/lib/postgresql/data
+      - type: bind
+        source: ./db/roles.sql
+        target: /docker-entrypoint-initdb.d/10-dashboard-roles.sql
+        read_only: true
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready --username="$${POSTGRES_USER}" --dbname="$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  api:
+    image: dashboard-api:dev
+    build:
+      context: .
+      dockerfile: Dockerfile
+    platform: linux/amd64
+    environment:
+      APP_ENVIRONMENT: development
+      APP_SERVICE_NAME: dashboard-api
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${DASHBOARD_API_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2)
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+secrets:
+  postgres_admin_password:
+    file: ${DASHBOARD_POSTGRES_ADMIN_PASSWORD_FILE:-./.secrets/postgres-admin-password}
+
+volumes:
+  dashboard_postgres_data:

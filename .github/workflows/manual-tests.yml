@@ -1,0 +1,89 @@
+name: Owner-authorized tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Test suite authorized by the owner comment
+        type: choice
+        required: true
+        options:
+          - backend
+          - flutter
+          - all
+      revision:
+        description: Full commit SHA authorized for this run
+        type: string
+        required: true
+      authorization_comment_id:
+        description: Issue comment ID containing the owner grant
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  authorize:
+    name: Verify owner grant
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      authorized: ${{ steps.verify.outputs.authorized }}
+    steps:
+      - name: Verify exact revision and owner-authored issue comment
+        id: verify
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SHA: ${{ github.sha }}
+          INPUT_SUITE: ${{ inputs.suite }}
+          INPUT_REVISION: ${{ inputs.revision }}
+          INPUT_COMMENT_ID: ${{ inputs.authorization_comment_id }}
+        run: |
+          set -euo pipefail
+          [[ "$EVENT_NAME" == "workflow_dispatch" ]]
+          [[ "$INPUT_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$INPUT_REVISION" == "$EVENT_SHA" ]]
+          [[ "$INPUT_SUITE" == "backend" || "$INPUT_SUITE" == "flutter" || "$INPUT_SUITE" == "all" ]]
+          [[ "$INPUT_COMMENT_ID" =~ ^[0-9]+$ ]]
+
+          comment="$(gh api \
+            -H 'Accept: application/vnd.github+json' \
+            "/repos/${GITHUB_REPOSITORY}/issues/comments/${INPUT_COMMENT_ID}")"
+          author="$(jq -r '.user.login // empty' <<<"$comment")"
+          body="$(jq -r '.body // empty' <<<"$comment")"
+          [[ "$author" == "abedkilany" ]]
+          grep -Fqx 'AUTHORIZE TEST EXECUTION' <<<"$body"
+          grep -Fqx "scope: $INPUT_SUITE" <<<"$body"
+          grep -Fqx "revision: $INPUT_REVISION" <<<"$body"
+          echo 'authorized=true' >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Run authorized ${{ inputs.suite }} tests
+    needs: authorize
+    if: needs.authorize.outputs.authorized == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: owner-test-authorization
+    permissions:
+      contents: read
+    steps:
+      - name: Check out authorized revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+
+      - name: Run backend tests
+        if: inputs.suite == 'backend' || inputs.suite == 'all'
+        shell: bash
+        run: python -m pytest tests
+
+      - name: Run Flutter tests
+        if: inputs.suite == 'flutter' || inputs.suite == 'all'
+        shell: bash
+        run: flutter test apps/dashboard/test

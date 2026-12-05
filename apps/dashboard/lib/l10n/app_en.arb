@@ -1,0 +1,11 @@
+{
+  "@@locale": "en",
+  "appTitle": "Dashboard",
+  "@@appTitle": { "description": "Application name shown in the window title and app bar." },
+  "welcomeHeading": "Your analytics workspace",
+  "@@welcomeHeading": { "description": "Primary heading on the initial dashboard shell." },
+  "welcomeBody": "Connect a data source to begin exploring your organization’s metrics.",
+  "@@welcomeBody": { "description": "Introductory guidance on the initial dashboard shell." },
+  "sampleCardLabel": "Sample records",
+  "@@sampleCardLabel": { "description": "Accessible label for the synthetic sample count." }
+}
