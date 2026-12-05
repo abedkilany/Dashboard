@@ -17,7 +17,7 @@ function missionModel(m,now){
  if(!m||typeof m!=="object"||Array.isArray(m)||typeof m.id!=="string"||!m.id||typeof m.checkpoint_status!=="string"||
     !Number.isInteger(m.registered)||m.registered<0||!Number.isInteger(m.delivered)||m.delivered<0||m.delivered>m.registered)return null;
  const fresh=m.fresh===true&&isFresh(m.at,now);
- const tasks=(Array.isArray(m.tasks)?m.tasks:[]).filter(x=>["assigned","in_progress","blocked"].includes(x?.status)).map(x=>({id:String(x.id||""),status:x.status,worker:String(x.worker_id||""),at:x.at,url:safe(x.evidence)?x.evidence:null}));
+ const tasks=(Array.isArray(m.tasks)?m.tasks:[]).filter(x=>["assigned","in_progress","blocked"].includes(x?.status)).map(x=>({id:String(x.id||""),status:isFresh(x.at,now)?x.status:"stale",worker:String(x.worker_id||""),at:x.at,url:safe(x.evidence)?x.evidence:null}));
  const blockers=(Array.isArray(m.blockers)?m.blockers:[]).filter(x=>typeof x==="string"&&x.trim()).map(x=>x.slice(0,500));
  return {id:String(m.id||""),status:MISSION_STATUS[m.checkpoint_status]||"حالة غير مؤكدة",fresh,freshness:fresh?"تقرير حديث":"آخر تقرير قديم أو غير مؤكد",at:m.at,url:safe(m.evidence)?m.evidence:null,delivered:m.delivered,registered:m.registered,ratio:m.registered?String(m.delivered)+" / "+String(m.registered)+" ("+pct(m.delivered,m.registered)+")":"0 / 0 (لا توجد مهام مسجلة)",tasks,blockers};
 }
@@ -74,7 +74,7 @@ export function renderOwner(s,now=Date.now()){
  put("owner-phase-points",phase?phase.implemented+" من "+phase.total+" نقطة":"البيانات غير متوفرة");
  put("owner-manager",o.manager.name);document.getElementById("owner-manager").className=tone(o.manager.state);
  put("owner-manager-time","آخر تقرير: "+date(o.manager.at));replace("owner-manager-link",anchor("تقرير المدير",o.manager.url||BASE+"issues"));
- put("owner-active-workers",o.workers.length?o.active+" / 3":"—");
+ put("owner-active-workers",o.workers.length?o.active+" نشط":"—");
  replace("owner-workers",...(o.workers.length?o.workers.map(w=>{const e=node("div",null,"worker-tile");e.append(node("strong",w.name),node("span",w.task),node("span",status(w.state),tone(w.state)),node("small",date(w.at)),anchor("التقرير",w.url));return e}):[node("p","لا توجد تقارير حديثة عن العمال","muted")]));
  replace("owner-blockers",...(o.blockers.length?o.blockers.map(x=>line(x.name,"متوقفة بسبب عقبة","warn",x.url)):[node("p",o.tasks.length?"لا توجد مهام موسومة كمتوقفة في آخر سجل.":"حالة العقبات غير متوفرة.","muted")]));
  put("owner-review-note",o.pendingReview.length?o.pendingReview.length+" مهمة منجزة أو مسلّمة تنتظر المراجعة/القبول. هذا ليس طلب موافقة منك بالضرورة.":"القبول النهائي مستقل عن الإنجاز البرمجي.");

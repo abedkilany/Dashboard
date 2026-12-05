@@ -23,7 +23,11 @@ test("counts only fresh assigned and in-progress reports as active", () => {
     ui,
     /filter\(w=>\["assigned","in_progress"\]\.includes\(w\.status\)&&reportIsFresh\(w\.timestamp_utc,now\)\)/,
   );
-  assert.match(ui, /byId\("worker-count"\)\.textContent=activeWorkers\.length\+"\/3 reported active"/);
+  assert.match(ui, /byId\("worker-count"\)\.textContent=activeWorkers\.length\+" reported active"/);
+  assert.match(ui, /reports\.slots\.filter\(w=>w&&\/Delivered\|Manager reviewed\/i\.test\(w\.status\)\)\.length\+" reported"/);
+  assert.doesNotMatch(ui, /\/3/);
+  assert.match(ownerView, /o\.active\+" نشط"/);
+  assert.doesNotMatch(ownerView, /\/ 3/);
 });
 
 test("marks worker and task reports older than 120 minutes visibly stale", () => {
@@ -78,8 +82,8 @@ test("inline snapshot is labeled stale until the central report refreshes", () =
 
 test("Arabic owner view exposes mission status and recorded-task ratio separately", () => {
   assert.match(ui, /project-state\.js\?v=4\.3/);
-  assert.match(ui, /owner-view\.js\?v=4\.3/);
-  assert.match(index, /ui\.js\?v=4\.3/);
+  assert.match(ui, /owner-view\.js\?v=4\.4/);
+  assert.match(index, /ui\.js\?v=4\.4/);
   assert.match(index, /id="owner-mission-status"/);
   assert.match(index, /id="owner-mission-status" role="status" aria-live="polite"/);
   assert.match(index, /id="owner-mission-freshness"/);

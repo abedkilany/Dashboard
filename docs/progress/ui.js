@@ -1,6 +1,6 @@
 import {formatBytes,freshness,UNAVAILABLE} from "./core.js";
 import {getProjectReport} from "./project-state.js?v=4.3";
-import {renderOwner,renderOwnerInbox} from "./owner-view.js?v=4.3";
+import {renderOwner,renderOwnerInbox} from "./owner-view.js?v=4.4";
 import {collectOwnerInbox} from "./owner-inbox.js?v=4.2";
 const byId=id=>document.getElementById(id);
 let last=JSON.parse(byId("initial-data").textContent),busy=false,hasFreshCentralReport=false;
@@ -35,7 +35,7 @@ function withReportAge(status,time,stale=reportIsStale(time)){
 }
 function validTaskId(value){return typeof value==="string"&&/^P\d{2}-T\d{2}-L\d{2}$/.test(value);}
 function render(s){
- const {summary,inventory,reports}=s;byId("phase-count").textContent=summary.completed+"/"+summary.total;byId("phase-bar").style.width=(summary.completed/summary.total*100)+"%";const delivered=s.telemetry?.queue?.tasks?.filter(x=>x.phase_id==="P01"&&["implemented","accepted"].includes(x.status)).length??summary.completed;byId("delivery-count").textContent=delivered+"/"+summary.total;byId("delivery-bar").style.width=(delivered/summary.total*100)+"%";byId("phase-note").textContent=summary.completed+" completed issue(s); "+(delivered-summary.completed)+" delivered and awaiting lead review. These are phase parent counts, not weighted project progress.";byId("worker-count").textContent=reports.slots.filter(w=>w&&/Delivered|Manager reviewed/i.test(w.status)).length+"/3";
+ const {summary,inventory,reports}=s;byId("phase-count").textContent=summary.completed+"/"+summary.total;byId("phase-bar").style.width=(summary.completed/summary.total*100)+"%";const delivered=s.telemetry?.queue?.tasks?.filter(x=>x.phase_id==="P01"&&["implemented","accepted"].includes(x.status)).length??summary.completed;byId("delivery-count").textContent=delivered+"/"+summary.total;byId("delivery-bar").style.width=(delivered/summary.total*100)+"%";byId("phase-note").textContent=summary.completed+" completed issue(s); "+(delivered-summary.completed)+" delivered and awaiting lead review. These are phase parent counts, not weighted project progress.";byId("worker-count").textContent=reports.slots.filter(w=>w&&/Delivered|Manager reviewed/i.test(w.status)).length+" reported";
  byId("decision-list").replaceChildren(...summary.decisions.map(i=>row(i.title,"Open",i.html_url,"warn")));byId("decisions").hidden=!summary.decisions.length;
  byId("current-task").replaceChildren(element("span","No current manager task reported","muted"));
  const m=reports.manager;byId("manager").replaceChildren(element("strong","Manager"),m?link(m.text+" · "+when(m.time),m.url):element("span","No current checkpoint","warn"));
@@ -74,7 +74,7 @@ function renderTelemetry(t){
  }
  inventoryPanel("main-telemetry",t.main);inventoryPanel("preview-telemetry",t.preview);if(byId("integration-telemetry"))inventoryPanel("integration-telemetry",t.integration);
  const reg=t.registry||{};const activeWorkers=(reg.workers||[]).filter(w=>["assigned","in_progress"].includes(w.status)&&reportIsFresh(w.timestamp_utc,now));
- byId("worker-count").textContent=activeWorkers.length+"/3 reported active";
+ byId("worker-count").textContent=activeWorkers.length+" reported active";
  byId("workers").replaceChildren(...(reg.workers||[]).map(w=>{const stale=reportIsStale(w.timestamp_utc,now);return row(w.worker_id,w.task_id+" · "+withReportAge(w.status,w.timestamp_utc,stale),w.evidence,stale||w.status==="blocked"?"warn":activeWorkers.includes(w)?"good":"muted")}));
  if(!(reg.workers||[]).length)byId("workers").replaceChildren(element("p","No structured worker reports","muted"));
  const queue=t.queue;
