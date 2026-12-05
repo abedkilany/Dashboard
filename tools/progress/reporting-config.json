@@ -41,8 +41,8 @@
       "active_phase_ids": ["P04", "P07"],
       "report_scope_id": "W04",
       "authorized_worker_roles": ["integration_foundation", "progress_dashboard", "acceptance_readiness"],
-      "integration_pr_number": null,
-      "integration_pr_status": "pending",
+      "integration_pr_number": 57,
+      "integration_pr_url": "https://github.com/abedkilany/Dashboard/pull/57",
       "integration_ref": "integration/w04-sync-analytics",
       "integration_base_ref": "integration/w03-discovery-mapping"
     }
