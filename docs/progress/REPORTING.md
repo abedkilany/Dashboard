@@ -70,7 +70,15 @@ Worker reports are grouped by task and canonical `worker_id`; only each worker's
 
 Manager activity is parsed only from an owner-authored Issue #11 comment headed `W01 manager checkpoint`. `Manager active: <leaf-id>` selects the active task. `Manager active: none` or `clear` clears it. After 120 minutes, an active checkpoint expires; the checkpoint metadata retains its original timestamp and evidence URL with status `expired`. The exact 120-minute boundary is still active; expiry begins after it. Worker comments, future task mentions, and non-owner comments are not manager activity.
 
-These behaviors belong to the T08 source branch under review; the old preview PR #9 does not yet render them. The collection continues to depend on public API pagination, owner comment availability, the reported integration branch, and successful GitHub/raw-file requests. Partial failures retain last-known data with current error information, so a recent collection time alone does not guarantee every section is fresh.
+## Mission activation and assignment reporting
+
+The central publisher also reads structured `manager_checkpoint` records from the configured registry issue. A checkpoint with an explicit `mission` (or mission `scope_id`) activates that mission roster; a later checkpoint without a mission updates the current mission, while a new explicit mission switches the roster. Worker reports count toward the active mission only when their `scope_id` matches its ID and their timestamp is at or after activation. Older worker events remain history and do not populate the current roster. The latest checkpoint supplies mission status, freshness, blockers, and integration reference; terminal statuses clear the manager-active marker, and `blocked`/`paused` remain explicit states.
+
+`activity.mission.registered` and `activity.mission.delivered` count distinct task IDs among the active mission's recorded worker reports, keeping only the latest report per task. The numerator counts tasks whose latest status is `delivered`, `reviewed`, or `completed`; revised reports for one task do not increase the denominator. This is a delivered/registered task ratio over recorded assignments, not a fixed planned-task total or weighted development percentage.
+
+The v4.3 Arabic/RTL management view displays mission status and freshness, the delivered/registered task ratio, current recorded tasks, and checkpoint blockers. It keeps this mission indicator separate from weighted project development and accepted points; W01 remains 100/1,000 development points and 25/1,000 accepted points absent separate lead-acceptance evidence. Owner decision alerts remain sourced independently from open decision issues and `owner_request` records. Mission or worker checkpoints cannot create, resolve, or hide an owner decision.
+
+The queue and freshness work originated in T08. The current W01 integration carries the central publisher and v4.3 owner view; preview PR #9 remains an earlier preview branch. Collection still depends on public API pagination, owner comment availability, the reported integration branch, and successful GitHub/raw-file requests. Partial failures retain last-known data with current error information, so a recent collection time alone does not guarantee every section is fresh.
 
 ## Inventory and telemetry limits
 
