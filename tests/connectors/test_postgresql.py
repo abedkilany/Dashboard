@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from dashboard_api.connectors import (
     ConnectorError,
@@ -13,7 +14,14 @@ from dashboard_api.connectors import (
     PoolConfig,
     SourceIdentity,
 )
-from dashboard_api.connectors.postgresql import MetadataRequest, PostgresConnector
+from dashboard_api.connectors.postgresql import (
+    FilterOperator,
+    MetadataRequest,
+    PostgresConnector,
+    RowFilter,
+    RowReadRequest,
+    TableReadPolicy,
+)
 
 
 SECRET_REF = "secret://synthetic/postgres"
@@ -39,9 +47,12 @@ class FakeCursor:
     def __init__(self, *, description=(), rows=()) -> None:
         self.description = tuple(SimpleNamespace(name=name) for name in description)
         self.rows = list(rows)
+        self.position = 0
 
     async def fetchmany(self, size: int):
-        return self.rows[:size]
+        batch = self.rows[self.position : self.position + size]
+        self.position += len(batch)
+        return batch
 
 
 class FakeConnection:
@@ -77,6 +88,27 @@ def make_connector(connection: FakeConnection, *, pool: PoolConfig = PoolConfig(
     return connector, resolver, connections
 
 
+def make_row_connector(connection: FakeConnection):
+    resolver = FakeResolver()
+    connections: list[str] = []
+
+    async def connect(conninfo: str) -> FakeConnection:
+        connections.append(conninfo)
+        return connection
+
+    connector = PostgresConnector(
+        secrets=resolver,
+        allowed_tables={
+            ("public", "orders"): TableReadPolicy(
+                columns=frozenset({"id", "status", "label"}),
+                unique_key=("id",),
+            )
+        },
+        connect=connect,
+    )
+    return connector, resolver, connections
+
+
 def test_postgres_metadata_read_is_read_only_parameterized_and_capped() -> None:
     connection = FakeConnection(rows=[("public", "orders", "id", 1, "integer", "NO")])
     connector, resolver, connections = make_connector(connection)
@@ -101,6 +133,115 @@ def test_postgres_metadata_read_is_read_only_parameterized_and_capped() -> None:
     assert "orders" not in metadata_sql
     assert values == ("public", "orders", "orders", 26, 0)
     assert connection.closed
+
+
+def test_structured_row_read_binds_filter_values_and_orders_by_unique_key() -> None:
+    selected_rows = [(7, "synthetic result")]
+
+    class RowConnection(FakeConnection):
+        async def execute(self, query: str, params=()):
+            self.calls.append((query, tuple(params)))
+            if query.startswith('SELECT "id", "label"'):
+                return FakeCursor(description=("id", "label"), rows=selected_rows)
+            return FakeCursor()
+
+    connection = RowConnection()
+    connector, _, _ = make_row_connector(connection)
+    malicious_literal = "x' OR TRUE; DROP TABLE orders; --"
+    result = run(
+        connector.read_page(
+            SOURCE,
+            query=RowReadRequest(
+                schema_name="public",
+                table_name="orders",
+                columns=("id", "label"),
+                filters=(RowFilter(column="status", operator=FilterOperator.EQ, value=malicious_literal),),
+            ),
+            page_token=None,
+            limits=ConnectorLimits(page_size=2),
+        )
+    )
+
+    sql, params = connection.calls[-1]
+    assert result.rows == ({"id": 7, "label": "synthetic result"},)
+    assert 'FROM "public"."orders"' in sql
+    assert 'ORDER BY "id" LIMIT %s OFFSET %s' in sql
+    assert malicious_literal not in sql
+    assert params == (malicious_literal, 3, 0)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT * FROM orders; DROP TABLE orders",
+        RowReadRequest(table_name="unlisted", columns=("id",)),
+        RowReadRequest(table_name="orders", columns=("unlisted",)),
+        RowReadRequest(
+            table_name="orders",
+            columns=("id",),
+            filters=(RowFilter(column="secret_field", operator=FilterOperator.EQ, value="open"),),
+        ),
+    ],
+)
+def test_row_reads_reject_raw_sql_unlisted_objects_columns_and_filters(query) -> None:
+    connection = FakeConnection()
+    connector, resolver, connections = make_row_connector(connection)
+
+    with pytest.raises(ConnectorError) as failure:
+        run(connector.read_page(SOURCE, query=query, page_token=None, limits=ConnectorLimits()))
+
+    assert failure.value.code in {
+        ConnectorErrorCode.INVALID_REQUEST,
+        ConnectorErrorCode.UNSUPPORTED_CAPABILITY,
+    }
+    assert resolver.references == []
+    assert connections == []
+
+
+def test_row_query_builder_rejects_unlisted_or_injected_operator() -> None:
+    with pytest.raises(ValidationError):
+        RowFilter(column="status", operator="= %s OR 1=1 --", value="open")
+    with pytest.raises(ValidationError):
+        RowReadRequest(table_name="orders; DROP TABLE x", columns=("id",))
+
+
+def test_row_result_pagination_respects_page_and_total_row_caps() -> None:
+    rows = [(1, "a"), (2, "b"), (3, "c"), (4, "d")]
+
+    class RowConnection(FakeConnection):
+        async def execute(self, query: str, params=()):
+            self.calls.append((query, tuple(params)))
+            if query.startswith('SELECT "id", "label"'):
+                return FakeCursor(description=("id", "label"), rows=rows)
+            return FakeCursor()
+
+    connection = RowConnection()
+    connector, _, _ = make_row_connector(connection)
+    request = RowReadRequest(table_name="orders", columns=("id", "label"))
+
+    first = run(
+        connector.read_page(
+            SOURCE,
+            query=request,
+            page_token=None,
+            limits=ConnectorLimits(page_size=2, max_rows=3),
+        )
+    )
+    assert first.row_count == 2
+    assert first.next_page_token == "2"
+    assert connection.calls[-1][1] == (3, 0)
+
+    second = run(
+        connector.read_page(
+            SOURCE,
+            query=request,
+            page_token=first.next_page_token,
+            limits=ConnectorLimits(page_size=2, max_rows=3),
+        )
+    )
+    assert second.row_count == 1
+    assert second.next_page_token is None
+    assert connection.calls[-1][1] == (1, 2)
 
 
 def test_pagination_is_bounded_to_global_row_ceiling() -> None:
@@ -212,9 +353,17 @@ def test_deadline_expires_while_resolving_secret_with_stable_code() -> None:
     assert connections == []
 
 
-def test_driver_failures_are_stably_mapped_without_raw_diagnostics() -> None:
+@pytest.mark.parametrize(
+    ("sqlstate", "expected_code"),
+    [
+        ("42501", ConnectorErrorCode.PERMISSION_DENIED),
+        ("42703", ConnectorErrorCode.SCHEMA_CHANGED),
+    ],
+)
+def test_driver_failures_are_stably_mapped_without_raw_diagnostics(sqlstate, expected_code) -> None:
     class DriverFailure(Exception):
-        sqlstate = "42501"
+        def __init__(self) -> None:
+            self.sqlstate = sqlstate
 
         def __str__(self) -> str:
             return "synthetic private diagnostic"
@@ -232,7 +381,7 @@ def test_driver_failures_are_stably_mapped_without_raw_diagnostics() -> None:
     with pytest.raises(ConnectorError) as failure:
         run(connector.read_page(SOURCE, query=MetadataRequest(), page_token=None, limits=ConnectorLimits()))
 
-    assert failure.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert failure.value.code is expected_code
     assert "private diagnostic" not in str(failure.value)
     assert connection.closed
 
