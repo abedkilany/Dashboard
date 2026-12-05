@@ -71,7 +71,7 @@ def latest(rows, kind, key):
     return out
 
 
-def unchanged(old, head, get):
+def unchanged(old, head, get, checkpoint_path=None):
     if not SHA.fullmatch(str(old)) or not SHA.fullmatch(str(head)):
         return False
     if old == head:
@@ -80,7 +80,7 @@ def unchanged(old, head, get):
     files = c.get("files")
     return (c.get("status") in ("ahead", "identical") and c.get("behind_by") == 0
             and isinstance(files, list) and len(files) < 300
-            and all(f.get("filename") in REPORTING and
+            and all((f.get("filename") in REPORTING or f.get("filename")==checkpoint_path) and
                     (not f.get("previous_filename") or f["previous_filename"] in REPORTING) for f in files))
 
 
@@ -255,6 +255,107 @@ def valid_note(url, marker, leaf, sha, get):
             and has(leaf) is not None and has(sha) is not None)
 
 
+def reviewed_checkpoint(mission, scope, get):
+    """Read the manager's integrated checkpoint, independently of issue-comment formatting.
+
+    Credit only explicit reviewed leaves in the authorized mission, with scope
+    weights and a pinned reviewed head. Never infer acceptance or test execution.
+    A later product commit makes the checkpoint stale, not silently current.
+    """
+    ident=mission["id"]
+    if not re.fullmatch(r"W\d{2}",ident) or not mission.get("active_leaf_ids") or not mission.get("integration_pr_number"):
+        return {}, [], None
+    path="docs/management/"+ident+"-CHECKPOINT.md"
+    pr=get("/pulls/"+str(mission["integration_pr_number"]))
+    ref=mission["integration_ref"]
+    base_ref=mission["integration_base_ref"]
+    head=get("/branches/"+urllib.parse.quote(ref,safe=""))["commit"]["sha"]
+    base=get("/branches/"+urllib.parse.quote(base_ref,safe=""))["commit"]["sha"]
+    cfg={"stacked_pr_bases":[base_ref]}
+    if not valid_mission_integration_pr(pr,mission,cfg,head,base) or (pr.get("user") or {}).get("login")!="abedkilany":
+        return {}, ["Progress checkpoint PR identity mismatch: "+ident], None
+    try:
+        blob=get("/contents/"+path+"?ref="+head)
+    except Exception:
+        return {}, ["Progress checkpoint missing: "+ident], None
+    body=base64.b64decode(blob["content"]).decode("utf-8")
+    pin=re.search(r"(?m)^- Current integration head: `([0-9a-f]{40})`",body)
+    stamp=re.search(r"(?m)^Checkpoint timestamp: `([^\x60]+)`",body)
+    if not pin or not stamp or timestamp(stamp[1]) is None:
+        return {}, ["Progress checkpoint format invalid: "+ident], None
+    reviewed=pin[1]
+    if reviewed!=head:
+        diff=get("/compare/"+reviewed+"..."+head)
+        files=diff.get("files")
+        if (diff.get("status")!="ahead" or diff.get("behind_by")!=0 or not isinstance(files,list)
+                or len(files)>=300 or any(f.get("filename")!=path or f.get("previous_filename") for f in files)):
+            return {}, ["Progress checkpoint behind integration: "+ident], None
+    weights={l["id"]:l["points"] for p in scope["phases"] for l in p["leaves"]}
+    allowed=set(mission["active_leaf_ids"])
+    ledger={}
+    for line in body.splitlines():
+        cells=[v.strip() for v in line.strip().strip("|").split("|")]
+        if len(cells)<3 or not LEAF.fullmatch(cells[0]):
+            continue
+        leaf,points,status=cells[:3]
+        if leaf not in allowed or points!=str(weights.get(leaf)) or leaf in ledger:
+            return {}, ["Progress checkpoint scope or weight mismatch: "+ident], None
+        ledger[leaf]=status
+    if set(ledger)!=allowed:
+        return {}, ["Progress checkpoint ledger incomplete: "+ident], None
+    ev={}
+    for leaf,status in ledger.items():
+        if not re.match(r"manager(?:-reviewed implemented| source-reviewed PASS and merged)",status):
+            continue
+        # Explicit negative/blocked states cannot be credited.
+        if re.search(r"\b(?:blocked|pending|failed|unreviewed)\b",status,re.I):
+            continue
+        ev[leaf]={"leaf_id":leaf,"points":weights[leaf],"accepted":False,
+                  "verified":True,"manager_review_verified":True,"integration_sha":reviewed,
+                  "current_head":head,"evidence":WEB+"blob/"+head+"/"+path,
+                  "status":"implemented","test_authoring":"unknown","execution_status":"NOT_RUN",
+                  "source":"manager_checkpoint"}
+    totals=re.search(r"Current reviewed "+ident+r" progress: (\d+)/(\d+) mission points",body)
+    if not totals or int(totals[1])!=sum(v["points"] for v in ev.values()) or int(totals[2])!=sum(weights[x] for x in allowed):
+        return {}, ["Progress checkpoint total mismatch: "+ident], None
+    evidence=WEB+"blob/"+head+"/"+path
+    # Derive team state only from explicit manager checkpoint statements.
+    # Availability or delivery never implies a worker is currently running.
+    activity=[]
+    status_line=re.search(r"(?m)^Manager status: ([^\n]+)",body)
+    if status_line:
+        statement=status_line[1].lower()
+        state=("awaiting_lead_review" if "awaiting lead review" in statement else
+               "completed" if "development closed" in statement else
+               "in_progress" if statement.startswith("in progress.") else
+               "blocked" if statement.startswith("blocked") else None)
+        if state:
+            activity.append({"type":"manager_checkpoint","report_id":ident+"-checkpoint-manager",
+                "mission":ident,"scope_id":ident,"status":state,
+                "timestamp_utc":stamp[1],"integration_ref":ref,"integration_sha":reviewed,"evidence":evidence})
+    for line in body.splitlines():
+        cells=[v.strip() for v in line.strip().strip("|").split("|")]
+        if len(cells)<2:
+            continue
+        role=cells[0].strip("`")
+        if role not in mission.get("authorized_worker_roles",[]):
+            continue
+        assignment=re.match(r"(P\d{2}-T\d{2}-L\d{2})\s+(.+)",cells[1])
+        if not assignment or assignment[1] not in allowed:
+            continue
+        leaf,description=assignment.groups()
+        description=description.split(";")[0].lower()
+        state=("reviewed" if leaf in ev and ("reviewed pass" in description or "reviewed implemented" in description) else
+               "in_progress" if re.search(r"\bin progress\b",description) else
+               "blocked" if "blocked" in description else
+               "delivered" if "delivered" in description else None)
+        if state:
+            activity.append({"type":"worker","report_id":ident+"-checkpoint-"+role,
+                "scope_id":ident,"worker_id":role,"task_id":leaf,"status":state,
+                "timestamp_utc":stamp[1],"evidence":evidence})
+    return ev, [], {"timestamp_utc":stamp[1],"integration_sha":reviewed,"evidence":evidence,"activity":activity}
+
+
 def reconcile(scope, rows, get, config=None):
     leaves = {l["id"]: l for p in scope["phases"] for l in p["leaves"]}
     if (scope.get("status") != "approved" or scope.get("approval", {}).get("state") != "approved"
@@ -299,7 +400,9 @@ def reconcile(scope, rows, get, config=None):
         head = h.get("sha")
         if pr.get("state") == "open" and h.get("ref") == ref and r["head_sha"] == old:
             actual = get("/branches/" + urllib.parse.quote(ref, safe="")).get("commit", {}).get("sha")
-            valid = head == actual and unchanged(old, head, get)
+            mission_for_ref=next((m for m in review_config.get("mission_history",[]) if m.get("integration_ref")==ref),None)
+            checkpoint_path=("docs/management/"+mission_for_ref["id"]+"-CHECKPOINT.md") if mission_for_ref and re.fullmatch(r"W\d{2}",mission_for_ref["id"]) else None
+            valid = head == actual and unchanged(old, head, get, checkpoint_path)
         elif pr.get("merged") is True:
             valid = (pr.get("merge_commit_sha") == old and head == r["head_sha"]) or (
                 r["head_sha"] == old and unchanged(old, head, get))
@@ -315,13 +418,25 @@ def reconcile(scope, rows, get, config=None):
                     "verified": True, "manager_review_verified": True, "integration_sha": old,
                     "current_head": head, "evidence": r["evidence"], "status": "implemented",
                     "test_authoring": r["test_authoring"], "execution_status": r.get("execution_status", "UNKNOWN")}
+    # Manager's integrated ledger is a second evidence path; never add the same leaf twice.
+    for mission in (config or {}).get("mission_history",[]):
+        if not mission.get("active_leaf_ids") or all(x in ev for x in mission["active_leaf_ids"]):
+            continue
+        try:
+            checkpoint, notices, _ = reviewed_checkpoint(mission,scope,get)
+            warnings.extend(notices)
+            for leaf, item in checkpoint.items():
+                if leaf not in ev and (leaf not in latest(rows,"delivery","leaf_id") or latest(rows,"delivery","leaf_id")[leaf].get("status")=="implemented"):
+                    ev[leaf]=item
+        except Exception:
+            warnings.append("Progress checkpoint unavailable: "+mission["id"])
     total = lambda items, cond: sum(l["points"] for l in items if cond(ev.get(l["id"])))
     ls = list(leaves.values())
     return {"scopeId": scope["scope_id"], "total": scope["denominator_points"], "leafCount": len(ls),
             "implemented": total(ls, bool), "accepted": total(ls, lambda r: bool(r and r.get("accepted"))),
             "testReviewed": total(ls, lambda r: bool(r and r.get("test_authoring") == "reviewed")),
             "testApplicable": sum(l["points"] for l in ls if l.get("tests_required") is True or ev.get(l["id"], {}).get("test_authoring") == "reviewed"),
-            "testApplicabilityUnknown": sum(1 for l in ls if l.get("tests_required") is None and l["id"] not in ev),
+            "testApplicabilityUnknown": sum(1 for l in ls if l.get("tests_required") is None and ev.get(l["id"],{}).get("test_authoring","unknown")=="unknown"),
             "evidence": list(ev.values()),
             "phases": [{"id":p["id"],"name":p["name"],"total":p["points"],"leaves":len(p["leaves"]),
                         "implemented":total(p["leaves"],bool),"accepted":total(p["leaves"],lambda r:bool(r and r.get("accepted")))} for p in scope["phases"]]}, warnings
@@ -587,6 +702,11 @@ def main():
     rows=records(comments)
     now=ms()
     config,route_warnings=resolve_mission_routes(config,rows,issues,scope,get,now)
+    # Canonical events can live on the mission issue itself, not just the central registry.
+    issue_numbers=tuple(m["parent_issue"] for m in config["mission_history"] if m["parent_issue"]!=10)
+    for number in dict.fromkeys(issue_numbers):
+        comments.extend(paged(f"/issues/{number}/comments?per_page=100",token,issue_numbers+(10,)))
+    rows=records(comments)
     progress,warnings=reconcile(scope,rows,get,config)
     reconciliation_pending=bool(warnings or route_warnings)
     warnings.extend(route_warnings)
@@ -597,6 +717,17 @@ def main():
         progress=old["progress"]
         progress_at=old.get("timestamps",{}).get("progress",0)
         warnings.append("Prior progress retained; current integration requires renewed review")
+    active_route=next(m for m in config["mission_history"] if m["id"]==config["active_mission_id"])
+    try:
+        _, checkpoint_notices, checkpoint=reviewed_checkpoint(active_route,scope,get)
+        if checkpoint and timestamp(checkpoint["timestamp_utc"])*1000<=now:
+            # The same canonical records win when newer; the manager's pinned ledger
+            # supplies missing team updates without requiring separate issue comments.
+            rows=rows+checkpoint.get("activity",[])
+        elif checkpoint_notices:
+            warnings.extend(x for x in checkpoint_notices if x not in warnings)
+    except Exception:
+        warnings.append("Activity checkpoint unavailable: "+active_route["id"])
     workers,events,activity=team(rows,now,config)
     def clean(kind,key,fields):
         return [{k:v for k,v in r.items() if k in fields} for r in latest(rows,kind,key).values()]
