@@ -1,8 +1,9 @@
 // Independent read-only owner inbox. Central publication is preferred over browser API calls.
 import {getPages,summarizeIssues,REPO} from "./core.js";
 import {parseRecords} from "./telemetry.js";
+import {getReportingSources,reportingFileUrl} from "./reporting-sources.js";
+export {validReportingSources} from "./reporting-sources.js";
 const BASE="https://github.com/"+REPO+"/";
-const RAW="https://raw.githubusercontent.com/"+REPO+"/refs/heads/reports/owner-inbox/owner-inbox.json";
 const API="https://api.github.com/repos/"+REPO;
 export const INBOX_MAX_AGE=30*60*1000;
 const SKEW=2*60*1000;
@@ -38,7 +39,8 @@ async function timedFetch(url,fetcher,ms,options={}){
 export async function collectOwnerInbox(previous=null,fetcher=fetch,now=()=>Date.now()){
  let error;
  try{
-  const response=await timedFetch(RAW+"?v="+Math.floor(now()/60000),fetcher,12000,{cache:"no-store"});
+  const sources=await getReportingSources(fetcher,now);
+  const response=await timedFetch(reportingFileUrl(sources,"owner-inbox.json",now()),fetcher,12000,{cache:"no-store"});
   if(!response.ok)throw Error("Report HTTP "+response.status);
   const snapshot=await response.json();
   if(!validInbox(snapshot,now()))throw Error("Report missing, stale or invalid");
@@ -48,8 +50,9 @@ export async function collectOwnerInbox(previous=null,fetcher=fetch,now=()=>Date
  }catch(e){error=String(e.message||e)}
  // Fallback fetches only the two decision sources, not trees, commits, SDK or metrics.
  try{
+  const sources=await getReportingSources(fetcher,now);
   const bounded=(url,options)=>timedFetch(url,fetcher,12000,options);
-  const [issues,comments]=await Promise.all([getPages(API+"/issues?state=open&per_page=100",bounded),getPages(API+"/issues/10/comments?per_page=100",bounded)]);
+  const [issues,comments]=await Promise.all([getPages(API+"/issues?state=open&per_page=100",bounded),getPages(API+"/issues/"+sources.registry_issue+"/comments?per_page=100",bounded)]);
   const snapshot={schema_version:1,complete:true,source:"direct-decision-fallback",generated_at:new Date(now()).toISOString(),requests:mergeRequests(issues,parseRecords(comments))};
   if(!validInbox(snapshot,now()))throw Error("Invalid decision snapshot");
   return {ok:true,snapshot,checked_at:now()};

@@ -1,7 +1,7 @@
 // Authored only; do not execute without owner's explicit authorization.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {validInbox,selectInbox,mergeRequests,collectOwnerInbox} from "../../../docs/progress/owner-inbox.js";
+import {validInbox,validReportingSources,selectInbox,mergeRequests,collectOwnerInbox} from "../../../docs/progress/owner-inbox.js";
 const now=Date.parse("2026-12-05T05:05:00Z");
 const base="https://github.com/abedkilany/Dashboard/issues/";
 const fresh={schema_version:1,complete:true,generated_at:new Date(now).toISOString(),source:"github-reporting-workflow",requests:[]};
@@ -22,10 +22,16 @@ test("reject external links and future timestamp beyond clock tolerance",()=>{
  assert.equal(validInbox({...fresh,requests:[{title:"malicious",url:"https://example.com"}]},now),false);
  assert.equal(validInbox({...fresh,generated_at:new Date(now+3*60000).toISOString()},now),false);
 });
+test("source registry accepts distinct positive W01 sources and rejects unsafe identifiers",()=>{
+ const config={schema_version:1,mission_id:"W01",mission_leaf_ids:["P01-T03-L01"],registry_issue:10,manager_issue:11,preview_pr:9,integration_pr:21,report_branch:"reports/owner-inbox"};
+ assert.equal(validReportingSources(config),true);
+ assert.equal(validReportingSources({...config,registry_issue:0}),false);
+ assert.equal(validReportingSources({...config,report_branch:"https://example.com"}),false);
+});
 test("fresh publisher snapshot needs exactly one fetch and no GitHub API calls",async()=>{
- const urls=[];
- const state=await collectOwnerInbox(null,async url=>{urls.push(url);return {ok:true,json:async()=>fresh}},()=>now);
- assert.equal(state.ok,true);assert.equal(urls.length,1);assert.match(urls[0],/raw\.githubusercontent\.com/);
+ const urls=[],config={schema_version:1,mission_id:"W01",mission_leaf_ids:["P01-T03-L01"],registry_issue:10,manager_issue:11,preview_pr:9,integration_pr:21,report_branch:"reports/owner-inbox"};
+ const state=await collectOwnerInbox(null,async url=>{urls.push(url);return {ok:true,json:async()=>url.includes("reporting-sources.json")?config:fresh}},()=>now);
+ assert.equal(state.ok,true);assert.equal(urls.length,2);assert.match(urls[0],/reporting-sources\.json/);assert.match(urls[1],/owner-inbox\.json/);
 });
 test("failed publisher and fallback preserve previously known requests",async()=>{
  const snapshot={...fresh,requests:[{title:"DEC-1",url:base+"44"}]};

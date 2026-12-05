@@ -1,5 +1,5 @@
 // One centrally generated report. Do not recompute progress on the owner device.
-const URL="https://raw.githubusercontent.com/abedkilany/Dashboard/refs/heads/reports/owner-inbox/project-state.json";
+import {getReportingSources,reportingFileUrl} from "./reporting-sources.js";
 const AGE=30*60*1000;
 export function validProjectReport(x,now=Date.now()){
  const s=x?.state,p=s?.telemetry?.progress,at=Date.parse(x?.generated_at||"");
@@ -10,7 +10,7 @@ export function validProjectReport(x,now=Date.now()){
 }
 export async function getProjectReport(fetcher=fetch,now=()=>Date.now()){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
- try{const response=await fetcher(URL+"?v="+Math.floor(now()/60000),{cache:"no-store",signal:controller.signal});
+ try{const sources=await getReportingSources(fetcher,now);const response=await fetcher(reportingFileUrl(sources,"project-state.json",now()),{cache:"no-store",signal:controller.signal});
  if(!response.ok)throw Error("Report HTTP "+response.status);
  const report=await response.json();if(!validProjectReport(report,now()))throw Error("Report missing, stale or invalid");
  return report.state;}finally{clearTimeout(timer)}

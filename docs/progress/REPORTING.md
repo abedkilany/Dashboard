@@ -1,10 +1,18 @@
-# Progress telemetry v3 — reporting contract
+# Progress reporting and evidence contract
 
-Documentation checkpoint: 2026-12-04 23:22 UTC. This file records the approved project scope, current W01 evidence, and the limits of the preview and T08 work in progress. It is not a claim of T08 acceptance or verified Pages deployment.
+Documentation checkpoint: W01 V4.2 integration candidate, sourced from current main `6682f57928eb06d5c1ff4ec91e89ad13e33b9955` and Arabic preview `c4867bd0e819f1194c3a2bb2dc9a1361f9933c32`. The candidate uses one central project-state snapshot for progress, queue and worker reports while preserving an independent decision inbox. This is not a claim of final lead acceptance or verified Pages deployment.
+
+Current mission evidence baseline: Phase 01 is 100/100 development points, project development is 100/1,000, and final accepted project points are 25/1,000. Applicable application tests are `NOT_RUN`.
+
+## Reporting source registry
+
+`reporting-sources.json` is the versioned configuration shared by the Python publishers and browser clients. W01 currently uses registry Issue #10, manager Issue #11, preview PR #9, integration PR #21, mission leaves P01-T03-L01 through P01-T09-L01, and report branch `reports/owner-inbox`. Browser clients fetch the registry beside their served modules and use the configured report branch for both central snapshot URLs. New missions should update these values and the workflow issue-comment filter together. The publisher accepts comments only from the configured registry and manager issues; the browser's fallback reads only open decision issues plus the configured registry comments. Scope and mission task weights continue to come from `docs/roadmap/scope-v1.json`; the registry does not change project scope or authorize implementation. The issue-comment filter intentionally remains limited to the current W01 issues rather than starting a broad event trigger.
+
+The sections below preserve the earlier V3/T08 checkpoint for provenance. Their statements that the preview lacked a queue or that T08 was pending describe the earlier revisions and should not be read as the state of the V4.2 candidate.
 
 ## Source and evidence snapshots
 
-The published preview source remains `lead/progress-preview` at `2e51b8fe81200342d1e0146bef5a9d3fea0509b1`, in open draft PR #9 against `main` `99cf3f1eceee11ade4e317b1f86467767610590a`. PR #9 is not merged. Its current page is a read-only client using public GitHub API/raw endpoints; the UI refreshes while visible every five minutes and preserves last-known snapshots when a collection fails. The preview source does not yet contain the current W01 dependency queue, separate manager-review verification, or owner-checkpoint freshness behavior described below.
+At the earlier V3 checkpoint, preview PR #9 was at `2e51b8fe81200342d1e0146bef5a9d3fea0509b1`, against `main` `99cf3f1eceee11ade4e317b1f86467767610590a`. Its source and status are historical; the newer V4.2 candidate consumes the central report and renders the dependency queue, review state and checkpoint freshness described below.
 
 T08 telemetry PR #28, UI PR #31, queue tests PR #34, records tests PR #35, and freshness tests PR #33 are merged into `task/p01-t08`, now at `72aaf31da2fb34350a3a044cbde9652bf6e20557`. Documentation review remains pending in PR #32; all tests remain NOT_RUN. Draft PR #22 points at the current task-branch head and remains open against the preview branch; it is not merged. T08 changes are not integrated into PR #9 or `integration/w01-foundation`; do not describe their queue or freshness behavior as deployed or currently visible in Pages.
 

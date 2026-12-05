@@ -4,13 +4,14 @@ import datetime as dt
 import json
 import os
 import re
+from pathlib import Path
 import urllib.parse
 import urllib.request
 
 REPO = "abedkilany/Dashboard"
 API = f"https://api.github.com/repos/{REPO}"
 WEB = f"https://github.com/{REPO}/"
-BRANCH = "reports/owner-inbox"
+SOURCE_CONFIG = Path(__file__).resolve().parents[2] / "docs/progress/reporting-sources.json"
 LABELS = {"owner-decision", "required-owner-action", "owner-action-required", "decision-request"}
 TITLE = re.compile(r"\b(?:DEC|DR)-\d+|decision request|owner (?:decision|action|approval) required", re.I)
 FENCE = re.compile(r"~~~dashboard-report\s*\n([\s\S]*?)\n~~~")
@@ -27,11 +28,35 @@ def api(url, token, method="GET", body=None):
         return json.load(response), response.headers.get("Link", "")
 
 
+def reporting_sources(path=None):
+    config_path = Path(path or os.environ.get("DASHBOARD_REPORTING_SOURCES") or SOURCE_CONFIG)
+    value = json.loads(config_path.read_text(encoding="utf-8"))
+    required = {"schema_version", "mission_id", "mission_leaf_ids", "registry_issue", "manager_issue", "preview_pr", "integration_pr", "report_branch"}
+    if not isinstance(value, dict) or set(value) != required or value.get("schema_version") != 1:
+        raise ValueError("Invalid reporting-source configuration")
+    if not isinstance(value["mission_id"], str) or not re.fullmatch(r"W[0-9]{2}", value["mission_id"]):
+        raise ValueError("Invalid mission identifier")
+    leaves = value["mission_leaf_ids"]
+    if (not isinstance(leaves, list) or not leaves or any(not isinstance(x, str) or not re.fullmatch(r"P\d{2}-T\d{2}-L\d{2}", x) for x in leaves)
+            or len(set(leaves)) != len(leaves)):
+        raise ValueError("Invalid mission leaf identifiers")
+    for key in ("registry_issue", "manager_issue", "preview_pr", "integration_pr"):
+        if type(value[key]) is not int or value[key] < 1:
+            raise ValueError("Invalid reporting-source number: " + key)
+    if value["registry_issue"] == value["manager_issue"] or value["preview_pr"] == value["integration_pr"]:
+        raise ValueError("Reporting-source identifiers must be distinct")
+    if (not isinstance(value["report_branch"], str) or not re.fullmatch(r"reports/[A-Za-z0-9][A-Za-z0-9._/-]*", value["report_branch"])
+            or ".." in value["report_branch"] or "//" in value["report_branch"]):
+        raise ValueError("Invalid reporting branch")
+    return value
+
+
 def pages(path, token):
     # GitHub may advertise pagination via /repositories/<numeric-id>/...
     # Keep the token on our known repository endpoint. Use Link only to
     # detect more pages, never as an outbound URL.
-    if path not in ("/issues?state=open&per_page=100", "/issues/10/comments?per_page=100"):
+    sources = reporting_sources()
+    if path not in ("/issues?state=open&per_page=100", f"/issues/{sources['registry_issue']}/comments?per_page=100"):
         raise ValueError("Unexpected collection endpoint")
     items = []
     for page in range(1, 21):
@@ -114,14 +139,16 @@ def main():
         raise RuntimeError("Publisher is restricted to trusted main")
     token = os.environ["GITHUB_TOKEN"]
     issues = pages("/issues?state=open&per_page=100", token)
-    comments = pages("/issues/10/comments?per_page=100", token)
+    sources = reporting_sources()
+    comments = pages(f"/issues/{sources['registry_issue']}/comments?per_page=100", token)
     snapshot = {"schema_version": 1, "complete": True, "source": "github-reporting-workflow",
                 "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
                 "requests": collect(issues, comments)}
     # Both sources succeeded before publishing. Failure retains the previous timestamp/file.
     endpoint = API + "/contents/owner-inbox.json"
-    current, _ = api(endpoint + "?ref=" + urllib.parse.quote(BRANCH, safe=""), token)
-    payload = {"message": "Refresh owner decision inbox [reporting only]", "branch": BRANCH,
+    branch = sources["report_branch"]
+    current, _ = api(endpoint + "?ref=" + urllib.parse.quote(branch, safe=""), token)
+    payload = {"message": "Refresh owner decision inbox [reporting only]", "branch": branch,
                "sha": current["sha"], "content": base64.b64encode(
                    (json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n").encode()).decode()}
     api(endpoint, token, "PUT", payload)

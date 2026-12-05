@@ -82,7 +82,7 @@ function renderTelemetry(t){
   const activity=t.activity||{},checkpoint=activity.managerCheckpoint;
   const activeTaskId=validTaskId(activity.currentTaskId)&&checkpoint?.status==="active"&&checkpoint.task_id===activity.currentTaskId&&queue.manager_task_id===activity.currentTaskId?activity.currentTaskId:null;
   const current=activeTaskId&&(queue.tasks||[]).find(x=>x.id===activeTaskId);
-  if(current)byId("current-task").replaceChildren(link("Manager active · "+current.id+" — "+current.phase_name,"https://github.com/abedkilany/Dashboard/issues/11"));
+  if(current)byId("current-task").replaceChildren(link("Manager active · "+current.id+" — "+current.phase_name,checkpoint?.url));
   else if(checkpoint&&(checkpoint.status==="expired"||checkpoint.status==="cleared"))byId("current-task").replaceChildren(element("span","No current manager task · last checkpoint "+checkpoint.status+" · "+when(checkpoint.at),"muted"));
   else byId("current-task").replaceChildren(element("span","No current manager task reported","muted"));
   const c=queue.counts;byId("queue-summary").textContent=`${c.in_progress} in progress · ${c.ready} ready · ${c.delivered} delivered · ${c.blocked} blocked · ${c.implemented+c.accepted} implemented/accepted · scope ${queue.scope_id}`;

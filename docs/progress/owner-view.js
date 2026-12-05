@@ -55,7 +55,7 @@ export function renderOwner(s,now=Date.now()){
  put("owner-accept-pct",pct(p?.accepted,p?.total));put("owner-points",p?p.implemented+" من "+p.total+" نقطة":"البيانات غير متوفرة");
  put("owner-phase-points",phase?phase.implemented+" من "+phase.total+" نقطة":"البيانات غير متوفرة");
  put("owner-manager",o.manager.name);document.getElementById("owner-manager").className=tone(o.manager.state);
- put("owner-manager-time","آخر تقرير: "+date(o.manager.at));replace("owner-manager-link",anchor("تقرير المدير",o.manager.url||BASE+"issues/11"));
+ put("owner-manager-time","آخر تقرير: "+date(o.manager.at));replace("owner-manager-link",anchor("تقرير المدير",o.manager.url||BASE+"issues"));
  put("owner-active-workers",o.workers.length?o.active+" / 3":"—");
  replace("owner-workers",...(o.workers.length?o.workers.map(w=>{const e=node("div",null,"worker-tile");e.append(node("strong",w.name),node("span",w.task),node("span",status(w.state),tone(w.state)),node("small",date(w.at)),anchor("التقرير",w.url));return e}):[node("p","لا توجد تقارير حديثة عن العمال","muted")]));
  replace("owner-blockers",...(o.blockers.length?o.blockers.map(x=>line(x.name,"متوقفة بسبب عقبة","warn",x.url)):[node("p",o.tasks.length?"لا توجد مهام موسومة كمتوقفة في آخر سجل.":"حالة العقبات غير متوفرة.","muted")]));
