@@ -75,3 +75,10 @@ T03 reported a pinned baseline of Flutter 3.50.1, revision `ae9b586f34a8443573f8
 ## Earlier preview history
 
 PR #9's v3 delivery reported 19 static test declarations, weighted progress against the approved baseline, separate main/preview inventories, limited legacy elapsed checkpoints, structured reports, historical SDK/debt fields, and last-known refresh behavior. Its delivery did not provide server-side persistence, exact AST coverage, verified test execution, runtime-model verification, or independently verified Pages deployment. Keep this history separate from the unfinished W01 T08 integration.
+
+## Owner-facing Arabic decision inbox (V4)
+The published project-control page is Arabic/RTL by default; the commercial product remains English-first under Operating Rule 1. Original detailed telemetry is preserved in the collapsible engineering section (English). The manager must create an explicit GitHub decision issue with a DEC/DR ID or owner-decision label for every genuine owner action, and post the following structured record on #10. Use a concise Arabic summary when possible (English original is retained in the linked issue). Mark status resolved with a newer record for the same request_id and close the issue after documented resolution. Do not label ordinary reviewed/delivered work or worker-only blockers as owner decisions. A decision remains visible until its own issue/record is resolved; unrelated checkpoints cannot hide it. Missing/stale issue or registry data must be shown as unknown rather than a confident all-clear. Never expose secrets. 
+~~~dashboard-report
+{"schema_version":"1.0","type":"owner_request","report_id":"<stable event identifier>","request_id":"<DEC or DR identifier>","timestamp_utc":"<UTC>","status":"open","issue_number":0,"summary_ar":"<brief Arabic description>","summary":"<original decision summary>"}
+~~~
+V4 changes presentation only and extends explicit decision collection. Preserve the existing integration and reporting evidence. No tests are executed by this change.
