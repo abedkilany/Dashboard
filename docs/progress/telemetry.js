@@ -40,7 +40,7 @@ export function computeProgress(scope,records=[]){
 export function parseRecords(comments){
  const map=new Map();
  for(const c of comments){if(c.user?.login!==account||!safeEvidence(c.html_url||c.url))continue;
- for(const m of String(c.body||"").matchAll(/~~~dashboard-report\s*\n([\s\S]*?)\n~~~/g)){try{const r=JSON.parse(m[1]);if(r.schema_version!=="1.0"||typeof r.report_id!=="string"||r.report_id.length>180||!["delivery","manager_review","acceptance","worker","test_run","sdk","debt","incident"].includes(r.type)||!Number.isFinite(Date.parse(r.timestamp_utc)))continue;const k=r.type+":"+r.report_id;const old=map.get(k);if(!old||Date.parse(r.timestamp_utc)>=Date.parse(old.timestamp_utc))map.set(k,{...r,evidence:c.html_url||c.url});}catch{}}
+ for(const m of String(c.body||"").matchAll(/~~~dashboard-report\s*\n([\s\S]*?)\n~~~/g)){try{const r=JSON.parse(m[1]);if(r.schema_version!=="1.0"||typeof r.report_id!=="string"||r.report_id.length>180||!["delivery","manager_review","acceptance","worker","test_run","sdk","debt","incident","owner_request"].includes(r.type)||!Number.isFinite(Date.parse(r.timestamp_utc)))continue;const k=r.type+":"+r.report_id;const old=map.get(k);if(!old||Date.parse(r.timestamp_utc)>=Date.parse(old.timestamp_utc))map.set(k,{...r,evidence:c.html_url||c.url});}catch{}}
  }return [...map.values()];
 }
 export async function verifyManagerReviews(records,fetcher=fetch){
