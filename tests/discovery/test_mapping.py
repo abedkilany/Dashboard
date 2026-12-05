@@ -2,7 +2,7 @@
 
 import asyncio
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 import pytest
@@ -22,6 +22,9 @@ from dashboard_api.discovery.mapping import (
     SuggestionCandidate,
     SuggestionAuthorization,
     SuggestionResponse,
+    SuggestionMetadata,
+    _suggestion_envelope_size,
+    _suggestion_input_fingerprint,
 )
 from dashboard_api.security.tenant_authorization import TenantScope
 
@@ -119,9 +122,12 @@ class FakeDecisionAuthorizer:
 
 
 class FakeSuggestionAuthorizer:
-    def __init__(self, allowed=True, metadata_export_approved=True):
+    def __init__(self, allowed=True, metadata_export_approved=True,
+                 mismatched_fingerprint=False, mismatched_destination=False):
         self.allowed = allowed
         self.metadata_export_approved = metadata_export_approved
+        self.mismatched_fingerprint = mismatched_fingerprint
+        self.mismatched_destination = mismatched_destination
         self.calls = []
         self.order = []
 
@@ -130,7 +136,15 @@ class FakeSuggestionAuthorizer:
         self.order.append("authorize_suggest")
         return SuggestionAuthorization(
             allowed=self.allowed,
-            metadata_export_approved=self.metadata_export_approved,
+            approved_purpose=kwargs["purpose"] if self.metadata_export_approved else None,
+            approved_destination_id=(
+                "synthetic-wrong-destination" if self.mismatched_destination
+                else kwargs["destination_id"] if self.metadata_export_approved else None
+            ),
+            approved_metadata_fingerprint=(
+                "sfp1_" + "0" * 64 if self.mismatched_fingerprint
+                else kwargs["metadata_fingerprint"] if self.metadata_export_approved else None
+            ),
         )
 
 
@@ -179,7 +193,9 @@ class MemoryMappingRepository:
         rows = self.rows.get((tenant_id, mapping_id))
         return tuple(rows) if rows is not None else None
 
-    async def reserve_create_request(self, *, tenant_id, source_id, request_id, request_fingerprint):
+    async def reserve_create_request(
+        self, *, tenant_id, source_id, request_id, request_fingerprint, lease_seconds
+    ):
         key = (tenant_id, source_id, request_id)
         receipt = self.receipts.get(key)
         if receipt is not None:
@@ -201,6 +217,7 @@ class MemoryMappingRepository:
         self.reservations[key] = MappingCreateReservation(
             CreateReservationState.ACQUIRED, tenant_id, source_id, request_id,
             request_fingerprint, reservation_token=token,
+            lease_expires_at=NOW + timedelta(seconds=lease_seconds),
         )
         return self.reservations[key]
 
@@ -319,6 +336,7 @@ def make_service(
         decision_authorizer=authorizer,
         suggestion_provider=provider,
         suggestion_authorizer=suggestion_authorizer,
+        suggestion_destination_id="synthetic-provider-destination" if provider is not None else None,
         now=lambda: NOW,
     )
     return service, catalog, targets, repository, authorizer
@@ -435,6 +453,46 @@ def test_malformed_repository_snapshot_fails_closed():
     assert failure.value.code is MappingErrorCode.PERSISTENCE_FAILED
 
 
+def test_repository_cannot_return_terminal_initial_state_without_decision():
+    service, _, _, repository, _ = make_service()
+    revision = create_manual(service)
+    key = (TENANT_A, revision.mapping_id)
+    repository.rows[key][-1] = replace(revision, initial_state=MappingState.APPROVED)
+    repository.states[key] = MappingState.APPROVED
+    with pytest.raises(MappingServiceError) as failure:
+        run(service.get(scope=scope(), mapping_id=revision.mapping_id))
+    assert failure.value.code is MappingErrorCode.PERSISTENCE_FAILED
+
+
+def test_repository_cannot_return_method_state_mismatch():
+    service, _, _, repository, _ = make_service()
+    revision = create_manual(service)
+    key = (TENANT_A, revision.mapping_id)
+    repository.rows[key][-1] = replace(revision, method=MappingMethod.AI_SUGGESTED)
+    with pytest.raises(MappingServiceError) as failure:
+        run(service.get(scope=scope(), mapping_id=revision.mapping_id))
+    assert failure.value.code is MappingErrorCode.PERSISTENCE_FAILED
+
+
+def test_suggestion_metadata_envelope_enforces_field_and_byte_bound():
+    metadata = SuggestionMetadata(
+        schema_name="s" * 256, object_name="o" * 256, object_type="table",
+        field_name="f" * 256, native_type="n" * 256, nullable=True,
+        schema_fingerprint=FINGERPRINT,
+    )
+    size = _suggestion_envelope_size(
+        metadata, destination_id="synthetic-provider-destination",
+        purpose="mapping.suggestion.draft.v1", idempotency_key=REQUEST_ID,
+    )
+    assert size <= 8192
+    with pytest.raises(ValueError):
+        _suggestion_envelope_size(
+            replace(metadata, field_name="f" * 257),
+            destination_id="synthetic-provider-destination",
+            purpose="mapping.suggestion.draft.v1", idempotency_key=REQUEST_ID,
+        )
+
+
 def test_create_rejects_repository_revision_that_changes_bound_target():
     class MalformingRepository(MemoryMappingRepository):
         async def create_many_with_audit(self, *, revisions, events, reservation):
@@ -451,6 +509,51 @@ def test_create_rejects_repository_revision_that_changes_bound_target():
     assert failure.value.code is MappingErrorCode.CONFLICT
 
 
+def test_create_rejects_repository_revision_with_wrong_creator():
+    class MalformingRepository(MemoryMappingRepository):
+        async def create_many_with_audit(self, *, revisions, events, reservation):
+            created = await super().create_many_with_audit(
+                revisions=revisions, events=events, reservation=reservation
+            )
+            if created:
+                return (replace(created[0], created_by="synthetic-other-actor"), *created[1:])
+            return created
+
+    service, _, _, _, _ = make_service(repository=MalformingRepository())
+    with pytest.raises(MappingServiceError) as failure:
+        create_manual(service)
+    assert failure.value.code is MappingErrorCode.CONFLICT
+
+
+def test_suggestion_create_validates_full_provenance_returned_by_repository():
+    class MalformingRepository(MemoryMappingRepository):
+        async def create_many_with_audit(self, *, revisions, events, reservation):
+            created = await super().create_many_with_audit(
+                revisions=revisions, events=events, reservation=reservation
+            )
+            if created:
+                return (replace(
+                    created[0], template_version="wrong-template",
+                    input_fingerprint="sfp1_" + "0" * 64,
+                ), *created[1:])
+            return created
+
+    provider = FakeProvider()
+    service, _, _, repository, _ = make_service(
+        provider=provider,
+        suggestion_authorizer=FakeSuggestionAuthorizer(),
+        repository=MalformingRepository(),
+    )
+    with pytest.raises(MappingServiceError) as failure:
+        run(service.create_suggestion_drafts(
+            scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
+            object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
+            request_id=REQUEST_ID,
+        ))
+    assert failure.value.code is MappingErrorCode.CONFLICT
+    assert not repository.reservations
+
+
 def test_completed_create_receipt_is_checked_against_request_fingerprint():
     service, _, _, repository, _ = make_service()
     created = create_manual(service)
@@ -461,6 +564,23 @@ def test_completed_create_receipt_is_checked_against_request_fingerprint():
         create_manual(service)
     assert failure.value.code is MappingErrorCode.CONFLICT
     assert repository.rows[(TENANT_A, created.mapping_id)] == [created]
+
+
+def test_malformed_create_lease_fails_closed():
+    for expiry in (
+        datetime(2099, 1, 1),
+        NOW + timedelta(seconds=301),
+        NOW - timedelta(seconds=1),
+    ):
+        class MalformedLeaseRepository(MemoryMappingRepository):
+            async def reserve_create_request(self, **kwargs):
+                reservation = await super().reserve_create_request(**kwargs)
+                return replace(reservation, lease_expires_at=expiry)
+
+        service, _, _, _, _ = make_service(repository=MalformedLeaseRepository())
+        with pytest.raises(MappingServiceError) as failure:
+            create_manual(service)
+        assert failure.value.code is MappingErrorCode.PERSISTENCE_FAILED
 
     with pytest.raises(MappingServiceError) as conflict:
         create_manual(service, target_id=TARGET_B)
@@ -500,8 +620,13 @@ def test_suggestions_use_only_minimized_metadata_and_remain_untrusted_drafts():
         "scope": scope(), "source_id": SOURCE_ID,
         "source_revision": SOURCE_REVISION, "object_id": OBJECT_ID,
         "field_id": FIELD_ID,
+        "purpose": "mapping.suggestion.draft.v1",
+        "destination_id": "synthetic-provider-destination",
+        "metadata_fingerprint": _suggestion_input_fingerprint(metadata),
     }]
     assert suggest_auth.order == ["authorize_suggest", "provider"]
+    assert provider.requests[0].purpose == "mapping.suggestion.draft.v1"
+    assert provider.requests[0].destination_id == "synthetic-provider-destination"
     retry = run(service.create_suggestion_drafts(
         scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
         object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
@@ -554,6 +679,33 @@ def test_missing_or_denied_suggest_action_never_dispatches_provider():
     assert not provider.requests and not export_repo.rows
     assert export_repo.events[-1].reason_code == "metadata_export_not_approved"
 
+    mismatched = FakeSuggestionAuthorizer(mismatched_fingerprint=True)
+    mismatch_service, _, _, mismatch_repo, _ = make_service(
+        provider=provider, suggestion_authorizer=mismatched
+    )
+    with pytest.raises(MappingServiceError) as mismatch:
+        run(mismatch_service.create_suggestion_drafts(
+            scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
+            object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
+            request_id=REQUEST_ID,
+        ))
+    assert mismatch.value.code is MappingErrorCode.DENIED
+    assert not provider.requests and mismatch_repo.events[-1].reason_code == "metadata_export_not_approved"
+
+    wrong_destination = FakeSuggestionAuthorizer(mismatched_destination=True)
+    destination_service, _, _, destination_repo, _ = make_service(
+        provider=provider, suggestion_authorizer=wrong_destination
+    )
+    with pytest.raises(MappingServiceError) as destination_failure:
+        run(destination_service.create_suggestion_drafts(
+            scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
+            object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
+            request_id=REQUEST_ID,
+        ))
+    assert destination_failure.value.code is MappingErrorCode.DENIED
+    assert not provider.requests
+    assert destination_repo.events[-1].reason_code == "metadata_export_not_approved"
+
 
 def test_suggestion_provider_failure_is_sanitized_and_persists_nothing():
     provider = FakeProvider(failure=True)
@@ -571,6 +723,7 @@ def test_suggestion_provider_failure_is_sanitized_and_persists_nothing():
     assert failure.value.code is MappingErrorCode.PROVIDER_FAILED
     assert "synthetic provider diagnostic" not in str(failure.value)
     assert not repository.rows and not repository.events
+    assert not repository.reservations
 
 
 def test_empty_suggestion_result_is_idempotently_recorded_without_mapping_rows():
@@ -871,3 +1024,26 @@ def test_invalid_provider_candidates_fail_as_a_batch_without_partial_records():
 
     assert failure.value.code is MappingErrorCode.TARGET_INVALID
     assert not repository.rows and not repository.events
+    assert not repository.reservations
+
+
+def test_duplicate_suggestion_ids_are_rejected_as_a_batch():
+    provider = FakeProvider(response=SuggestionResponse(
+        provider_id="synthetic-provider", model_id="synthetic-model-v1",
+        template_version="template-v1",
+        candidates=(
+            SuggestionCandidate(target_id=TARGET_A, suggestion_id="duplicate-suggestion"),
+            SuggestionCandidate(target_id=TARGET_B, suggestion_id="duplicate-suggestion"),
+        ),
+    ))
+    service, _, _, repository, _ = make_service(
+        provider=provider, suggestion_authorizer=FakeSuggestionAuthorizer()
+    )
+    with pytest.raises(MappingServiceError) as failure:
+        run(service.create_suggestion_drafts(
+            scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
+            object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
+            request_id=REQUEST_ID,
+        ))
+    assert failure.value.code is MappingErrorCode.INVALID
+    assert not repository.rows and not repository.events and not repository.reservations

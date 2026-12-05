@@ -10,7 +10,7 @@ atomically; this module does not claim a durable implementation of that port.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 from hashlib import sha256
 import json
@@ -208,6 +208,7 @@ class MappingCreateReservation:
     request_id: str
     request_fingerprint: str
     reservation_token: str | None = None
+    lease_expires_at: datetime | None = None
     receipt: MappingCreateReceipt | None = None
 
 
@@ -220,7 +221,13 @@ class MappingRepository(Protocol):
     mapping revision(s), create-request receipt and audit records. The unique
     idempotency key is `(tenant_id, source_id, request_id)`; same key and
     fingerprint returns the original revisions, while a different fingerprint
-    conflicts. ``decide_with_audit`` compares
+    conflicts. A reservation has an owner token and a future UTC lease expiry
+    no more than 300 seconds ahead; active long-running work must renew it.
+    Implementations must fence expired owners from commit and atomically reclaim
+    an expired claim only after verifying its prior owner is stale, so process
+    failure cannot strand a request forever. Release is owner-token-qualified.
+    The policy service rejects naive, expired, non-UTC, and overlong lease data.
+    ``decide_with_audit`` compares
     expected revision and state, rechecks the current action authorization for
     the decision's exact subject/tenant/source/revision/mapping/revision/target
     tuple in the same authority domain as the compare-and-swap, then appends
@@ -249,7 +256,7 @@ class MappingRepository(Protocol):
 
     async def reserve_create_request(
         self, *, tenant_id: UUID, source_id: str, request_id: str,
-        request_fingerprint: str,
+        request_fingerprint: str, lease_seconds: int,
     ) -> MappingCreateReservation: ...
 
     async def release_create_reservation(
@@ -310,6 +317,8 @@ class SuggestionRequest:
 
     metadata: SuggestionMetadata
     idempotency_key: str
+    purpose: str
+    destination_id: str
     max_candidates: int = 10
 
 
@@ -368,15 +377,20 @@ class MappingSuggestionAuthorizer(Protocol):
         source_revision: int,
         object_id: str,
         field_id: str,
+        purpose: str,
+        destination_id: str,
+        metadata_fingerprint: str,
     ) -> "SuggestionAuthorization": ...
 
 
 @dataclass(frozen=True, slots=True)
 class SuggestionAuthorization:
-    """Trusted access result and explicit non-sensitive metadata export proof."""
+    """Trusted access result and exact non-sensitive export approval tuple."""
 
     allowed: bool
-    metadata_export_approved: bool
+    approved_purpose: str | None
+    approved_destination_id: str | None
+    approved_metadata_fingerprint: str | None
 
 
 _TARGET_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
@@ -387,6 +401,9 @@ _OBJECT_ID = re.compile(r"^cat2_[a-f0-9]{64}$")
 _FIELD_ID = re.compile(r"^fld1_[a-f0-9]{64}$")
 _CREATE_FINGERPRINT = re.compile(r"^mcr1_[a-f0-9]{64}$")
 _DECISION_TOKEN = re.compile(r"^mdt1_[a-f0-9]{64}$")
+_MAX_SUGGESTION_ENVELOPE_BYTES = 8192
+_SUGGESTION_PURPOSE = "mapping.suggestion.draft.v1"
+_CREATE_RESERVATION_LEASE_SECONDS = 300
 
 
 class MappingService:
@@ -401,6 +418,7 @@ class MappingService:
         decision_authorizer: MappingDecisionAuthorizer,
         suggestion_provider: MappingSuggestionProvider | None = None,
         suggestion_authorizer: MappingSuggestionAuthorizer | None = None,
+        suggestion_destination_id: str | None = None,
         now=None,
     ) -> None:
         self._catalog = catalog
@@ -409,6 +427,9 @@ class MappingService:
         self._decision_authorizer = decision_authorizer
         self._suggestion_provider = suggestion_provider
         self._suggestion_authorizer = suggestion_authorizer
+        if suggestion_provider is not None and not _valid_ref(suggestion_destination_id):
+            raise ValueError("suggestion destination must be explicitly configured")
+        self._suggestion_destination_id = suggestion_destination_id
         self._now = now or (lambda: datetime.now(timezone.utc))
 
     async def create_manual_draft(
@@ -450,6 +471,7 @@ class MappingService:
             if len(revisions) != 1 or not _matches_revision(
                 revisions[0], binding=binding, target_id=target_id,
                 method=MappingMethod.MANUAL, state=MappingState.DRAFT,
+                created_by=scope.subject,
             ):
                 raise MappingServiceError(MappingErrorCode.CONFLICT)
             return revisions[0]
@@ -468,6 +490,7 @@ class MappingService:
         if created is None or len(created) != 1 or not _matches_revision(
             created[0], binding=binding, target_id=target_id,
             method=MappingMethod.MANUAL, state=MappingState.DRAFT,
+            created_by=scope.subject,
         ):
             await self._release_create_request(reservation)
             raise MappingServiceError(MappingErrorCode.CONFLICT)
@@ -491,6 +514,27 @@ class MappingService:
             scope=scope, source_id=source_id, source_revision=source_revision,
             object_id=object_id, field_id=field_id, schema_fingerprint=schema_fingerprint,
         )
+        metadata = SuggestionMetadata(
+            schema_name=binding.schema_name,
+            object_name=binding.object_name,
+            object_type=binding.object_type,
+            field_name=binding.field_name,
+            native_type=binding.native_type,
+            nullable=binding.nullable,
+            schema_fingerprint=binding.schema_fingerprint,
+        )
+        metadata_fingerprint = _suggestion_input_fingerprint(metadata)
+        try:
+            envelope_size = _suggestion_envelope_size(
+                metadata, destination_id=self._suggestion_destination_id,
+                purpose=_SUGGESTION_PURPOSE, idempotency_key=request_id,
+            )
+        except (TypeError, ValueError):
+            await self._audit_suggestion_denial(
+                scope=scope, binding=binding, request_id=request_id,
+                reason_code="metadata_envelope_invalid",
+            )
+            raise MappingServiceError(MappingErrorCode.INVALID) from None
         if self._suggestion_authorizer is None:
             await self._audit_suggestion_denial(
                 scope=scope,
@@ -506,13 +550,18 @@ class MappingService:
                 source_revision=source_revision,
                 object_id=object_id,
                 field_id=field_id,
+                purpose=_SUGGESTION_PURPOSE,
+                destination_id=self._suggestion_destination_id,
+                metadata_fingerprint=metadata_fingerprint,
             )
         except Exception:
             suggestion_authorization = None
         if (
             not isinstance(suggestion_authorization, SuggestionAuthorization)
             or suggestion_authorization.allowed is not True
-            or suggestion_authorization.metadata_export_approved is not True
+            or suggestion_authorization.approved_purpose != _SUGGESTION_PURPOSE
+            or suggestion_authorization.approved_destination_id != self._suggestion_destination_id
+            or suggestion_authorization.approved_metadata_fingerprint != metadata_fingerprint
         ):
             await self._audit_suggestion_denial(
                 scope=scope,
@@ -527,16 +576,10 @@ class MappingService:
             )
             raise MappingServiceError(MappingErrorCode.DENIED)
         request = SuggestionRequest(
-            metadata=SuggestionMetadata(
-                schema_name=binding.schema_name,
-                object_name=binding.object_name,
-                object_type=binding.object_type,
-                field_name=binding.field_name,
-                native_type=binding.native_type,
-                nullable=binding.nullable,
-                schema_fingerprint=binding.schema_fingerprint,
-            ),
+            metadata=metadata,
             idempotency_key=request_id,
+            purpose=_SUGGESTION_PURPOSE,
+            destination_id=self._suggestion_destination_id,
         )
         request_fingerprint = _suggestion_request_fingerprint(
             tenant_id=scope.tenant_id,
@@ -545,7 +588,14 @@ class MappingService:
             object_id=object_id,
             field_id=field_id,
             metadata=request.metadata,
+            destination_id=request.destination_id,
+            purpose=request.purpose,
         )
+        if _suggestion_envelope_size(
+            request.metadata, destination_id=request.destination_id,
+            purpose=request.purpose, idempotency_key=request.idempotency_key,
+        ) != envelope_size:
+            raise MappingServiceError(MappingErrorCode.INVALID)
         reservation = await self._reserve_create_request(
             scope=scope,
             source_id=source_id,
@@ -558,9 +608,12 @@ class MappingService:
                 not _matches_revision(
                     row, binding=binding, target_id=row.target_id,
                     method=MappingMethod.AI_SUGGESTED, state=MappingState.SUGGESTED,
+                    created_by=scope.subject,
                 )
                 or not _valid_ref(row.provider_id) or not _valid_ref(row.model_id)
                 or not _valid_ref(row.suggestion_id)
+                or not _valid_ref(row.template_version)
+                or row.input_fingerprint != metadata_fingerprint
                 for row in revisions
             ):
                 raise MappingServiceError(MappingErrorCode.CONFLICT)
@@ -617,7 +670,8 @@ class MappingService:
         target_ids = [candidate.target_id for candidate in response.candidates]
         suggestion_ids = [candidate.suggestion_id for candidate in response.candidates]
         if (any(not _valid_ref(value) for value in target_ids + suggestion_ids)
-            or len(target_ids) != len(set(target_ids))):
+            or len(target_ids) != len(set(target_ids))
+            or len(suggestion_ids) != len(set(suggestion_ids))):
             await self._release_create_request(reservation)
             raise MappingServiceError(MappingErrorCode.INVALID)
         try:
@@ -659,12 +713,16 @@ class MappingService:
                 not _matches_revision(
                     created_row, binding=binding, target_id=expected.target_id,
                     method=MappingMethod.AI_SUGGESTED, state=MappingState.SUGGESTED,
+                    created_by=scope.subject,
                 )
                 or created_row.suggestion_id != expected.suggestion_id
                 or created_row.provider_id != response.provider_id
                 or created_row.model_id != response.model_id
+                or created_row.template_version != response.template_version
+                or created_row.input_fingerprint != input_fingerprint
                 for created_row, expected in zip(created, revisions, strict=True)
             )
+            or len({row.suggestion_id for row in created}) != len(created)
         ):
             await self._release_create_request(reservation)
             raise MappingServiceError(MappingErrorCode.CONFLICT)
@@ -873,6 +931,8 @@ class MappingService:
             or any(not isinstance(row, MappingSnapshot) for row in rows)
             or any(not isinstance(row.revision, MappingRevision) for row in rows)
             or any(not isinstance(row.state, MappingState) for row in rows)
+            or any(not _valid_initial_state(row.revision.method, row.revision.initial_state)
+                   for row in rows)
             or any(row.revision.tenant_id != scope.tenant_id for row in rows)
             or any(not _valid_ref(row.revision.mapping_id) for row in rows)
             or len({row.revision.mapping_id for row in rows}) != len(rows)
@@ -907,6 +967,7 @@ class MappingService:
                    or not _valid_ref(row.source_id) for row in rows)
             or any(not isinstance(row.method, MappingMethod) for row in rows)
             or any(not isinstance(row.initial_state, MappingState) for row in rows)
+            or any(not _valid_initial_state(row.method, row.initial_state) for row in rows)
             or any(not _valid_ref(row.target_id) for row in rows)
             or any(not isinstance(row.object_id, str) or not _OBJECT_ID.fullmatch(row.object_id) for row in rows)
             or any(not isinstance(row.field_id, str) or not _FIELD_ID.fullmatch(row.field_id) for row in rows)
@@ -980,6 +1041,7 @@ class MappingService:
                     binding.native_type,
                 )
             )
+            or type(binding.nullable) is not bool
         ):
             raise MappingServiceError(MappingErrorCode.INVALID)
         if binding.schema_fingerprint != schema_fingerprint:
@@ -1028,6 +1090,7 @@ class MappingService:
             or not isinstance(revision.revision, int) or revision.revision < 1
             or not isinstance(revision.method, MappingMethod)
             or not isinstance(revision.initial_state, MappingState)
+            or not _valid_initial_state(revision.method, revision.initial_state)
             or not _valid_ref(revision.created_by)
             or not isinstance(revision.created_at, datetime)):
             raise MappingServiceError(MappingErrorCode.PERSISTENCE_FAILED)
@@ -1064,6 +1127,7 @@ class MappingService:
                 source_id=source_id,
                 request_id=request_id,
                 request_fingerprint=request_fingerprint,
+                lease_seconds=_CREATE_RESERVATION_LEASE_SECONDS,
             )
         except Exception:
             raise MappingServiceError(MappingErrorCode.PERSISTENCE_FAILED) from None
@@ -1074,7 +1138,15 @@ class MappingService:
             or reservation.request_fingerprint != request_fingerprint):
             raise MappingServiceError(MappingErrorCode.DENIED)
         if reservation.state is CreateReservationState.ACQUIRED:
-            if not _valid_ref(reservation.reservation_token):
+            now = self._now()
+            expiry = reservation.lease_expires_at
+            if (not _valid_ref(reservation.reservation_token)
+                or not isinstance(now, datetime)
+                or now.tzinfo is None or now.utcoffset() != timedelta(0)
+                or not isinstance(expiry, datetime)
+                or expiry.tzinfo is None or expiry.utcoffset() != timedelta(0)
+                or expiry <= now
+                or expiry > now + timedelta(seconds=_CREATE_RESERVATION_LEASE_SECONDS)):
                 raise MappingServiceError(MappingErrorCode.PERSISTENCE_FAILED)
             return reservation
         if reservation.state is CreateReservationState.COMPLETED:
@@ -1208,6 +1280,7 @@ def _matches_revision(
     target_id: str,
     method: MappingMethod,
     state: MappingState,
+    created_by: str,
 ) -> bool:
     return (
         isinstance(row, MappingRevision)
@@ -1223,9 +1296,15 @@ def _matches_revision(
         and row.initial_state is state
         and row.revision == 1
         and row.parent_revision is None
-        and _valid_ref(row.created_by)
+        and row.created_by == created_by
+        and _valid_initial_state(row.method, row.initial_state)
         and isinstance(row.created_at, datetime)
     )
+
+
+def _valid_initial_state(method: MappingMethod, state: MappingState) -> bool:
+    return ((method is MappingMethod.MANUAL and state is MappingState.DRAFT)
+            or (method is MappingMethod.AI_SUGGESTED and state is MappingState.SUGGESTED))
 
 
 def _require_request_id(request_id: str) -> None:
@@ -1268,6 +1347,8 @@ def _suggestion_request_fingerprint(
     object_id: str,
     field_id: str,
     metadata: SuggestionMetadata,
+    destination_id: str,
+    purpose: str,
 ) -> str:
     return _request_fingerprint(
         "suggestion",
@@ -1277,4 +1358,34 @@ def _suggestion_request_fingerprint(
         object_id,
         field_id,
         _suggestion_input_fingerprint(metadata),
+        destination_id,
+        purpose,
     )
+
+
+def _suggestion_envelope_size(
+    metadata: SuggestionMetadata, *, destination_id: str, purpose: str,
+    idempotency_key: str,
+) -> int:
+    strings = (metadata.schema_name, metadata.object_name, metadata.object_type,
+               metadata.field_name, metadata.native_type, metadata.schema_fingerprint,
+               destination_id, purpose, idempotency_key)
+    if any(not isinstance(value, str) or len(value) > 256 for value in strings):
+        raise ValueError("suggestion metadata field exceeds limit")
+    envelope = json.dumps(
+        {"metadata": {
+            "schema_name": metadata.schema_name,
+            "object_name": metadata.object_name,
+            "object_type": metadata.object_type,
+            "field_name": metadata.field_name,
+            "native_type": metadata.native_type,
+            "nullable": metadata.nullable,
+            "schema_fingerprint": metadata.schema_fingerprint,
+        }, "purpose": purpose, "destination_id": destination_id,
+          "idempotency_key": idempotency_key,
+          "max_candidates": 10},
+        ensure_ascii=False, separators=(",", ":"),
+    ).encode("utf-8")
+    if len(envelope) > _MAX_SUGGESTION_ENVELOPE_BYTES:
+        raise ValueError("suggestion metadata envelope exceeds byte cap")
+    return len(envelope)
