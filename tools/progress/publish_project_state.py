@@ -281,6 +281,7 @@ def main():
     mission=paged("/issues/11/comments?per_page=100",token)
     rows=records(comments)
     progress,warnings=reconcile(scope,rows,get)
+    reconciliation_pending=bool(warnings)
     now=ms()
     old=(previous.get("state") or {}).get("telemetry",{})
     progress_at=now
@@ -314,7 +315,7 @@ def main():
              "openIssues":sum(i["state"]=="open" and not i.get("pull_request") for i in issues),"openPRs":sum(i["state"]=="open" and bool(i.get("pull_request")) for i in issues)}
     mi=inv.get("main") or {}
     telemetry={"progress":progress,"queue":queue(scope,progress,workers,activity,now),"registry":registry,"activity":activity,**inv,
-               "observedAt":now,"timestamps":{"scope":now,"progress":progress_at,"records":now,"activity":now,**{k:v["observedAt"] for k,v in inv.items() if v}},
+               "observedAt":now,"progressReconciliationPending":reconciliation_pending,"timestamps":{"scope":now,"progress":progress_at,"records":now,"activity":now,**{k:v["observedAt"] for k,v in inv.items() if v}},
                "errors":warnings}
     sdk=next((r for r in registry["sdk"] if r.get("tool","").lower()=="flutter"),None)
     if sdk and sdk.get("latest_reported"):
