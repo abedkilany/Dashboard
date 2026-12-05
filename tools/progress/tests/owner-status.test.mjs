@@ -1,7 +1,7 @@
 // Authored only. NOT_RUN; manual owner authorization is required for execution.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {missionStatusLabel, statusLabel} from "../../../docs/progress/owner-view.js";
+import {missionStatusLabel, statusLabel, ownerModel} from "../../../docs/progress/owner-view.js";
 import {parseOwnerRequests} from "../../../docs/progress/report-records.js";
 import {mergeRequests} from "../../../docs/progress/owner-inbox.js";
 
@@ -50,3 +50,8 @@ test("decision parser rejects malformed and external comment evidence", () => {
   const malformed=comment(request("open","not-a-timestamp"),{id:6});
   assert.deepEqual(parseOwnerRequests([external,malformed]),[]);
 });
+
+ test("active phase comes from central mission route, not P01",()=>{
+ const s={telemetry:{progress:{phases:[{id:"P01",total:100,implemented:100},{id:"P02",total:130,implemented:75}]},activity:{mission:{id:"W02",active_phase_ids:["P02","P07"]}},queue:{tasks:[{id:"P01-T01",phase_id:"P01"},{id:"P02-T01",phase_id:"P02"},{id:"P07-T01",phase_id:"P07"}]}}};
+ const m=ownerModel(s);assert.equal(m.phase.id,"P02");assert.deepEqual(m.tasks.map(x=>x.id),["P02-T01","P07-T01"]);
+ });
