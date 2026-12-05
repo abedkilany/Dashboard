@@ -3,10 +3,10 @@
 **Revision context:** source-reviewed connector implementation target
 `85513aa6dfc1a9f7f1103bbf67915a67c1b1f112` on `integration/w02-connectors`.
 This inventory revision is a documentation-only follow-on. W02 synthetic
-authoring only. All connector test execution,
-test discovery, database/container operations, builds, lint/typechecks, benchmarks,
-and CI remain **NOT_RUN**. The inventory is based on source review, not a test
-runner or collection command. These files do not establish engine or driver support.
+authoring only. All connector test execution, test discovery, database/container
+operations, builds, lint/typechecks, benchmarks, and CI remain **NOT_RUN**. The
+inventory is based on source review, not a test runner or collection command.
+These files do not establish engine or driver support.
 
 The connector overview and extension rules are documented in
 [`README.md`](README.md) and [`adding-an-adapter.md`](adding-an-adapter.md).
@@ -19,7 +19,7 @@ The connector overview and extension rules are documented in
 | [`tests/connectors/test_source_lifecycle.py`](../../tests/connectors/test_source_lifecycle.py) | Tenant-qualified repository keys (including identical source IDs in different tenants); cross-tenant denial; authorized bind/rotation and fail-closed denied or unavailable credential authorization before mutation; revision-aware CAS conflicts; atomic sanitized mutation/audit behavior; audit records exclude credential references. | NOT_RUN |
 | [`tests/connectors/test_postgresql.py`](../../tests/connectors/test_postgresql.py) | Fake-resolver/connection normalized metadata and structured row reads; schema-grant and exact-object discovery authorization; parameterized metadata selection; logical/native type and relation capability fields; bound values and identifier allowlists; raw SQL rejection; tenant/source/revision-bound credential resolution; foreign/revoked scope denial before resolution/open; stale revision denial before open; read-only transaction; deterministic key ordering and bounded paging; row/byte/deadline/concurrency ceilings; cancellation/close; sanitized driver/secret errors. | NOT_RUN |
 | [`tests/connectors/test_sqlserver.py`](../../tests/connectors/test_sqlserver.py) | Typed fake-session row reads and normalized metadata discovery; bound values and identifier allowlists; raw SQL rejection; deterministic paging; schema/exact-object discovery grants; unsupported relations; row/byte/deadline/pool bounds; cancellation/close; stable errors and capability declarations. | NOT_RUN |
-| [`tests/connectors/test_sqlserver_provider.py`](../../tests/connectors/test_sqlserver_provider.py) | Tenant/source/revision-bound credential authorization; cross-tenant and stale-revision denial before connection; TLS/read-only connection properties; scoped SELECT, broad/unapproved SELECT, server escalation and metadata-scope checks; exact-object metadata grants; metadata-only access; incremental byte bounds; in-flight cancellation; bounded connect timeout and late-connection cleanup. | NOT_RUN |
+| [`tests/connectors/test_sqlserver_provider.py`](../../tests/connectors/test_sqlserver_provider.py) | Tenant/source/revision-bound credential authorization; cross-tenant and stale-revision denial before connection; TLS/read-only connection properties; scoped SELECT, broad/unapproved SELECT, server escalation and metadata-scope checks; exact-object metadata grants; metadata-only access; incremental byte bounds; in-flight cancellation; bounded connect timeout; slot retention through late close, verifier timeout, and delayed fetch completion. | NOT_RUN |
 | [`tests/connectors/test_sqlserver_adversarial.py`](../../tests/connectors/test_sqlserver_adversarial.py) | Synthetic permission-denial mapping, cross-tenant configuration denial before persistence/audit, injection-shaped values bound as data, wrong schema/object and unsupported-capability denial, one-over row/byte limits, timeout/cancellation cleanup. | NOT_RUN |
 
 The PostgreSQL adapter regression cases use in-memory fake resolver, credential
