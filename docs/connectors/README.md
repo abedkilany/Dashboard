@@ -19,6 +19,28 @@ references. Application composition must authorize every source and page using
 verified identity and current tenant membership. Adapters receive structured,
 trusted requests; they do not expose arbitrary client SQL.
 
+Credential authorization uses two server-owned boundaries in
+[`tenant_authorization.py`](../../src/dashboard_api/security/tenant_authorization.py):
+`CredentialReferenceAuthorizer.is_authorized` checks the current tenant scope,
+source, opaque reference, and revocation state for `BIND` (create/rotation) or
+`RESOLVE` use. A source operation resolves credentials through
+`AuthorizedSecretResolver.resolve_for_source(scope, source_id,
+source_revision, secret_ref)`. Its implementation must recheck current
+membership, tenant ownership, source revision, credential binding, and
+revocation before returning material. Resolving by reference alone is
+forbidden; failures deny access before any database connection opens.
+
+[`SourceConfigurationRepository`](../../src/dashboard_api/connectors/source_lifecycle.py)
+uses tenant-qualified reads and writes. Source IDs are unique only within a
+tenant. Create and revision-checked update/rotation/delete operations include
+their sanitized audit event in the same transaction. Updates compare the
+expected revision and fail with a conflict if another mutation won; audit
+events contain tenant, source, actor, action, and revision, never a credential
+reference or secret. The repository, credential authorizer, secret resolver,
+and trusted authentication/membership composition are interfaces, not a
+production persistence or identity provider. Production wiring must implement
+their guarantees and revalidate current authorization on each source operation.
+
 ## Adapters and status
 
 - [PostgreSQL adapter](../../src/dashboard_api/connectors/postgresql.py):
@@ -34,6 +56,9 @@ trusted requests; they do not expose arbitrary client SQL.
 
 These boundaries have authored synthetic fake-provider tests, but those tests
 remain **NOT_RUN**. They do not prove live database or driver compatibility.
+Lifecycle tests model tenant-qualified storage, denied/revoked credential
+references, revision conflicts, and same-transaction audit behavior in memory;
+they do not prove a production repository transaction or secret-manager policy.
 
 ## Extending and reviewing
 

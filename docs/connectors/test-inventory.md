@@ -13,16 +13,19 @@ The connector overview and extension rules are documented in
 | File | Behavior covered by authored source | Execution |
 |---|---|---|
 | [`tests/connectors/test_contract.py`](../../tests/connectors/test_contract.py) | Connector contract version compatibility; read-only secret references; hard limit boundaries and result accounting; bounded pool settings; missing/unknown capabilities; stable normalized errors; async cancellation signal. | NOT_RUN |
-| [`tests/connectors/test_source_lifecycle.py`](../../tests/connectors/test_source_lifecycle.py) | Synthetic tenant ownership, cross-tenant denial, source CRUD and secret rotation boundaries, and audit records that exclude secret references. | NOT_RUN |
+| [`tests/connectors/test_source_lifecycle.py`](../../tests/connectors/test_source_lifecycle.py) | Tenant-qualified repository keys (including identical source IDs in different tenants); cross-tenant denial; authorized bind/rotation and fail-closed denied or unavailable credential authorization before mutation; revision-aware CAS conflicts; atomic sanitized mutation/audit behavior; audit records exclude credential references. | NOT_RUN |
 | [`tests/connectors/test_postgresql.py`](../../tests/connectors/test_postgresql.py) | Fake-resolver/connection metadata and structured row reads; bound values and identifier allowlists; raw SQL and unsupported request rejection; read-only transaction; deterministic key ordering and bounded paging; row/byte/deadline/concurrency ceilings; cancellation/close; sanitized driver/secret errors and source-reference isolation. | NOT_RUN |
 | [`tests/connectors/test_sqlserver.py`](../../tests/connectors/test_sqlserver.py) | Fake-session row reads and metadata discovery; bound values and identifier allowlists; raw SQL rejection; deterministic paging; row/byte/deadline/pool bounds; cancellation/close; stable normalized errors and capability declarations. | NOT_RUN |
 | [`tests/connectors/test_sqlserver_adversarial.py`](../../tests/connectors/test_sqlserver_adversarial.py) | Synthetic permission-denial mapping, cross-tenant configuration denial before persistence/audit, injection-shaped values bound as data, wrong schema/object and unsupported-capability denial, one-over row/byte limits, timeout/cancellation cleanup. | NOT_RUN |
 
 The PostgreSQL adapter regression cases use in-memory fake resolver, connection,
 and cursor boundaries. SQL fixtures are provisioning artifacts only and are not
-invoked by these tests. Source tenant authorization and audit behavior is covered
-at the lifecycle policy boundary; adapter operations accept an already selected
-`SourceIdentity` and do not perform tenant authorization themselves.
+invoked by these tests. Lifecycle policy tests cover tenant-qualified source
+authorization and audit contracts. Production repository and secret-manager
+implementations are not present: durable CAS transactions, current membership
+checks, credential ownership/revocation, and atomic secret resolution remain
+production wiring requirements. Do not infer those guarantees from the
+in-memory fake repository or fake resolver.
 
 The PostgreSQL row-read suite also covers the global row-ceiling probe: an extra
 source row beyond `max_rows` produces an explicit limit error rather than a

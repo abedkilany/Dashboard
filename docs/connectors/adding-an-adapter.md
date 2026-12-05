@@ -57,6 +57,38 @@ audit events. Recheck authorization for every page/request; a page token is not
 an authorization grant. Keep source configuration repositories tenant scoped
 and return indistinguishable not-found outcomes for another tenant's source.
 
+The source lifecycle requires a trusted
+[`CredentialReferenceAuthorizer`](../../src/dashboard_api/security/tenant_authorization.py).
+`CredentialAction.BIND` is used when a reference is first attached or rotated;
+an unauthorized or revoked reference fails before any repository mutation.
+`CredentialAction.RESOLVE` is reserved for connector use. A source operation
+must call `AuthorizedSecretResolver.resolve_for_source` with the verified
+`TenantScope`, source ID, current source revision, and opaque reference. The
+resolver must revalidate current subject membership, source ownership and
+revision, credential-to-source binding, and revocation before reading secret
+material. It must fail closed before opening a source connection and must
+never resolve an opaque reference without tenant/source context.
+
+The repository contract takes `tenant_id` on every read and mutation. Create
+uniqueness is the pair `(tenant_id, source_id)`, so different tenants may use
+the same source ID without sharing records. `create_with_audit` commits the
+configuration and sanitized creation event together. `mutate_with_audit`
+compares `expected_revision`, applies the replacement or deletion, and appends
+the corresponding audit event in the same transaction. A stale revision
+returns a conflict without a partial write or audit event. A concrete
+repository must implement these operations transactionally; a separate
+best-effort audit append is not equivalent. Audit events include tenant,
+source, actor, action, and revision only.
+
+These are policy and protocol contracts. This repository does not yet provide
+production authentication/membership wiring, a durable tenant-qualified
+repository, transactional audit storage, credential ownership/revocation
+store, or a production secret resolver. A production composition root must
+construct scope only from verified identity and current membership, and its
+implementations must enforce the contracts rather than relying on adapter
+callers to remember authorization. Synthetic regression tests are authored
+for these boundaries and remain **NOT_RUN**.
+
 Use a database principal that can only read the approved database, schemas,
 tables/views, and metadata. Do not grant ownership, DDL, DML, procedure
 execution, role administration, or broad catalog access unless a separately

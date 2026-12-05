@@ -48,9 +48,14 @@ size, overflow, acquisition timeout, and per-source/per-tenant quotas.
 
 ## Required provider and deployment behavior
 
-- Resolve `SourceIdentity.secret_ref` through the approved server-side secret
-  provider. Never accept, log, or persist a password or connection string in
-  source configuration, audit, or public errors.
+- Resolve `SourceIdentity.secret_ref` only through
+  `AuthorizedSecretResolver.resolve_for_source`, with the verified
+  `TenantScope`, tenant-owned source ID, current configuration revision, and
+  opaque reference. The resolver must recheck current membership, source
+  ownership/revision, credential binding, and revocation before returning
+  material. Never resolve by reference alone, or accept, log, or persist a
+  password or connection string in source configuration, audit, or public
+  errors. A failed check must happen before provider acquisition.
 - Connect with an actual least-privilege database principal granted only
   `SELECT` on the approved schemas/objects. Do not use ownership, admin roles,
   broad reader roles, write/DDL/execute grants, or impersonation rights.
@@ -88,6 +93,16 @@ Review the pyodbc project license, Microsoft's separately licensed driver
 terms, and all transitive/native component notices with legal/lead before any
 bundling or redistribution. See the [compatibility matrix](compatibility-matrix.md)
 for reference links and review gates.
+
+The resolver and credential authorizer are protocol boundaries, not a concrete
+secret manager. Production composition must build `TenantScope` from verified
+identity and current membership, provide a durable tenant-qualified source
+repository, and atomically revalidate the current source revision and credential
+binding before resolving. The provider must not rely on its caller to have
+checked a secret reference earlier; a stale or revoked scope/reference must
+fail closed before connection acquisition. No durable repository, membership
+adapter, credential ownership store, or secret-manager implementation is
+claimed by this adapter documentation.
 
 ## Version status and evidence
 
