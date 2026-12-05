@@ -81,6 +81,7 @@ class FakeCursor:
         self.schema_view_definition = schema_view_definition
         self.object_view_definition = object_view_definition
         self.schema_grant_allowed = True
+        self.object_metadata_grant_allowed = False
         self.query = ""
         self.closed = False
         self.executions = 0
@@ -111,7 +112,7 @@ class FakeCursor:
             if "'SCHEMA')" in self.query and self.schema_view_definition:
                 return None
             if "object permission" in self.query and self.object_view_definition:
-                return None if self.schema_grant_allowed else ("VIEW DEFINITION",)
+                return None if self.schema_grant_allowed or self.object_metadata_grant_allowed else ("VIEW DEFINITION",)
             if self.unapproved_select and "SELECT outside approved objects" in self.query:
                 return ("SELECT",)
             allowed = {"CONNECT", "SELECT"}
@@ -179,6 +180,7 @@ def make_provider(
     connect=None,
     readable_objects: frozenset[tuple[str, str]] | None = None,
     discoverable_schemas: frozenset[str] | None = None,
+    discoverable_objects: frozenset[tuple[str, str]] | None = None,
 ) -> tuple[OdbcSqlServerSessionProvider, FakeAuthorizer, FakeSecrets, FakeConnection, list[str]]:
     selected_authorizer = authorizer or FakeAuthorizer()
     selected_secrets = secrets or FakeSecrets()
@@ -186,7 +188,11 @@ def make_provider(
     configured_schemas = (
         frozenset({"sales"}) if discoverable_schemas is None else discoverable_schemas
     )
+    configured_objects = frozenset() if discoverable_objects is None else discoverable_objects
     selected_connection.cursor_value.schema_grant_allowed = "sales" in configured_schemas
+    selected_connection.cursor_value.object_metadata_grant_allowed = (
+        ("sales", "order_history") in configured_objects
+    )
     connection_strings: list[str] = []
 
     def dbapi_connect(connection_string: str, **kwargs: Any) -> FakeConnection:
@@ -204,6 +210,7 @@ def make_provider(
                 else readable_objects
             ),
             discoverable_schemas=configured_schemas,
+            discoverable_objects=configured_objects,
         )},
         secret_resolver=selected_secrets,
         credential_authorizer=selected_authorizer,
@@ -513,6 +520,51 @@ def test_inherited_object_metadata_permission_is_allowed_inside_discovery_schema
         await session.close(timeout_seconds=1)
 
     run(open_close())
+    assert connection.closed
+
+
+def test_exact_object_metadata_grant_allows_discovery_without_schema_wide_access() -> None:
+    connection = FakeConnection(object_view_definition=True)
+    provider, _, _, _, _ = make_provider(
+        connection=connection,
+        readable_objects=frozenset(),
+        discoverable_schemas=frozenset(),
+        discoverable_objects=frozenset({("sales", "order_history")}),
+    )
+
+    async def open_close() -> None:
+        session = await provider.open(
+            SOURCE,
+            scope=SCOPE,
+            source_revision=7,
+            pool=PoolConfig(max_concurrency=1),
+            acquire_timeout_seconds=1,
+        )
+        await session.close(timeout_seconds=1)
+
+    run(open_close())
+    assert connection.closed
+
+
+def test_object_metadata_grant_is_denied_for_an_unlisted_object() -> None:
+    connection = FakeConnection(object_view_definition=True)
+    provider, _, _, _, _ = make_provider(
+        connection=connection,
+        readable_objects=frozenset(),
+        discoverable_schemas=frozenset(),
+        discoverable_objects=frozenset(),
+    )
+
+    with pytest.raises(ConnectorError) as denied:
+        run(provider.open(
+            SOURCE,
+            scope=SCOPE,
+            source_revision=7,
+            pool=PoolConfig(max_concurrency=1),
+            acquire_timeout_seconds=1,
+        ))
+
+    assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
     assert connection.closed
 
 

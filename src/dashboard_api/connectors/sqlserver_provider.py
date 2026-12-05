@@ -39,6 +39,7 @@ class SqlServerEndpoint:
     port: int = 1433
     readable_objects: frozenset[tuple[str, str]] = frozenset()
     discoverable_schemas: frozenset[str] = frozenset()
+    discoverable_objects: frozenset[tuple[str, str]] = frozenset()
 
     def __post_init__(self) -> None:
         if not self.server or any(ch in self.server for ch in "{};\x00"):
@@ -53,6 +54,8 @@ class SqlServerEndpoint:
             raise ValueError("read-only object grant list is too large")
         if len(self.discoverable_schemas) > 256:
             raise ValueError("metadata schema grant list is too large")
+        if len(self.discoverable_objects) > 256:
+            raise ValueError("metadata object grant list is too large")
         for schema_name, object_name in self.readable_objects:
             if not schema_name or not object_name or any(
                 ch in schema_name + object_name for ch in ";\x00"
@@ -60,6 +63,11 @@ class SqlServerEndpoint:
                 raise ValueError("invalid read-only object grant")
         if any(not schema_name or any(ch in schema_name for ch in ";\x00") for schema_name in self.discoverable_schemas):
             raise ValueError("invalid metadata schema grant")
+        for schema_name, object_name in self.discoverable_objects:
+            if not schema_name or not object_name or any(
+                ch in schema_name + object_name for ch in ";\x00"
+            ):
+                raise ValueError("invalid metadata object grant")
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,6 +243,7 @@ class OdbcSqlServerSessionProvider:
                     verification_timeout,
                     endpoint.readable_objects,
                     endpoint.discoverable_schemas,
+                    endpoint.discoverable_objects,
                 ),
                 timeout=verification_timeout,
             )
@@ -427,6 +436,7 @@ def _verify_read_only_principal(
     timeout_seconds: float,
     readable_objects: frozenset[tuple[str, str]],
     discoverable_schemas: frozenset[str],
+    discoverable_objects: frozenset[tuple[str, str]],
 ) -> None:
     """Require a constrained SQL Server reader identity before returning it.
 
@@ -479,14 +489,31 @@ def _verify_read_only_principal(
             approved_schemas_cte = (
                 "SELECT CAST(NULL AS sysname) AS schema_name WHERE 1 = 0"
             )
+        metadata_object_values = ", ".join("(?, ?)" for _ in discoverable_objects)
+        if metadata_object_values:
+            discoverable_objects_cte = (
+                "SELECT schema_name, object_name FROM (VALUES "
+                + metadata_object_values
+                + ") AS configured(schema_name, object_name)"
+            )
+        else:
+            discoverable_objects_cte = (
+                "SELECT CAST(NULL AS sysname) AS schema_name, "
+                "CAST(NULL AS sysname) AS object_name WHERE 1 = 0"
+            )
         approved_parameters = tuple(
             value
             for schema_name, object_name in sorted(readable_objects)
             for value in (schema_name, object_name)
-        ) + tuple(sorted(discoverable_schemas))
+        ) + tuple(sorted(discoverable_schemas)) + tuple(
+            value
+            for schema_name, object_name in sorted(discoverable_objects)
+            for value in (schema_name, object_name)
+        )
         cursor.execute(
             "WITH approved_objects AS (" + approved_objects_cte + "), "
-            "approved_schemas AS (" + approved_schemas_cte + ") "
+            "approved_schemas AS (" + approved_schemas_cte + "), "
+            "discoverable_objects AS (" + discoverable_objects_cte + ") "
             "SELECT TOP (1) violation FROM ("
             "SELECT 'server permission' AS violation "
             "FROM sys.fn_my_permissions(NULL, 'SERVER') "
@@ -509,9 +536,13 @@ def _verify_read_only_principal(
             ") AS perm "
             "LEFT JOIN approved_schemas AS metadata_scope "
             "ON metadata_scope.schema_name = object_schema.name "
+            "LEFT JOIN discoverable_objects AS object_metadata_scope "
+            "ON object_metadata_scope.schema_name = object_schema.name "
+            "AND object_metadata_scope.object_name = obj.name "
             "WHERE UPPER(perm.permission_name) NOT IN ('CONNECT', 'SELECT', 'VIEW DEFINITION') "
             "OR (UPPER(perm.permission_name) = 'VIEW DEFINITION' "
-            "AND metadata_scope.schema_name IS NULL) "
+            "AND metadata_scope.schema_name IS NULL "
+            "AND object_metadata_scope.schema_name IS NULL) "
             "UNION ALL SELECT 'SELECT outside approved objects' "
             "FROM sys.objects AS obj "
             "JOIN sys.schemas AS sch ON sch.schema_id = obj.schema_id "

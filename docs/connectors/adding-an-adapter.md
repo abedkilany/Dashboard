@@ -10,12 +10,13 @@ test is not an engine support claim.
 The shared contract is versioned by
 [`CONNECTOR_CONTRACT_VERSION`](../../src/dashboard_api/connectors/contract.py)
 (currently `1.0`). Adapters declare their contract version and implement an
-async page-read operation that receives a `SourceIdentity`, a trusted structured
-request, a page token, and `ConnectorLimits`. The protocol currently reserves a
-string slot for the request; adapter-specific implementations may parse a
-versioned structured shape inside that boundary. That value is internal input
-from trusted server logic. It is never an API for clients to submit arbitrary
-SQL text.
+async page-read operation that receives a `SourceIdentity`, a trusted
+`TenantScope`, the current positive source revision, a typed `ConnectorRequest`,
+a page token, and `ConnectorLimits`. `ConnectorRequest` is a Pydantic model
+base; each adapter defines a narrow typed request, while shared
+`MetadataDiscoveryRequest` uses the normalized metadata contract. There is no
+string SQL slot. Requests come from trusted server logic and must never become
+an API for clients to submit SQL text.
 
 The compatibility helper accepts the current major version and compatible
 minor versions (`1.x`). Reject malformed versions and unsupported major
@@ -53,9 +54,12 @@ derive the tenant from trusted authorization context and authorize the source
 configuration before dispatching an adapter operation. The
 [`source lifecycle policy`](../../src/dashboard_api/connectors/source_lifecycle.py)
 associates configurations with tenant IDs and omits secret references from
-audit events. Recheck authorization for every page/request; a page token is not
-an authorization grant. Keep source configuration repositories tenant scoped
-and return indistinguishable not-found outcomes for another tenant's source.
+audit events. Pass the tenant scope and current source revision on every
+adapter operation; providers must authorize the reference and atomically
+revalidate the tenant/source/revision binding before resolution. Recheck
+authorization for every page/request; a page token is not an authorization
+grant. Keep source configuration repositories tenant scoped and return
+indistinguishable not-found outcomes for another tenant's source.
 
 The source lifecycle requires a trusted
 [`CredentialReferenceAuthorizer`](../../src/dashboard_api/security/tenant_authorization.py).
@@ -118,10 +122,12 @@ fields are explicit. For every row read:
    a partial result as a complete one.
 
 Metadata discovery must use a fixed metadata query and allowlisted scope. It
-must not sample source rows. PostgreSQL's structured request and information
-schema query are in the adapter module; SQL Server's JSON request/parser and
-identifier builder are in `sqlserver.py`. These implementation files are
-examples under review, not a promise of equivalent engine behavior.
+must not sample source rows. Return normalized column/object identity, native
+and logical types, nullability, supported object kinds, and row-query
+capability. Use the same page token and row/byte limits as other reads.
+PostgreSQL and SQL Server implement the shared typed metadata request and
+bounded page contract in their adapter modules. These implementation files
+are source-reviewed examples, not a promise of equivalent engine behavior.
 
 ## Limits, pooling, cancellation, and errors
 

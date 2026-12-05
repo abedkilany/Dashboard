@@ -92,12 +92,14 @@ def make_adapter(
     *,
     pool: PoolConfig | None = None,
     allowed_discovery_schemas: frozenset[str] = frozenset(),
+    allowed_discovery_objects: frozenset[tuple[str, str]] = frozenset(),
 ) -> SqlServerAdapter:
     return SqlServerAdapter(
         sessions=FakeSessions(session),
         allowed_objects={("sales", "orders"): frozenset({"order_id", "amount", "region"})},
         primary_keys={("sales", "orders"): "order_id"},
         allowed_discovery_schemas=allowed_discovery_schemas,
+        allowed_discovery_objects=allowed_discovery_objects,
         pool=pool,
     )
 
@@ -390,3 +392,38 @@ def test_schema_wide_discovery_requires_explicit_grant_and_pages_unsupported_rel
     assert page.rows[0]["object_type"] == "view"
     assert page.rows[0]["logical_type"] == "uuid"
     assert page.rows[0]["row_query_supported"] is False
+
+
+def test_exact_object_metadata_grant_is_independent_of_row_read_allowlist() -> None:
+    history = FakeSession([{
+        "schema_name": "sales", "object_name": "order_history", "object_type": "table",
+        "column_name": "event_id", "native_type": "bigint", "nullable": False,
+        "ordinal_position": 1,
+    }])
+    adapter = make_adapter(
+        history,
+        allowed_discovery_objects=frozenset({("sales", "order_history")}),
+    )
+    result = run(adapter.read_page(
+        source(),
+        scope=SCOPE,
+        source_revision=SOURCE_REVISION,
+        query=MetadataDiscoveryRequest(schema_name="sales", object_name="order_history"),
+        page_token=None,
+        limits=ConnectorLimits(),
+    ))
+    assert result.rows[0]["row_query_supported"] is False
+    assert result.rows[0]["object_name"] == "order_history"
+
+    denied_session = FakeSession()
+    denied = make_adapter(denied_session)
+    with pytest.raises(ConnectorError):
+        run(denied.read_page(
+            source(),
+            scope=SCOPE,
+            source_revision=SOURCE_REVISION,
+            query=MetadataDiscoveryRequest(schema_name="sales", object_name="customer_history"),
+            page_token=None,
+            limits=ConnectorLimits(),
+        ))
+    assert denied_session.statement is None

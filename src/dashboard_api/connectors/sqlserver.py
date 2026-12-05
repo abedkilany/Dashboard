@@ -124,6 +124,7 @@ class SqlServerAdapter:
         allowed_objects: Mapping[tuple[str, str], frozenset[str]],
         primary_keys: Mapping[tuple[str, str], str],
         allowed_discovery_schemas: frozenset[str] = frozenset(),
+        allowed_discovery_objects: frozenset[tuple[str, str]] = frozenset(),
         pool: PoolConfig | None = None,
     ) -> None:
         normalized: dict[tuple[str, str], frozenset[str]] = {}
@@ -137,6 +138,10 @@ class SqlServerAdapter:
         for schema in allowed_discovery_schemas:
             _validate_identifier(schema)
         self._allowed_discovery_schemas = frozenset(allowed_discovery_schemas)
+        for schema, object_name in allowed_discovery_objects:
+            _validate_identifier(schema)
+            _validate_identifier(object_name)
+        self._allowed_discovery_objects = frozenset(allowed_discovery_objects)
         self._primary_keys = dict(primary_keys)
         for key, primary_key in self._primary_keys.items():
             _validate_identifier(primary_key)
@@ -272,7 +277,10 @@ class SqlServerAdapter:
         if object_name is not None:
             _validate_identifier_or_error(object_name)
         schema_grant = schema_name in self._allowed_discovery_schemas
-        object_grant = object_name is not None and (schema_name, object_name) in self._allowed_objects
+        object_grant = object_name is not None and (
+            (schema_name, object_name) in self._allowed_objects
+            or (schema_name, object_name) in self._allowed_discovery_objects
+        )
         if not schema_grant and not object_grant:
             raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
         offset = _decode_page_token(page_token, max_rows=limits.max_rows)
