@@ -13,7 +13,7 @@ REF = re.compile(r"^integration/[A-Za-z0-9][A-Za-z0-9._/-]*$")
 NOTE = re.compile(r"^" + re.escape(WEB) + r"issues/(\d+)#issuecomment-(\d+)$")
 REPORTING = {".github/workflows/owner-inbox.yml", "tools/progress/publish_owner_inbox.py",
              "tools/progress/publish_project_state.py", "tools/progress/tests/test_owner_inbox_publisher.py",
-             "tools/progress/tests/test_project_state_publisher.py"}
+             "tools/progress/tests/test_project_state_publisher.py", "tools/progress/tests/test_mission_team.py"}
 EXT = {".py", ".dart", ".js", ".mjs", ".ts", ".tsx", ".sql", ".java", ".kt", ".swift", ".go", ".rs", ".cpp", ".c", ".h"}
 TEXT = EXT | {".md", ".json", ".yaml", ".yml", ".toml", ".ini", ".txt", ".html", ".css", ".arb", ".lock"}
 
@@ -205,9 +205,45 @@ def inventory(sha, get, prior=None):
     return out
 
 
+def mission_state(rows, now):
+    """Explicit mission activation governs the active roster; older clouds are history."""
+    checkpoints=sorted((r for r in rows if r.get("type")=="manager_checkpoint"),
+                       key=lambda r:timestamp(r["timestamp_utc"]))
+    current=None
+    for r in checkpoints:
+        name=r.get("mission") or r.get("scope_id")
+        if isinstance(name,str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}",name) and name!="DASHBOARD-DEV-v1":
+            if not current or current["id"]!=name:
+                current={"id":name,"activated_at":r["timestamp_utc"],"checkpoint":r,"expected_workers":3}
+            else:
+                current["checkpoint"]=r
+        elif current and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"]):
+            current["checkpoint"]=r
+    if not current:
+        return None
+    scoped=[r for r in rows if r.get("type")=="worker" and r.get("scope_id")==current["id"]
+            and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])]
+    # Task totals describe recorded assignments, not a fixed completion denominator.
+    assignments=latest(scoped,"worker","task_id")
+    terminal={"delivered","reviewed","completed"}
+    cp=current.pop("checkpoint")
+    current.update({"checkpoint_status":cp.get("status","unknown"),"at":cp["timestamp_utc"],
+                    "evidence":cp.get("evidence"),"registered":len(assignments),
+                    "delivered":sum(r.get("status") in terminal for r in assignments.values()),
+                    "tasks":[{"id":r["task_id"],"status":r.get("status"),"worker_id":r.get("worker_id"),
+                              "at":r["timestamp_utc"],"evidence":r.get("evidence")}
+                             for r in assignments.values()],
+                    "blockers":cp.get("blockers",[]) if isinstance(cp.get("blockers"),list) else [],
+                    "integration_ref":cp.get("integration_ref"),"integration_sha":cp.get("integration_sha"),
+                    "fresh":0<=now-int(timestamp(cp["timestamp_utc"])*1000)<=7200000})
+    return current
+
+
 def team(rows, mission, progress, now):
-    allowed={"worker_id","task_id","status","timestamp_utc","assigned_at_utc","delivered_at_utc","evidence"}
-    workers=[{k:v for k,v in r.items() if k in allowed} for r in latest(rows,"worker","worker_id").values()]
+    allowed={"scope_id","worker_id","task_id","status","timestamp_utc","assigned_at_utc","delivered_at_utc","evidence"}
+    current=mission_state(rows,now)
+    scoped=[r for r in rows if r.get("scope_id")==current["id"] and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"])] if current else rows
+    workers=[{k:v for k,v in r.items() if k in allowed} for r in latest(scoped,"worker","worker_id").values()]
     events=[{k:v for k,v in r.items() if k in allowed} for r in rows if r.get("type")=="worker"]
     cp=None
     for c in sorted(mission,key=lambda x:x.get("created_at","")):
@@ -227,9 +263,17 @@ def team(rows, mission, progress, now):
               and progress["phases"][0]["implemented"]==progress["phases"][0]["total"]
               and len(workers)==3 and all(w["status"] in ("delivered","reviewed") for w in workers)):
             cp={"task_id":None,"status":"cleared","at":int(at*1000),"url":c["html_url"]}
+    if current:
+        terminal={"completed","cleared","delivered","awaiting_lead_review","ready_for_lead_review","final_delivery","final_delivered"}
+        status=current["checkpoint_status"]
+        cp={"task_id":current["id"] if status not in terminal else None,
+            "status":"cleared" if status in terminal else "active" if current["fresh"] else "expired",
+            "at":int(timestamp(current["at"])*1000),"url":current["evidence"]}
+        if status in ("blocked","paused"):
+            cp["status"]=status
     if cp and cp["status"]=="active" and now-cp["at"]>7200000:
         cp={**cp,"task_id":None,"status":"expired"}
-    return workers,events,{"managerCheckpoint":cp,"currentTaskId":cp["task_id"] if cp and cp["status"]=="active" else None}
+    return workers,events,{"managerCheckpoint":cp,"currentTaskId":cp["task_id"] if cp and cp["status"]=="active" else None,"mission":current}
 
 
 def queue(scope, progress, workers, activity, now):
