@@ -88,9 +88,11 @@ class CatalogDiscovery:
         if items != ordered or len({(item.schema_name, item.object_name) for item in items}) != len(items):
             raise ConnectorError(ConnectorErrorCode.INTERNAL)
         # IDs are handles only; adding authorized scope makes them non-portable
-        # across tenants, sources, or source revisions. The adapter rechecks its
-        # grant on each page; numeric offset tokens are not signed and do not
-        # attest dynamic revocation between calls (DEBT-04 remains open).
+        # across tenants, sources, or source revisions. PostgreSQL rechecks
+        # credential authorization per operation, but metadata grants are
+        # constructor/config snapshots and dynamic revocation is not enforced
+        # uniformly. Numeric offset tokens are unsigned and do not attest
+        # dynamic revocation between calls (DEBT-04 remains open).
         scoped_items = tuple(item.model_copy(update={
             "object_id": "cat2_" + sha256(
                 f"{scope.tenant_id}:{source.source_id}:{source_revision}:{item.object_id}".encode("utf-8")
