@@ -10,15 +10,20 @@ from fastapi.testclient import TestClient
 
 from dashboard_api.analytics.contracts import (
     AggregateOperation,
+    AccessAction,
+    AccessGrant,
+    AnalyticsQuery,
     AnalyticsCell,
     AnalyticsDataset,
     AnalyticsFieldValue,
     AnalyticsQueryPage,
     AnalyticsQueryStatus,
     AnalyticsValueState,
+    OrderDirection,
     FilterOperator,
     QueryIssue,
     StoredAnalyticsRow,
+    SortField,
 )
 from dashboard_api.analytics.kpi import (
     KpiCompatibilityPolicy,
@@ -29,6 +34,7 @@ from dashboard_api.analytics.kpi import (
     KpiUnit,
     KpiUnitKind,
 )
+from dashboard_api.analytics.kpi_compatibility import validate_kpi_compatibility
 from dashboard_api.analytics.semantic import (
     SemanticDimension,
     SemanticEntity,
@@ -52,6 +58,7 @@ from dashboard_api.dashboard.exports import (
     DashboardExportService,
 )
 from dashboard_api.dashboard.interactions import (
+    DashboardQueryDispatchResult,
     DashboardInteractionDenied,
     DashboardInteractionLimitExceeded,
     DashboardInteractionLimits,
@@ -66,17 +73,14 @@ from dashboard_api.dashboard.layout import (
 )
 from dashboard_api.dashboard.service import DashboardAction, DashboardService
 from dashboard_api.dashboard.visualization import (
-    ChartRenderRequest,
+    DashboardVisualizationRequest,
     ChartStyle,
     ChartWidgetView,
     DashboardVisualizationService,
-    KpiRenderRequest,
-    KpiWidgetView,
-    TableRenderRequest,
     TableWidgetView,
-    FieldLabel,
     VisualizationRegistry,
 )
+from dashboard_api.dashboard.exports import DashboardExportRequest
 from dashboard_api.main import create_app
 from dashboard_api.security.tenant_authorization import TenantScope
 
@@ -151,6 +155,22 @@ def kpi_definition() -> KpiDefinition:
     )
 
 
+def total_kpi_definition() -> KpiDefinition:
+    return KpiDefinition(
+        kpi_id="kpi.total",
+        version=1,
+        semantic_model_id="model.sales",
+        semantic_model_revision=7,
+        label_key="kpi.total",
+        owner=KpiOwner(kind=KpiOwnerKind.SYSTEM, owner_id="system.dashboard"),
+        measure_id="measure.orders",
+        aggregation=AggregateOperation.SUM,
+        unit=KpiUnit(kind=KpiUnitKind.COUNT),
+        filters=(),
+        compatibility_policy=KpiCompatibilityPolicy.BREAKING,
+    )
+
+
 def semantic_model(revision: int = 7) -> SemanticModel:
     return SemanticModel(
         model_id="model.sales",
@@ -196,7 +216,7 @@ def result_page() -> AnalyticsQueryPage:
                     ),
                 ),
                 AnalyticsFieldValue(
-                    field_id="field.order_count",
+                    field_id="dashboard_value",
                     cell=AnalyticsCell(state=AnalyticsValueState.VALUE, value=0),
                 ),
             ),
@@ -211,7 +231,7 @@ def result_page() -> AnalyticsQueryPage:
                     ),
                 ),
                 AnalyticsFieldValue(
-                    field_id="field.order_count",
+                    field_id="dashboard_value",
                     cell=AnalyticsCell(state=AnalyticsValueState.MISSING),
                 ),
             ),
@@ -224,7 +244,7 @@ def result_page() -> AnalyticsQueryPage:
             source_revision=4,
             dataset_revision=11,
         ),
-        columns=("field.region", "field.order_count"),
+        columns=("field.region", "dashboard_value"),
         rows=rows,
         status=AnalyticsQueryStatus.PARTIAL,
         issues=(QueryIssue.INCOMPLETE_SOURCE,),
@@ -235,7 +255,7 @@ def result_page() -> AnalyticsQueryPage:
     return page.model_copy(update={"encoded_bytes": page.canonical_payload_bytes()})
 
 
-def semantic_provenance(field_id="field.order_count") -> SemanticProvenance:
+def semantic_provenance(field_id="dashboard_value") -> SemanticProvenance:
     return SemanticProvenance(
         model_id="model.sales",
         model_revision=7,
@@ -290,13 +310,16 @@ class SemanticAuthorization:
 
 
 class SemanticOperations:
-    def __init__(self, *, model_revision=7, broken_model_read=False):
+    def __init__(self, *, model_revision=7, broken_model_read=False, kpi_result=None):
         self.model_revision = model_revision
         self.broken_model_read = broken_model_read
+        self.kpi_result = kpi_result
         self.calls = []
 
     async def read_kpi(self, *, scope, kpi_id, version):
         self.calls.append(("kpi", scope, kpi_id, version))
+        if kpi_id == "kpi.total":
+            return total_kpi_definition()
         return kpi_definition()
 
     async def read_model(self, *, scope, model_id):
@@ -311,18 +334,55 @@ class SemanticOperations:
     async def define_kpi(self, **kwargs):
         raise AssertionError("W06 read flows must not define KPIs")
 
-    async def execute_kpi(self, **kwargs):
-        raise AssertionError("interaction must use the bounded dispatcher")
+    async def execute_kpi(self, *, scope, kpi_id, version):
+        self.calls.append(("execute_kpi", scope, kpi_id, version))
+        assert scope == SCOPE
+        assert kpi_id == "kpi.total" and version == 1
+        assert self.kpi_result is not None
+        return self.kpi_result
 
 
 class Dispatcher:
     def __init__(self, *, page=None):
         self.page = page or result_page()
         self.calls = []
+        self.receipts = []
 
-    async def dispatch(self, *, scope, plan, cancellation):
-        self.calls.append((scope, plan, cancellation))
-        return self.page
+    async def dispatch(self, *, scope, plan, grant, cancellation):
+        self.calls.append((scope, plan, grant, cancellation))
+        query = AnalyticsQuery(
+            dataset=grant.dataset,
+            field_ids=plan.group_by,
+            group_by=plan.group_by,
+            aggregates=(plan.aggregate,),
+            filters=plan.filters,
+            order_by=tuple(
+                SortField(field_id=field_id, direction=OrderDirection.ASC)
+                for field_id in plan.group_by
+            ),
+            page_size=plan.page_size,
+            cursor=plan.cursor,
+        )
+        receipt = DashboardQueryDispatchResult(query=query, page=self.page)
+        self.receipts.append(receipt)
+        return receipt
+
+
+class QueryAuthorization:
+    async def authorize_interaction(self, *, scope, plan, cancellation):
+        assert scope == SCOPE
+        return AccessGrant(
+            scope=scope,
+            dataset=AnalyticsDataset(
+                dataset_id="dataset.synthetic",
+                source_id="source.synthetic",
+                source_revision=4,
+                dataset_revision=11,
+            ),
+            actions=frozenset({AccessAction.QUERY}),
+            grant_id="synthetic.query.grant",
+            authorization_revision=1,
+        )
 
 
 class ExportPolicy:
@@ -331,7 +391,7 @@ class ExportPolicy:
         assert dashboard_id == "dashboard.sales"
         return DashboardExportGrant(
             dashboard_id=dashboard_id,
-            allowed_field_ids=("field.order_count",),
+            allowed_field_ids=("dashboard_value",),
             allowed_metadata=frozenset(
                 {
                     "dashboard_revision",
@@ -355,31 +415,39 @@ def build_services(
     model_revision=7,
     dispatcher=None,
     interaction_limits=None,
+    kpi_result=None,
 ):
     dashboard_authorization = DashboardAuthorization(dashboard_allowed)
     dashboard_service = DashboardService(
         authorization=dashboard_authorization,
         operations=DashboardOperations(),
     )
-    semantic_operations = SemanticOperations(model_revision=model_revision)
+    semantic_operations = SemanticOperations(
+        model_revision=model_revision, kpi_result=kpi_result
+    )
     semantic_service = SemanticApiService(
         authorization=SemanticAuthorization(semantic_allowed),
         operations=semantic_operations,
+        compatibility_validator=validate_kpi_compatibility,
     )
     query_dispatcher = dispatcher or Dispatcher()
     interaction_service = DashboardInteractionService(
         dashboards=dashboard_service,
         semantics=semantic_service,
         dispatcher=query_dispatcher,
+        query_authorization=QueryAuthorization(),
         limits=interaction_limits or DashboardInteractionLimits(),
     )
     visualization_service = DashboardVisualizationService(
         dashboards=dashboard_service,
         registry=VisualizationRegistry.with_builtins(),
+        semantics=semantic_service,
+        interactions=interaction_service,
     )
     export_service = DashboardExportService(
         dashboards=dashboard_service,
         policy=ExportPolicy(),
+        visualizations=visualization_service,
     )
     return (
         dashboard_authorization,
@@ -428,9 +496,13 @@ def test_interaction_render_export_preserves_revision_scope_states_and_allowlist
     assert result.semantic_model_id == "model.sales"
     assert result.semantic_model_revision == 7
     assert result.page.status is AnalyticsQueryStatus.PARTIAL
+    assert result.query == dispatcher.receipts[0].query
+    assert result.page == dispatcher.receipts[0].page
+    assert result.page.rows[0].fields[1].field_id == "dashboard_value"
     assert result.page.rows[0].fields[1].cell.value == 0
     assert result.page.rows[1].fields[1].cell.state is AnalyticsValueState.MISSING
     assert dispatcher.calls[0][0] == SCOPE
+    assert AccessAction.QUERY in dispatcher.calls[0][2].actions
     plan = dispatcher.calls[0][1]
     assert plan.dashboard_revision == 5
     assert plan.kpi_version == 3 and plan.semantic_model_revision == 7
@@ -441,21 +513,17 @@ def test_interaction_render_export_preserves_revision_scope_states_and_allowlist
         visualizations.render(
             scope=SCOPE,
             dashboard_id="dashboard.sales",
-            widget_id="tile.orders",
-            request=TableRenderRequest(
+            request=DashboardVisualizationRequest(
                 widget_id="tile.orders",
-                kpi_id="kpi.orders",
-                kpi_version=3,
-                label_key="kpi.orders",
-                field_labels=(
-                    FieldLabel(field_id="field.region", label_key="dimension.region"),
-                    FieldLabel(field_id="field.order_count", label_key="measure.orders"),
-                ),
-                page=result.page,
+                filters=interaction_request().filters,
+                drilldown=("dimension.region",),
+                page_size=10,
+                cursor=None,
             ),
             cancellation=NeverCancelled(),
         )
     )
+    table = table.view
     assert isinstance(table, TableWidgetView)
     assert table.widget_id == "tile.orders"
     assert table.kpi_id == "kpi.orders" and table.kpi_version == 3
@@ -464,22 +532,19 @@ def test_interaction_render_export_preserves_revision_scope_states_and_allowlist
         visualizations.render(
             scope=SCOPE,
             dashboard_id="dashboard.sales",
-            widget_id="tile.trend",
-            request=ChartRenderRequest(
+            request=DashboardVisualizationRequest(
                 widget_id="tile.trend",
-                kpi_id="kpi.orders",
-                kpi_version=3,
-                label_key="kpi.orders",
-                category_field_id="field.region",
-                category_label_key="dimension.region",
-                value_field_id="field.order_count",
-                value_label_key="measure.orders",
-                style=ChartStyle.BAR,
-                page=result.page,
+                filters=interaction_request().filters,
+                drilldown=("dimension.region",),
+                page_size=10,
+                cursor=None,
+                chart_category_field_id="field.region",
+                chart_style=ChartStyle.BAR,
             ),
             cancellation=NeverCancelled(),
         )
     )
+    chart = chart.view
     assert isinstance(chart, ChartWidgetView)
     assert chart.widget_id == "tile.trend"
     assert chart.dataset_revision == 11 and chart.source_revision == 4
@@ -490,14 +555,19 @@ def test_interaction_render_export_preserves_revision_scope_states_and_allowlist
         exports.export_table(
             scope=SCOPE,
             dashboard_id="dashboard.sales",
-            table=table,
-            lineage=semantic_provenance(),
+            request=DashboardExportRequest(
+                widget_id="tile.orders",
+                filters=interaction_request().filters,
+                drilldown=("dimension.region",),
+                page_size=10,
+                cursor=None,
+            ),
             format=DashboardExportFormat.JSON,
         )
     )
     exported = json.loads(artifact.content)
     assert [column["field_id"] for column in exported["columns"]] == [
-        "field.order_count"
+        "dashboard_value"
     ]
     assert "=HYPERLINK" not in artifact.content.decode()
     assert exported["metadata"]["dashboard_revision"] == 5
@@ -507,7 +577,10 @@ def test_interaction_render_export_preserves_revision_scope_states_and_allowlist
         "lineage.orders",
         "lineage.order_count",
     ]
-    assert exported["rows"][0]["values"][0]["value"] == 0
+    assert exported["rows"][0]["values"][0]["value"] == {
+        "$scalar": "integer",
+        "value": 0,
+    }
     assert exported["rows"][1]["values"][0]["state"] == "missing"
 
 
@@ -517,14 +590,13 @@ def test_interaction_render_export_preserves_revision_scope_states_and_allowlist
         (SemanticValueState.VALUE, SemanticFreshness.CURRENT, 0, None),
         (SemanticValueState.MISSING, SemanticFreshness.UNKNOWN, None, None),
         (SemanticValueState.INVALID, SemanticFreshness.UNKNOWN, None, "invalid.synthetic"),
-        (SemanticValueState.STALE, SemanticFreshness.STALE, None, None),
+        (SemanticValueState.VALUE, SemanticFreshness.STALE, 12, None),
         (SemanticValueState.UNAVAILABLE, SemanticFreshness.UNAVAILABLE, None, None),
     ],
 )
 def test_kpi_visualization_keeps_zero_missing_invalid_stale_and_unavailable(
     state, freshness, scalar, invalid_code
 ):
-    _, _, _, _, visualizations, _ = build_services()
     result = SemanticResult(
         kpi_id="kpi.total",
         kpi_version=1,
@@ -534,27 +606,26 @@ def test_kpi_visualization_keeps_zero_missing_invalid_stale_and_unavailable(
         invalid_code=invalid_code,
         provenance=semantic_provenance(field_id="field.order_count"),
     )
+    _, _, _, _, visualizations, _ = build_services(kpi_result=result)
     view = run(
         visualizations.render(
             scope=SCOPE,
             dashboard_id="dashboard.sales",
-            widget_id="tile.total",
-            request=KpiRenderRequest(
+            request=DashboardVisualizationRequest(
                 widget_id="tile.total",
-                kpi_id="kpi.total",
-                kpi_version=1,
-                label_key="kpi.total",
-                result=result,
+                filters=(),
+                drilldown=(),
+                page_size=10,
+                cursor=None,
             ),
             cancellation=NeverCancelled(),
         )
     )
-    assert isinstance(view, KpiWidgetView)
-    assert view.widget_id == "tile.total"
-    assert view.result.state is state
-    assert view.result.value == scalar
-    assert view.result.freshness is freshness
-    assert view.result.provenance.lineage_ids == result.provenance.lineage_ids
+    assert view.view.widget_id == "tile.total"
+    assert view.view.result.state is state
+    assert view.view.result.value == scalar
+    assert view.view.result.freshness is freshness
+    assert view.view.result.provenance.lineage_ids == result.provenance.lineage_ids
 
 
 def test_tenant_and_revision_denials_and_lowered_page_bounds_prevent_dispatch():
@@ -614,32 +685,18 @@ def test_tenant_and_revision_denials_and_lowered_page_bounds_prevent_dispatch():
     assert bounded_dispatcher.calls == []
 
     _, _, _, _, export_visualizations, exports = build_services()
-    table = run(
-        export_visualizations.render(
-            scope=SCOPE,
-            dashboard_id="dashboard.sales",
-            widget_id="tile.orders",
-            request=TableRenderRequest(
-                widget_id="tile.orders",
-                kpi_id="kpi.orders",
-                kpi_version=3,
-                label_key="kpi.orders",
-                field_labels=(
-                    FieldLabel(field_id="field.region", label_key="dimension.region"),
-                    FieldLabel(field_id="field.order_count", label_key="measure.orders"),
-                ),
-                page=result_page(),
-            ),
-            cancellation=NeverCancelled(),
-        )
-    )
     with pytest.raises(DashboardExportDenied):
         run(
             exports.export_table(
                 scope=SCOPE,
                 dashboard_id="dashboard.sales",
-                table=table.model_copy(update={"kpi_version": 2}),
-                lineage=semantic_provenance(),
+                request=DashboardExportRequest(
+                    widget_id="tile.orders",
+                    filters=interaction_request().filters,
+                    drilldown=("dimension.region",),
+                    page_size=10,
+                    cursor=None,
+                ),
                 format=DashboardExportFormat.JSON,
             )
         )
