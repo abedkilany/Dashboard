@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import 'dashboard_accessibility.dart';
 
-/// Message keys are resolved by the caller's generated localization bundle.
+/// Message keys should be resolved with `dashboardMessageResolver` from the
+/// active generated localization bundle, optionally composed with a safe
+/// semantic label catalog.
 typedef VisualizationMessageResolver = String Function(String messageKey);
 
 /// Formatting remains locale-aware and is supplied by the presentation layer.

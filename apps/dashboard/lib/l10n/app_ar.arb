@@ -17,5 +17,6 @@
   "visualizationStateStale": "قديم",
   "visualizationStateUnavailable": "غير متاح",
   "visualizationStateUnsupported": "غير مدعوم",
-  "dashboardAccessibilityFocusHint": "اضغط على مفتاح Tab للتركيز على هذا العرض. يظل محتواه متاحًا لقارئ الشاشة."
+  "dashboardAccessibilityFocusHint": "اضغط على مفتاح Tab للتركيز على هذا العرض. يظل محتواه متاحًا لقارئ الشاشة.",
+  "dashboardUnknownLabel": "عرض لوحة المعلومات"
 }

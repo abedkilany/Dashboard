@@ -4,6 +4,11 @@
 **Status:** implementation and synthetic widget tests authored; source review only.  
 **Execution:** **NOT_RUN**. Localization generation, app builds, tests, lint, and type checks were not run.
 
+The ARB resources are manually reflected in the checked-in localization Dart
+files for this task. Those Dart files were not produced by running Flutter's
+localization generator and must be reconciled during a later authorized
+generation workflow.
+
 ## Keyboard and assistive technology
 
 `DashboardAccessibilityRegion` provides each KPI, chart, and table with one
@@ -26,24 +31,27 @@ discoverable. A future interactive chart must define meaningful focus and
 keyboard navigation for individual data points before adding actions.
 
 No user-facing string is hardcoded in the widget logic. Visualization widgets
-continue to resolve stable semantic keys through the caller-supplied message
-resolver. The `visualizationType*`, `visualizationStatus*`,
-`visualizationState*`, and `dashboardAccessibilityFocusHint` ARB identifiers
-provide English-first resource entries and Arabic counterparts. Existing
-dotted semantic resolver keys must map to these stable ARB identifiers at
-the localization boundary. That generated getter mapping is not present in
-this leaf's source; generated files remain unchanged because localization
-generation was prohibited.
+continue to resolve stable semantic keys through the
+`dashboard_message_resolver.dart` callback. The `visualizationType*`,
+`visualizationStatus*`, `visualizationState*`, and
+`dashboardAccessibilityFocusHint` ARB identifiers
+provide English-first resource entries and Arabic counterparts. The resolver
+maps the widgets' dotted built-in keys to getters from the active generated
+localization class. Unknown keys can be resolved through the callback's
+optional exact-key `semanticLabels` map. If no safe catalog entry exists, the
+resolver returns the localized generic visualization label and never echoes
+the incoming key. The English and Arabic localization Dart files were
+manually synchronized to their ARB resources because generation was
+prohibited.
 
 ## Locale and directionality
 
 Widget layout relies on Flutter's ambient `Directionality`; directional
 alignment and traversal therefore follow either LTR or RTL presentation. The
-Arabic resource supplies a synthetic readiness fixture, not a claim that
-Arabic is enabled in the generated app. The checked-in generated
-`AppLocalizations` API still advertises English only. Arabic becomes app-level
-supported only after the project's controlled localization generation and
-review; no generation command was run for this task.
+Arabic locale is listed by the app's localization delegate and
+`supportedLocales`; Flutter's standard localization delegates select RTL for
+Arabic. Unsupported locales fall back to English. `DashboardApp` accepts an
+optional locale override for deterministic synthetic widget coverage.
 
 `DashboardLocaleFormatters` takes an explicit `Locale` and formats numbers,
 currency, dates, and date-times with `intl`. Callers should construct it from
@@ -67,6 +75,12 @@ for:
 - Locale-injected English/Arabic number, currency, date, and date-time
   formatting.
 
+`apps/dashboard/test/l10n/dashboard_localization_test.dart` covers all dotted
+built-in resolver keys in English and Arabic, Arabic locale selection and RTL
+direction, unsupported-locale fallback to English, exact-key catalog resolution,
+and a credential-shaped synthetic key that must resolve to the generic
+label.
+
 These tests are authored and remain **NOT_RUN** pending personal owner
 authorization for the exact revision. All fixture content is synthetic.
 
@@ -79,8 +93,9 @@ authorization for the exact revision. All fixture content is synthetic.
   is added later, the owning behavior leaf must add action semantics and
   keyboard-specific tests without changing this descriptive focus target into
   a misleading button.
-- Arabic ARB resource authoring does not add a second shipped language or alter
-  the generated `supportedLocales` list. Generated-code freshness remains to
-  be reconciled under an authorized localization workflow.
+- Generated localization Dart was manually authored to match both ARB
+  resources because generation was prohibited. A future controlled
+  localization-generation run must reconcile generator output and preserve
+  the resolver and Arabic locale coverage.
 - W02-DEBT-01–04 remain **OPEN**. No analytical engine, chart dependency, or
   deployment capability was selected by this work.

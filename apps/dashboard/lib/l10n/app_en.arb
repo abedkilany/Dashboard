@@ -35,5 +35,7 @@
   "visualizationStateUnsupported": "Unsupported",
   "@@visualizationStateUnsupported": { "description": "Accessible state label for an unsupported value." },
   "dashboardAccessibilityFocusHint": "Press Tab to focus this visualization. Its contents remain available to screen readers.",
-  "@@dashboardAccessibilityFocusHint": { "description": "Keyboard and screen reader guidance for a dashboard visualization." }
+  "@@dashboardAccessibilityFocusHint": { "description": "Keyboard and screen reader guidance for a dashboard visualization." },
+  "dashboardUnknownLabel": "Dashboard visualization",
+  "@@dashboardUnknownLabel": { "description": "Safe generic label when a visualization message key is unknown." }
 }
