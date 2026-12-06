@@ -24,7 +24,7 @@ def upgrade() -> None:
             current_revision integer NOT NULL CHECK (current_revision >= 1),
             created_at timestamptz NOT NULL DEFAULT now(),
             updated_at timestamptz NOT NULL DEFAULT now(),
-            PRIMARY KEY (tenant_id, dashboard_id)
+            CONSTRAINT pk_dashboard_heads PRIMARY KEY (tenant_id, dashboard_id)
         )
         """
     )

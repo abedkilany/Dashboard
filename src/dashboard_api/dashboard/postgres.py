@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import json
 from typing import Any
 
 from sqlalchemy import bindparam, text
@@ -86,9 +87,8 @@ class PostgresDashboardOperations:
                 await self._insert_revision(
                     connection, scope=scope, layout=layout, revision=1
                 )
-        except IntegrityError:
-            # A duplicate create races on the tenant/dashboard primary key.
-            raise DashboardConflict from None
+        except IntegrityError as error:
+            _raise_create_integrity_error(error)
         return DashboardRecord(revision=1, layout=layout)
 
     async def update_dashboard(
@@ -170,12 +170,33 @@ class PostgresDashboardOperations:
     @staticmethod
     def _record(row: Mapping[str, Any]) -> DashboardRecord:
         try:
-            layout = DashboardLayout.model_validate(row["layout"])
+            # JSONB drivers decode arrays as Python lists. Pydantic's strict
+            # JSON parser accepts wire arrays for tuple fields while retaining
+            # strict scalar handling for the serialized contract.
+            payload = json.dumps(row["layout"], separators=(",", ":"))
+            layout = DashboardLayout.model_validate_json(payload)
             if layout.schema_version != row["schema_version"]:
                 raise ValueError("layout schema version mismatch")
             return DashboardRecord(revision=row["revision"], layout=layout)
         except Exception:
             raise DashboardUnavailable from None
+
+
+def _is_dashboard_head_duplicate(error: IntegrityError) -> bool:
+    """Identify only the create conflict's named PostgreSQL constraint."""
+    driver_error = error.orig
+    sqlstate = getattr(driver_error, "sqlstate", None) or getattr(
+        driver_error, "pgcode", None
+    )
+    diagnostic = getattr(driver_error, "diag", None)
+    constraint_name = getattr(diagnostic, "constraint_name", None)
+    return sqlstate == "23505" and constraint_name == "pk_dashboard_heads"
+
+
+def _raise_create_integrity_error(error: IntegrityError) -> None:
+    if _is_dashboard_head_duplicate(error):
+        raise DashboardConflict from None
+    raise DashboardUnavailable from None
 
 
 def create_postgres_dashboard_service(
