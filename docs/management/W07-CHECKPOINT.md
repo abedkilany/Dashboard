@@ -1,26 +1,9 @@
-# W07 Security Closure, Integration & Deployment Readiness
+# W07 Security Closure, Integration & Deployment Readiness — manager checkpoint
 
-## Manager checkpoint
-
-**Status:** `awaiting_lead_review`  
-**Mission:** W07, Issue [#82](https://github.com/abedkilany/Dashboard/issues/82)  
-**Canonical registry:** Issue [#10](https://github.com/abedkilany/Dashboard/issues/10)  
-**Manager review evidence:** Issue [#11](https://github.com/abedkilany/Dashboard/issues/11)  
-**Stacked integration PR:** [#83](https://github.com/abedkilany/Dashboard/pull/83), open and draft; base is `integration/w06-dashboard-builder`  
-**Integration branch:** `integration/w07-integration-deployment`  
-**Frozen W06 base:** `a3423b1b5271589f174711d3942bf992a01329d2`  
-**Corrective baseline:** `f8d43684730ba1082dd3b41221e4c2a0a8e1e65d`
-
-The authoritative final integration SHA, six matching manager review records,
-six matching delivery records, corrected-file inventory, and central reporting
-result are recorded in the latest W07 checkpoint on Issue #10, the final review
-on Issue #11, and PR #83. Those records are written after this checkpoint
-commit so they name the exact final ref without making this file claim its own
-commit SHA.
-
-~~~dashboard-report
-{"schema_version":"1.0","type":"manager_checkpoint","report_id":"W07-canonical-checkpoint-20261206T114601Z","timestamp_utc":"2026-12-06T11:46:01Z","scope_id":"W07","mission":"W07","status":"awaiting_lead_review","integration_ref":"integration/w07-integration-deployment","checkpoint_path":"docs/management/W07-CHECKPOINT.md","authorized_worker_roles":["integration_foundation","progress_dashboard","acceptance_readiness"],"authorized_phase_ids":["P07","P08"],"authorized_leaf_ids":["P08-T01-L01","P08-T02-L01","P07-T05-L01","P08-T03-L01","P08-T04-L01","P08-T05-L01"],"base_ref":"integration/w06-dashboard-builder","base_sha":"a3423b1b5271589f174711d3942bf992a01329d2","tracking_issue":82,"integration_pr":83,"correction_points":0,"blockers":[]}
-~~~
+Checkpoint timestamp: `2026-12-06T11:51:36Z`.
+- Reviewed source candidate before this documentation-only checkpoint correction: `b9d0e1529fac41877657df15d51531cc19c1ae8e`.
+- The exact final integration SHA and its six matching leaf review/delivery records are published in the canonical registry after integration.
+Manager status: W07 corrections integrated and independently source-reviewed; awaiting lead review. Tracking issue [#82](https://github.com/abedkilany/Dashboard/issues/82); stacked integration PR [#83](https://github.com/abedkilany/Dashboard/pull/83) remains open and draft on `integration/w06-dashboard-builder`.
 
 ## Scope and progress accounting
 
