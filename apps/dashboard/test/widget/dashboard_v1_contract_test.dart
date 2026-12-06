@@ -6,6 +6,7 @@ import 'package:dashboard/dashboard_app.dart';
 import 'package:dashboard/screens/product_dashboard_page.dart';
 import 'package:dashboard/services/dashboard_v1_contract.dart';
 import 'package:dashboard/services/dashboard_v1_gateway.dart';
+import 'package:dashboard/widgets/dashboard_visualizations.dart';
 
 void main() {
   test('production gateway configuration fails closed when absent', () {
@@ -232,7 +233,7 @@ void main() {
     expect(snapshot.semanticModelRevision, 4);
     expect(snapshot.kpis.single.result.value, isA<DashboardDecimalValue>());
     expect((snapshot.kpis.single.result.value! as DashboardDecimalValue).text, '4.20');
-    expect(snapshot.table.provenance.lineageIds, ['lineage.orders']);
+    expect(snapshot.tables.single.provenance.lineageIds, ['lineage.orders']);
     expect(snapshot.exportProvenance!.dashboardRevision, 7);
     expect(snapshot.sourceProvenance.first.fieldId, 'field.orders');
     expect(snapshot.sourceProvenance.first.freshnessCheckedAt, DateTime.utc(2026, 12, 6, 12));
@@ -242,6 +243,122 @@ void main() {
     expect(transport.visualizationRequests.every((item) =>
         !item.body.containsKey('tenant_id') && !item.body.containsKey('secret')), isTrue);
     expect(policy.calls, 4);
+  });
+
+  test('server gateway accepts an API-valid empty layout', () async {
+    final gateway = DashboardV1Gateway(
+      transport: _DashboardTransport(
+        layoutRecord: _layoutFor(const <Map<String, Object?>>[]),
+        visualizationRecords: const <String, Map<String, Object?>>{},
+      ),
+      sessionPolicy: _DashboardSession(),
+      exportSink: _DashboardSink(),
+    );
+    final snapshot = await gateway.loadDashboard(dashboardId: 'dashboard.orders');
+
+    expect(snapshot.layout.tiles, isEmpty);
+    expect(snapshot.kpis, isEmpty);
+    expect(snapshot.charts, isEmpty);
+    expect(snapshot.tables, isEmpty);
+    expect(snapshot.semanticModelId, isNull);
+    expect(snapshot.exportProvenance, isNull);
+  });
+
+  test('server gateway accepts an API-valid KPI-only layout', () async {
+    final tile = _tile('tile.orders-kpi', 'kpi', 0);
+    final gateway = DashboardV1Gateway(
+      transport: _DashboardTransport(
+        layoutRecord: _layoutFor([tile]),
+        visualizationRecords: {
+          'tile.orders-kpi': _visualizationFor('tile.orders-kpi', 'kpi'),
+        },
+      ),
+      sessionPolicy: _DashboardSession(),
+      exportSink: _DashboardSink(),
+    );
+    final snapshot = await gateway.loadDashboard(dashboardId: 'dashboard.orders');
+
+    expect(snapshot.kpis.single.widgetId, 'tile.orders-kpi');
+    expect(snapshot.charts, isEmpty);
+    expect(snapshot.tables, isEmpty);
+    expect(snapshot.exportProvenance, isNull);
+  });
+
+  test('server gateway preserves multiple chart and table tiles in a mixed layout', () async {
+    final tileSpecs = [
+      ('tile.orders-kpi', 'kpi'),
+      ('tile.orders-chart-a', 'chart'),
+      ('tile.orders-chart-b', 'chart'),
+      ('tile.orders-table-a', 'table'),
+      ('tile.orders-table-b', 'table'),
+    ];
+    final tiles = [
+      for (var index = 0; index < tileSpecs.length; index++)
+        _tile(tileSpecs[index].$1, tileSpecs[index].$2, index),
+    ];
+    final visuals = {
+      for (final (tileId, type) in tileSpecs) tileId: _visualizationFor(tileId, type),
+    };
+    final gateway = DashboardV1Gateway(
+      transport: _DashboardTransport(
+        layoutRecord: _layoutFor(tiles),
+        visualizationRecords: visuals,
+      ),
+      sessionPolicy: _DashboardSession(),
+      exportSink: _DashboardSink(),
+    );
+    final snapshot = await gateway.loadDashboard(dashboardId: 'dashboard.orders');
+
+    expect(snapshot.kpis.single.kpiVersion, 3);
+    expect(snapshot.charts.map((item) => item.widgetId), [
+      'tile.orders-chart-a',
+      'tile.orders-chart-b',
+    ]);
+    expect(snapshot.tables.map((item) => item.widgetId), [
+      'tile.orders-table-a',
+      'tile.orders-table-b',
+    ]);
+    expect(snapshot.tables.map((item) => item.provenance.lineageIds.single), [
+      'lineage.orders',
+      'lineage.orders',
+    ]);
+    expect(snapshot.sourceProvenance, hasLength(tileSpecs.length));
+    expect(snapshot.sourceProvenance.every((item) => item.modelRevision == 4), isTrue);
+    expect(snapshot.exportProvenance, isNull);
+  });
+
+  testWidgets('page renders every supported tile in a mixed repeated layout', (tester) async {
+    final tileSpecs = [
+      ('tile.orders-kpi', 'kpi'),
+      ('tile.orders-chart-a', 'chart'),
+      ('tile.orders-chart-b', 'chart'),
+      ('tile.orders-table-a', 'table'),
+      ('tile.orders-table-b', 'table'),
+    ];
+    final gateway = DashboardV1Gateway(
+      transport: _DashboardTransport(
+        layoutRecord: _layoutFor([
+          for (var index = 0; index < tileSpecs.length; index++)
+            _tile(tileSpecs[index].$1, tileSpecs[index].$2, index),
+        ]),
+        visualizationRecords: {
+          for (final (tileId, type) in tileSpecs)
+            tileId: _visualizationFor(tileId, type),
+        },
+      ),
+      sessionPolicy: _DashboardSession(),
+      exportSink: _DashboardSink(),
+    );
+    await tester.pumpWidget(DashboardApp.serverBacked(
+      gateway: gateway,
+      sessionPolicy: gateway.sessionPolicy,
+      dashboardId: 'dashboard.orders',
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DashboardKpiWidget), findsOneWidget);
+    expect(find.byType(DashboardChartWidget), findsNWidgets(2));
+    expect(find.byType(DashboardTableWidget), findsNWidgets(2));
   });
 
   test('server denial and unavailable status map to stable localized keys', () async {
@@ -354,17 +471,25 @@ class _DashboardSink implements DashboardExportSink {
 }
 
 class _DashboardTransport implements DashboardV1Transport {
-  _DashboardTransport({this.getStatus = 200, this.visualizationStatus, this.binaryStatus = 200});
+  _DashboardTransport({
+    this.getStatus = 200,
+    this.visualizationStatus,
+    this.binaryStatus = 200,
+    this.layoutRecord = _layoutRecord,
+    this.visualizationRecords = _visualizations,
+  });
 
   final int getStatus;
   final int? visualizationStatus;
   final int binaryStatus;
+  final Map<String, Object?> layoutRecord;
+  final Map<String, Map<String, Object?>> visualizationRecords;
   final visualizationRequests = <({String path, Map<String, Object?> body, Map<String, String> queryParameters})>[];
 
   @override
   Future<DashboardJsonResponse> getJson(String path) async => DashboardJsonResponse(
         statusCode: getStatus,
-        body: _layoutRecord,
+        body: layoutRecord,
       );
 
   @override
@@ -380,7 +505,7 @@ class _DashboardTransport implements DashboardV1Transport {
       }
       return DashboardJsonResponse(
         statusCode: 200,
-        body: _visualizations[body['widget_id'] as String],
+        body: visualizationRecords[body['widget_id'] as String],
       );
     }
     return DashboardJsonResponse(statusCode: 200, body: {
@@ -408,6 +533,45 @@ class _DashboardTransport implements DashboardV1Transport {
           'content-type': 'text/csv',
         },
       );
+}
+
+Map<String, Object?> _tile(String tileId, String visualizationKey, int column) => {
+      'tile_id': tileId,
+      'kpi_id': 'kpi.orders',
+      'kpi_version': 3,
+      'visualization_key': visualizationKey,
+      'placement': {
+        'column': column,
+        'row': 0,
+        'column_span': 1,
+        'row_span': 1,
+      },
+    };
+
+Map<String, Object?> _layoutFor(List<Map<String, Object?>> tiles) => {
+      'revision': 7,
+      'layout': {
+        'schema_version': 1,
+        'dashboard_id': 'dashboard.orders',
+        'title_key': 'dashboard.ordersByRegion',
+        'grid_columns': tiles.isEmpty ? 1 : tiles.length,
+        'tiles': tiles,
+      },
+    };
+
+Map<String, Object?> _visualizationFor(String tileId, String type) {
+  final baseTileId = switch (type) {
+    'kpi' => 'tile.orders-kpi',
+    'chart' => 'tile.orders-chart',
+    'table' => 'tile.orders-table',
+    _ => throw ArgumentError.value(type, 'type'),
+  };
+  final response = Map<String, Object?>.from(_visualizations[baseTileId]!);
+  final view = Map<String, Object?>.from(response['view'] as Map<String, Object?>);
+  response['widget_id'] = tileId;
+  view['widget_id'] = tileId;
+  response['view'] = view;
+  return response;
 }
 
 const _layoutRecord = <String, Object?>{
