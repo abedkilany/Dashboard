@@ -1,0 +1,557 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:dashboard/dashboard_app.dart';
+import 'package:dashboard/screens/product_dashboard_page.dart';
+import 'package:dashboard/services/dashboard_v1_contract.dart';
+import 'package:dashboard/services/dashboard_v1_gateway.dart';
+
+void main() {
+  test('production gateway configuration fails closed when absent', () {
+    expect(
+      () => const DashboardGatewayConfiguration.serverBacked(
+        gateway: null,
+        sessionPolicy: null,
+      ).resolve(),
+      throwsA(isA<StateError>()),
+    );
+  });
+
+  test('synthetic gateway must be selected explicitly through configuration', () {
+    expect(
+      const DashboardGatewayConfiguration.synthetic().resolve(),
+      isA<SyntheticDashboardScreenGateway>(),
+    );
+  });
+
+  test('v1 layout mapping retains immutable revision and stable tile placement', () {
+    final record = DashboardV1LayoutRecord.fromJson({
+      'revision': 7,
+      'layout': {
+        'schema_version': 1,
+        'dashboard_id': 'dashboard.orders',
+        'title_key': 'dashboard.ordersByRegion',
+        'grid_columns': 2,
+        'tiles': [
+          {
+            'tile_id': 'tile.orders-table',
+            'kpi_id': 'kpi.orders',
+            'kpi_version': 3,
+            'visualization_key': 'table',
+            'placement': {
+              'column': 0,
+              'row': 3,
+              'column_span': 2,
+              'row_span': 1,
+            },
+          },
+        ],
+      },
+    });
+
+    expect(record.revision, 7);
+    expect(record.layout.revision, 7);
+    expect(record.layout.tiles.single.tileId, 'tile.orders-table');
+    expect(record.layout.tiles.single.row, 3);
+  });
+
+  test('v1 layout mapping rejects unsupported schema versions', () {
+    expect(
+      () => DashboardV1LayoutRecord.fromJson({
+        'revision': 1,
+        'layout': {
+          'schema_version': 2,
+          'dashboard_id': 'dashboard.orders',
+          'title_key': 'dashboard.ordersByRegion',
+          'grid_columns': 2,
+          'tiles': <Object?>[],
+        },
+      }),
+      throwsFormatException,
+    );
+  });
+
+  test('v1 visualization mapping preserves exact revisions, tagged view and lineage', () {
+    final response = DashboardV1VisualizationResponse.fromJson({
+      'dashboard_id': 'dashboard.orders',
+      'dashboard_revision': 7,
+      'widget_id': 'tile.orders-table',
+      'kpi_id': 'kpi.orders',
+      'kpi_version': 3,
+      'semantic_model_id': 'model.sales',
+      'semantic_model_revision': 4,
+      'view': {
+        'visualization_key': 'table',
+        'widget_id': 'tile.orders-table',
+        'kpi_id': 'kpi.orders',
+        'kpi_version': 3,
+        'rows': [
+          {'cells': [
+            {'state': 'value', 'value': {r'$scalar': 'decimal', 'value': '4.20'}},
+          ]},
+        ],
+      },
+      'provenance': [{
+        'model_id': 'model.sales',
+        'model_revision': 4,
+        'dataset_id': 'dataset.sales',
+        'dataset_revision': 0,
+        'source_id': 'source.erp',
+        'source_revision': 2,
+        'field_id': 'field.orders',
+        'lineage_ids': ['lineage.orders'],
+        'observed_at': '2026-12-06T12:00:00Z',
+        'freshness_checked_at': '2026-12-06T12:00:01Z',
+      }],
+    });
+
+    expect(response.dashboardRevision, 7);
+    expect(response.kpiVersion, 3);
+    expect(response.semanticModelRevision, 4);
+    expect(response.view['rows'], isNotEmpty);
+    expect(response.provenance.single.datasetRevision, 0);
+    expect(response.provenance.single.lineageIds, ['lineage.orders']);
+  });
+
+  test('v1 visualization mapping rejects mismatched provenance binding', () {
+    expect(
+      () => DashboardV1VisualizationResponse.fromJson({
+        'dashboard_id': 'dashboard.orders',
+        'dashboard_revision': 7,
+        'widget_id': 'tile.orders-table',
+        'kpi_id': 'kpi.orders',
+        'kpi_version': 3,
+        'semantic_model_id': 'model.sales',
+        'semantic_model_revision': 4,
+        'view': {
+          'visualization_key': 'table',
+          'widget_id': 'tile.orders-table',
+          'kpi_id': 'kpi.orders',
+          'kpi_version': 3,
+        },
+        'provenance': [{
+          'model_id': 'model.other',
+          'model_revision': 4,
+          'dataset_id': 'dataset.sales',
+          'dataset_revision': 1,
+          'source_id': 'source.erp',
+          'source_revision': 2,
+          'field_id': 'field.orders',
+          'lineage_ids': ['lineage.orders'],
+          'observed_at': null,
+          'freshness_checked_at': '2026-12-06T12:00:01Z',
+        }],
+      }),
+      throwsFormatException,
+    );
+  });
+
+  test('typed requests do not serialize tenant identity or secrets', () {
+    final command = DashboardInteractionCommand(
+      dashboardId: 'dashboard.orders',
+      expectedDashboardRevision: 7,
+      widgetId: 'tile.orders-table',
+      kpiId: 'kpi.orders',
+      kpiVersion: 3,
+      semanticModelId: 'model.sales',
+      semanticModelRevision: 4,
+      region: null,
+    );
+    final mapped = DashboardV1InteractionRequest.fromCommand(command).toJson();
+    final interactionRequest = DashboardV1InteractionRequest.fromCommand(command);
+
+    expect(interactionRequest.endpoint, '/api/v1/dashboards/dashboard.orders/interactions');
+    expect(mapped['expected_revision'], 7);
+    final request = mapped['request'] as Map<String, Object?>;
+    expect(request['kpi_version'], 3);
+    expect(request['semantic_model_revision'], 4);
+    expect(mapped.keys, isNot(contains('tenant_id')));
+    expect(mapped.keys, isNot(contains('secret')));
+    expect(request.keys, isNot(contains('tenant_id')));
+    expect(request.keys, isNot(contains('secret')));
+
+    final exportRequest = DashboardV1ExportRequest.fromCommand(
+      const DashboardExportCommand(
+        dashboardId: 'dashboard.orders',
+        expectedDashboardRevision: 7,
+        widgetId: 'tile.orders-table',
+        kpiId: 'kpi.orders',
+        kpiVersion: 3,
+      ),
+    );
+    final export = exportRequest.toJson();
+    expect(exportRequest.endpoint, '/api/v1/dashboards/dashboard.orders/exports');
+    expect(exportRequest.format, 'json');
+    expect(export['expected_revision'], 7);
+    expect(export.keys, isNot(contains('tenant_id')));
+    expect(export.keys, isNot(contains('secret')));
+  });
+
+  test('region mapping fails closed without a semantic dimension binding', () {
+    final command = DashboardInteractionCommand(
+      dashboardId: 'dashboard.orders',
+      expectedDashboardRevision: 7,
+      widgetId: 'tile.orders-table',
+      kpiId: 'kpi.orders',
+      kpiVersion: 3,
+      semanticModelId: 'model.sales',
+      semanticModelRevision: 4,
+      region: 'region.north',
+    );
+    expect(
+      () => DashboardV1InteractionRequest.fromCommand(command),
+      throwsA(isA<StateError>()),
+    );
+  });
+
+  testWidgets('application keeps generated Arabic localization and RTL direction', (tester) async {
+    await tester.pumpWidget(const DashboardApp.synthetic(locale: Locale('ar')));
+    await tester.pumpAndSettle();
+    expect(Directionality.of(tester.element(find.byType(ProductDashboardPage))), TextDirection.rtl);
+  });
+
+  test('server gateway composes typed per-tile v1 views and exact provenance', () async {
+    final transport = _DashboardTransport();
+    final policy = _DashboardSession();
+    final gateway = DashboardV1Gateway(
+      transport: transport,
+      sessionPolicy: policy,
+      exportSink: _DashboardSink(),
+    );
+    expect(
+      DashboardGatewayConfiguration.serverBacked(
+        gateway: gateway,
+        sessionPolicy: policy,
+      ).resolve(),
+      same(gateway),
+    );
+    final snapshot = await gateway.loadDashboard(dashboardId: 'dashboard.orders');
+
+    expect(snapshot.dashboardRevision, 7);
+    expect(snapshot.semanticModelRevision, 4);
+    expect(snapshot.kpis.single.result.value, isA<DashboardDecimalValue>());
+    expect((snapshot.kpis.single.result.value! as DashboardDecimalValue).text, '4.20');
+    expect(snapshot.table.provenance.lineageIds, ['lineage.orders']);
+    expect(snapshot.exportProvenance!.dashboardRevision, 7);
+    expect(snapshot.sourceProvenance.first.fieldId, 'field.orders');
+    expect(snapshot.sourceProvenance.first.freshnessCheckedAt, DateTime.utc(2026, 12, 6, 12));
+    expect(transport.visualizationRequests, hasLength(3));
+    expect(transport.visualizationRequests.every((item) =>
+        item.queryParameters['expected_revision'] == '7'), isTrue);
+    expect(transport.visualizationRequests.every((item) =>
+        !item.body.containsKey('tenant_id') && !item.body.containsKey('secret')), isTrue);
+    expect(policy.calls, 4);
+  });
+
+  test('server denial and unavailable status map to stable localized keys', () async {
+    for (final status in [403, 503]) {
+      final gateway = DashboardV1Gateway(
+        transport: _DashboardTransport(getStatus: status),
+        sessionPolicy: _DashboardSession(),
+        exportSink: _DashboardSink(),
+      );
+      await expectLater(
+        gateway.loadDashboard(dashboardId: 'dashboard.orders'),
+        throwsA(isA<DashboardGatewayException>().having(
+          (error) => error.messageKey,
+          'messageKey',
+          'dashboardLoadUnavailable',
+        )),
+      );
+    }
+  });
+
+  test('stale export revision maps safely and export bytes reach injected sink', () async {
+    final sink = _DashboardSink();
+    final gateway = DashboardV1Gateway(
+      transport: _DashboardTransport(binaryStatus: 409),
+      sessionPolicy: _DashboardSession(),
+      exportSink: sink,
+    );
+    await expectLater(
+      gateway.requestCurrentPageExport(command: _exportCommand()),
+      throwsA(isA<DashboardGatewayException>().having(
+        (error) => error.messageKey,
+        'messageKey',
+        'dashboardExportUnavailable',
+      ).having((error) => error.statusCode, 'statusCode', 409)),
+    );
+
+    final successGateway = DashboardV1Gateway(
+      transport: _DashboardTransport(),
+      sessionPolicy: _DashboardSession(),
+      exportSink: sink,
+    );
+    await successGateway.requestCurrentPageExport(command: _exportCommand());
+    expect(sink.filename, 'orders.csv');
+    expect(sink.contentType, 'text/csv');
+    expect(sink.bytes, [65, 44, 66]);
+  });
+
+  testWidgets('missing app configuration renders unavailable without sample data', (tester) async {
+    await tester.pumpWidget(const DashboardApp());
+    await tester.pumpAndSettle();
+    expect(find.text('Dashboard is unavailable right now.'), findsOneWidget);
+    expect(find.textContaining('dataset.sample'), findsNothing);
+  });
+
+  testWidgets('server gateway keeps region filtering disabled without a trusted binding', (tester) async {
+    final policy = _DashboardSession();
+    final gateway = DashboardV1Gateway(
+      transport: _DashboardTransport(),
+      sessionPolicy: policy,
+      exportSink: _DashboardSink(),
+    );
+    await tester.pumpWidget(DashboardApp.serverBacked(
+      gateway: gateway,
+      sessionPolicy: policy,
+      dashboardId: 'dashboard.orders',
+    ));
+    await tester.pumpAndSettle();
+
+    final applyButton = find.ancestor(
+      of: find.text('Apply filter'),
+      matching: find.byType(FilledButton),
+    );
+    expect(tester.widget<FilledButton>(applyButton).onPressed, isNull);
+    expect(find.text('Unable to apply that filter.'), findsOneWidget);
+  });
+}
+
+DashboardExportCommand _exportCommand() => const DashboardExportCommand(
+      dashboardId: 'dashboard.orders',
+      expectedDashboardRevision: 7,
+      widgetId: 'tile.orders-table',
+      kpiId: 'kpi.orders',
+      kpiVersion: 3,
+    );
+
+class _DashboardSession implements DashboardSessionPolicy {
+  int calls = 0;
+
+  @override
+  Future<void> requireAuthenticatedSession() async {
+    calls++;
+  }
+}
+
+class _DashboardSink implements DashboardExportSink {
+  Uint8List? bytes;
+  String? filename;
+  String? contentType;
+
+  @override
+  Future<void> save({
+    required Uint8List bytes,
+    required String filename,
+    required String contentType,
+  }) async {
+    this.bytes = bytes;
+    this.filename = filename;
+    this.contentType = contentType;
+  }
+}
+
+class _DashboardTransport implements DashboardV1Transport {
+  _DashboardTransport({this.getStatus = 200, this.visualizationStatus, this.binaryStatus = 200});
+
+  final int getStatus;
+  final int? visualizationStatus;
+  final int binaryStatus;
+  final visualizationRequests = <({String path, Map<String, Object?> body, Map<String, String> queryParameters})>[];
+
+  @override
+  Future<DashboardJsonResponse> getJson(String path) async => DashboardJsonResponse(
+        statusCode: getStatus,
+        body: _layoutRecord,
+      );
+
+  @override
+  Future<DashboardJsonResponse> postJson(
+    String path, {
+    required Map<String, Object?> body,
+    Map<String, String> queryParameters = const {},
+  }) async {
+    if (path.endsWith('/visualizations')) {
+      visualizationRequests.add((path: path, body: body, queryParameters: queryParameters));
+      if (visualizationStatus != null) {
+        return DashboardJsonResponse(statusCode: visualizationStatus!);
+      }
+      return DashboardJsonResponse(
+        statusCode: 200,
+        body: _visualizations[body['widget_id'] as String],
+      );
+    }
+    return DashboardJsonResponse(statusCode: 200, body: {
+      'widget_id': 'tile.orders-table',
+      'kpi_id': 'kpi.orders',
+      'kpi_version': 3,
+      'semantic_model_id': 'model.sales',
+      'semantic_model_revision': 4,
+      'page': <String, Object?>{},
+      'provenance': <Object?>[],
+    });
+  }
+
+  @override
+  Future<DashboardBinaryResponse> postBinary(
+    String path, {
+    required Map<String, Object?> body,
+    Map<String, String> queryParameters = const {},
+  }) async =>
+      DashboardBinaryResponse(
+        statusCode: binaryStatus,
+        bytes: Uint8List.fromList([65, 44, 66]),
+        headers: const {
+          'content-disposition': 'attachment; filename="orders.csv"',
+          'content-type': 'text/csv',
+        },
+      );
+}
+
+const _layoutRecord = <String, Object?>{
+  'revision': 7,
+  'layout': {
+    'schema_version': 1,
+    'dashboard_id': 'dashboard.orders',
+    'title_key': 'dashboard.ordersByRegion',
+    'grid_columns': 3,
+    'tiles': [
+      {
+        'tile_id': 'tile.orders-kpi',
+        'kpi_id': 'kpi.orders',
+        'kpi_version': 3,
+        'visualization_key': 'kpi',
+        'placement': {'column': 0, 'row': 0, 'column_span': 1, 'row_span': 1},
+      },
+      {
+        'tile_id': 'tile.orders-chart',
+        'kpi_id': 'kpi.orders',
+        'kpi_version': 3,
+        'visualization_key': 'chart',
+        'placement': {'column': 1, 'row': 0, 'column_span': 1, 'row_span': 1},
+      },
+      {
+        'tile_id': 'tile.orders-table',
+        'kpi_id': 'kpi.orders',
+        'kpi_version': 3,
+        'visualization_key': 'table',
+        'placement': {'column': 2, 'row': 0, 'column_span': 1, 'row_span': 1},
+      },
+    ],
+  },
+};
+
+final _visualizations = <String, Map<String, Object?>>{
+  'tile.orders-kpi': {
+    'dashboard_id': 'dashboard.orders',
+    'dashboard_revision': 7,
+    'widget_id': 'tile.orders-kpi',
+    'kpi_id': 'kpi.orders',
+    'kpi_version': 3,
+    'semantic_model_id': 'model.sales',
+    'semantic_model_revision': 4,
+    'view': {
+      'visualization_key': 'kpi',
+      'widget_id': 'tile.orders-kpi',
+      'kpi_id': 'kpi.orders',
+      'kpi_version': 3,
+      'label_key': 'dashboard.orders',
+      'result': {
+        'kpi_id': 'kpi.orders',
+        'kpi_version': 3,
+        'state': 'value',
+        'value': {r'$scalar': 'decimal', 'value': '4.20'},
+        'freshness': 'current',
+        'invalid_code': null,
+        'provenance': _fieldProvenance,
+      },
+    },
+    'provenance': [_fieldProvenance],
+  },
+  'tile.orders-chart': {
+    'dashboard_id': 'dashboard.orders',
+    'dashboard_revision': 7,
+    'widget_id': 'tile.orders-chart',
+    'kpi_id': 'kpi.orders',
+    'kpi_version': 3,
+    'semantic_model_id': 'model.sales',
+    'semantic_model_revision': 4,
+    'view': {
+      'visualization_key': 'chart',
+      'widget_id': 'tile.orders-chart',
+      'kpi_id': 'kpi.orders',
+      'kpi_version': 3,
+      'label_key': 'dashboard.ordersTrend',
+      'category_label_key': 'dashboard.month',
+      'value_label_key': 'dashboard.orders',
+      'category_field_id': 'field.month',
+      'value_field_id': 'field.orders',
+      'style': 'bar',
+      'dataset_id': 'dataset.sales',
+      'source_id': 'source.erp',
+      'dataset_revision': 0,
+      'source_revision': 2,
+      'status': 'complete',
+      'issues': <Object?>[],
+      'as_of': '2026-12-06T12:00:00Z',
+      'next_cursor': null,
+      'points': [
+        {
+          'row_id': 'row.1',
+          'category': {'state': 'value', 'value': {r'$scalar': 'text', 'value': 'Jan'}, 'issue': null, 'observed_at': null},
+          'value': {'state': 'value', 'value': {r'$scalar': 'integer', 'value': 4}, 'issue': null, 'observed_at': null},
+        },
+      ],
+    },
+    'provenance': [_fieldProvenance],
+  },
+  'tile.orders-table': {
+    'dashboard_id': 'dashboard.orders',
+    'dashboard_revision': 7,
+    'widget_id': 'tile.orders-table',
+    'kpi_id': 'kpi.orders',
+    'kpi_version': 3,
+    'semantic_model_id': 'model.sales',
+    'semantic_model_revision': 4,
+    'view': {
+      'visualization_key': 'table',
+      'widget_id': 'tile.orders-table',
+      'kpi_id': 'kpi.orders',
+      'kpi_version': 3,
+      'label_key': 'dashboard.ordersByRegion',
+      'dataset_id': 'dataset.sales',
+      'source_id': 'source.erp',
+      'dataset_revision': 0,
+      'source_revision': 2,
+      'status': 'complete',
+      'issues': <Object?>[],
+      'as_of': '2026-12-06T12:00:00Z',
+      'next_cursor': null,
+      'columns': [{'field_id': 'field.orders', 'label_key': 'dashboard.orders'}],
+      'rows': [
+        {
+          'row_id': 'row.1',
+          'cells': [
+            {'state': 'value', 'value': {r'$scalar': 'integer', 'value': 4}, 'issue': null, 'observed_at': null},
+          ],
+        },
+      ],
+    },
+    'provenance': [_fieldProvenance],
+  },
+};
+
+const _fieldProvenance = <String, Object?>{
+  'model_id': 'model.sales',
+  'model_revision': 4,
+  'dataset_id': 'dataset.sales',
+  'dataset_revision': 0,
+  'source_id': 'source.erp',
+  'source_revision': 2,
+  'field_id': 'field.orders',
+  'lineage_ids': ['lineage.orders'],
+  'observed_at': '2026-12-06T11:59:00Z',
+  'freshness_checked_at': '2026-12-06T12:00:00Z',
+};

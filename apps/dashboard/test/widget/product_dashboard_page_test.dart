@@ -4,12 +4,16 @@ import 'package:dashboard/dashboard_app.dart';
 import 'package:dashboard/screens/product_dashboard_page.dart';
 import 'package:dashboard/widgets/dashboard_visualizations.dart';
 
-class RecordingDashboardGateway implements DashboardScreenGateway {
+class RecordingDashboardGateway extends SyntheticDashboardScreenGateway
+    implements DashboardRegionFilterCapability {
   RecordingDashboardGateway() : _fixture = SyntheticDashboardScreenGateway();
 
   final SyntheticDashboardScreenGateway _fixture;
   DashboardInteractionCommand? interaction;
   DashboardExportCommand? export;
+
+  @override
+  bool get supportsRegionFilter => true;
 
   @override
   Future<DashboardScreenSnapshot> loadDashboard({required String dashboardId}) =>
@@ -30,7 +34,7 @@ class RecordingDashboardGateway implements DashboardScreenGateway {
 
 void main() {
   testWidgets('application composes versioned layout with KPI, chart, table and provenance', (tester) async {
-    await tester.pumpWidget(const DashboardApp());
+    await tester.pumpWidget(const DashboardApp.synthetic());
     await tester.pumpAndSettle();
 
     expect(find.byType(DashboardKpiWidget), findsNWidgets(2));
@@ -43,7 +47,10 @@ void main() {
 
   testWidgets('filter and export submit bounded selectors through the gateway', (tester) async {
     final gateway = RecordingDashboardGateway();
-    await tester.pumpWidget(DashboardApp(dashboardGateway: gateway));
+    await tester.pumpWidget(DashboardApp(
+      gatewayConfiguration: DashboardGatewayConfiguration.synthetic(gateway: gateway),
+      dashboardId: SyntheticDashboardScreenGateway.dashboardId,
+    ));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Apply filter'));
@@ -64,7 +71,7 @@ void main() {
   });
 
   testWidgets('screen supports Arabic RTL direction and keyboard traversal', (tester) async {
-    await tester.pumpWidget(const DashboardApp(locale: Locale('ar')));
+    await tester.pumpWidget(const DashboardApp.synthetic(locale: Locale('ar')));
     await tester.pumpAndSettle();
 
     expect(Directionality.of(tester.element(find.byType(ProductDashboardPage))), TextDirection.rtl);

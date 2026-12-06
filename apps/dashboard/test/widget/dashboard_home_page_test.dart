@@ -11,7 +11,7 @@ void main() {
   testWidgets('app shell renders the integrated product dashboard', (
     tester,
   ) async {
-    await tester.pumpWidget(const DashboardApp());
+    await tester.pumpWidget(const DashboardApp.synthetic());
     await tester.pumpAndSettle();
 
     expect(find.text('Dashboard'), findsOneWidget);

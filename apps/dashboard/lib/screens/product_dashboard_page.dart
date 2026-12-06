@@ -25,6 +25,40 @@ abstract interface class DashboardScreenGateway {
   });
 }
 
+/// Used by the shell when no verified composition was supplied. It displays
+/// the localized unavailable state and never returns synthetic data.
+class UnconfiguredDashboardScreenGateway implements DashboardScreenGateway {
+  const UnconfiguredDashboardScreenGateway();
+
+  @override
+  Future<DashboardScreenSnapshot> loadDashboard({required String dashboardId}) =>
+      Future.error(const DashboardGatewayException('dashboardLoadUnavailable'));
+
+  @override
+  Future<DashboardScreenSnapshot> applyRegionFilter({
+    required DashboardInteractionCommand command,
+  }) =>
+      Future.error(const DashboardGatewayException('dashboardInteractionUnavailable'));
+
+  @override
+  Future<void> requestCurrentPageExport({
+    required DashboardExportCommand command,
+  }) =>
+      Future.error(const DashboardGatewayException('dashboardExportUnavailable'));
+}
+
+/// Optional opt-in for gateways with an explicit trusted filter binding.
+abstract interface class DashboardRegionFilterCapability {
+  bool get supportsRegionFilter;
+}
+
+class DashboardGatewayException implements Exception {
+  const DashboardGatewayException(this.messageKey, {this.statusCode});
+
+  final String messageKey;
+  final int? statusCode;
+}
+
 class DashboardInteractionCommand {
   DashboardInteractionCommand({
     required this.dashboardId,
@@ -80,6 +114,8 @@ class DashboardScreenTile {
   const DashboardScreenTile({
     required this.tileId,
     required this.visualizationKey,
+    this.kpiId,
+    this.kpiVersion,
     required this.column,
     required this.row,
     required this.columnSpan,
@@ -88,6 +124,8 @@ class DashboardScreenTile {
 
   final String tileId;
   final String visualizationKey;
+  final String? kpiId;
+  final int? kpiVersion;
   final int column;
   final int row;
   final int columnSpan;
@@ -111,6 +149,9 @@ class DashboardScreenLayout {
     }
     for (final tile in tiles) {
       if (!{'kpi', 'chart', 'table'}.contains(tile.visualizationKey) ||
+          (tile.kpiId == null) != (tile.kpiVersion == null) ||
+          (tile.kpiId != null && tile.kpiId!.isEmpty) ||
+          (tile.kpiVersion != null && tile.kpiVersion! < 1) ||
           tile.column < 0 ||
           tile.row < 0 ||
           tile.columnSpan < 1 ||
@@ -139,6 +180,35 @@ class DashboardScreenLayout {
   final List<DashboardScreenTile> tiles;
 }
 
+/// Exact per-field source lineage attached to server rendered visualization
+/// responses. The aggregate provenance widget is a display projection; these
+/// records retain every field's revision and timestamp unchanged.
+class DashboardScreenProvenance {
+  const DashboardScreenProvenance({
+    required this.modelId,
+    required this.modelRevision,
+    required this.datasetId,
+    required this.datasetRevision,
+    required this.sourceId,
+    required this.sourceRevision,
+    required this.fieldId,
+    required this.lineageIds,
+    required this.observedAt,
+    required this.freshnessCheckedAt,
+  });
+
+  final String modelId;
+  final int modelRevision;
+  final String datasetId;
+  final int datasetRevision;
+  final String sourceId;
+  final int sourceRevision;
+  final String fieldId;
+  final List<String> lineageIds;
+  final DateTime? observedAt;
+  final DateTime freshnessCheckedAt;
+}
+
 /// A read-only presentation snapshot returned by the authorized service port.
 /// Identity and provenance fields are output claims; the server gateway must
 /// bind them to the trusted result context before constructing this object.
@@ -152,25 +222,34 @@ class DashboardScreenSnapshot {
     required this.chart,
     required this.table,
     required this.exportProvenance,
-  }) {
+    List<DashboardScreenProvenance> sourceProvenance = const [],
+  }) : sourceProvenance = List.unmodifiable(sourceProvenance) {
     final views = <String, String>{
       for (final kpi in kpis) kpi.widgetId: 'kpi',
       chart.widgetId: 'chart',
       table.widgetId: 'table',
     };
+    final tileMismatch = layout.tiles.any((tile) {
+      if (views[tile.tileId] != tile.visualizationKey) return true;
+      final tileKpiId = tile.kpiId;
+      if (tileKpiId == null) return false;
+      final binding = _kpiForWidget(tile.tileId, kpis, chart, table);
+      return tileKpiId != binding.kpiId || tile.kpiVersion != binding.kpiVersion;
+    });
     if (views.length != kpis.length + 2 ||
         layout.tiles.length != views.length ||
-        layout.tiles.any((tile) => views[tile.tileId] != tile.visualizationKey)) {
+        tileMismatch) {
       throw ArgumentError('Dashboard layout and rendered widgets do not match.');
     }
     if (kpis.any((kpi) => kpi.kpiId.isEmpty || kpi.kpiVersion < 1) ||
         chart.kpiVersion < 1 ||
         table.kpiVersion < 1 ||
-        exportProvenance.dashboardRevision != layout.revision ||
-        exportProvenance.kpiId != table.kpiId ||
-        exportProvenance.kpiVersion != table.kpiVersion ||
-        exportProvenance.modelId != semanticModelId ||
-        exportProvenance.modelRevision != semanticModelRevision) {
+        (exportProvenance != null &&
+            (exportProvenance.dashboardRevision != layout.revision ||
+                exportProvenance.kpiId != table.kpiId ||
+                exportProvenance.kpiVersion != table.kpiVersion ||
+                exportProvenance.modelId != semanticModelId ||
+                exportProvenance.modelRevision != semanticModelRevision))) {
       throw ArgumentError('Dashboard snapshot identity does not match its layout.');
     }
   }
@@ -184,13 +263,28 @@ class DashboardScreenSnapshot {
   final List<DashboardKpiWidgetData> kpis;
   final DashboardChartWidgetData chart;
   final DashboardTableWidgetData table;
-  final DashboardExportProvenance exportProvenance;
+  final DashboardExportProvenance? exportProvenance;
+  final List<DashboardScreenProvenance> sourceProvenance;
+}
+
+({String kpiId, int kpiVersion}) _kpiForWidget(
+  String widgetId,
+  List<DashboardKpiWidgetData> kpis,
+  DashboardChartWidgetData chart,
+  DashboardTableWidgetData table,
+) {
+  final kpi = kpis.where((item) => item.widgetId == widgetId);
+  if (kpi.isNotEmpty) return (kpiId: kpi.single.kpiId, kpiVersion: kpi.single.kpiVersion);
+  if (chart.widgetId == widgetId) return (kpiId: chart.kpiId, kpiVersion: chart.kpiVersion);
+  if (table.widgetId == widgetId) return (kpiId: table.kpiId, kpiVersion: table.kpiVersion);
+  throw ArgumentError('Unknown dashboard widget.');
 }
 
 /// A deterministic, synthetic-only gateway used by the app shell and specs.
 /// Production composition injects a server-backed gateway implementing the
 /// same port; this fixture never reads a database or live source.
-class SyntheticDashboardScreenGateway implements DashboardScreenGateway {
+class SyntheticDashboardScreenGateway
+    implements DashboardScreenGateway, DashboardRegionFilterCapability {
   static const dashboardId = 'dashboard.sample';
   static const _modelId = 'model.sample';
   static const _regions = <String>['region.north', 'region.south'];
@@ -198,6 +292,9 @@ class SyntheticDashboardScreenGateway implements DashboardScreenGateway {
     'region.north': 12,
     'region.south': 8,
   };
+
+  @override
+  bool get supportsRegionFilter => true;
 
   @override
   Future<DashboardScreenSnapshot> loadDashboard({required String dashboardId}) async {
@@ -462,7 +559,12 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
         child: FutureBuilder<DashboardScreenSnapshot>(
           future: _snapshotFuture,
           builder: (context, state) {
-            if (state.hasError) return _safeError(strings.dashboardLoadUnavailable);
+            if (state.hasError) {
+              return _safeError(_localizedStatus(
+                strings,
+                _failureMessageKey(state.error, 'dashboardLoadUnavailable'),
+              ));
+            }
             if (!state.hasData) {
               return const Center(child: CircularProgressIndicator());
             }
@@ -534,11 +636,12 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  DashboardProvenanceWidget(
-                    data: snapshot.exportProvenance,
-                    resolveMessage: resolveMessage,
-                    formatValue: (context, value) => _formatValue(formatters, context, value),
-                  ),
+                  if (snapshot.exportProvenance != null)
+                    DashboardProvenanceWidget(
+                      data: snapshot.exportProvenance!,
+                      resolveMessage: resolveMessage,
+                      formatValue: (context, value) => _formatValue(formatters, context, value),
+                    ),
                 ],
               ),
             ),
@@ -573,6 +676,9 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
       };
 
   Widget _buildFilters(AppLocalizations strings, DashboardScreenSnapshot snapshot) {
+    final gateway = widget.gateway;
+    final canFilter = gateway is DashboardRegionFilterCapability &&
+        gateway.supportsRegionFilter;
     return Card(
       child: Padding(
         padding: const EdgeInsetsDirectional.all(16),
@@ -592,15 +698,21 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
                     child: Text(region == 'region.north' ? strings.dashboardNorth : strings.dashboardSouth),
                   ),
               ],
-              onChanged: _busy ? null : (value) => setState(() => _selectedRegion = value),
+              onChanged: _busy || !canFilter
+                  ? null
+                  : (value) => setState(() => _selectedRegion = value),
             ),
+            if (!canFilter) ...[
+              const SizedBox(height: 8),
+              Text(strings.dashboardInteractionUnavailable),
+            ],
             const SizedBox(height: 8),
             Wrap(
               spacing: 12,
               runSpacing: 8,
               children: [
                 FilledButton.icon(
-                  onPressed: _busy ? null : () => _applyFilter(snapshot),
+                  onPressed: _busy || !canFilter ? null : () => _applyFilter(snapshot),
                   icon: const Icon(Icons.filter_alt_outlined),
                   label: Text(strings.dashboardApplyFilter),
                 ),
@@ -645,9 +757,12 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
         _snapshot = updated;
         _messageKey = 'dashboard.filterApplied';
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      setState(() => _messageKey = 'dashboard.interactionUnavailable');
+      setState(() => _messageKey = _failureMessageKey(
+            error,
+            'dashboardInteractionUnavailable',
+          ));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -670,9 +785,12 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
       );
       if (!mounted) return;
       setState(() => _messageKey = 'dashboard.exportRequested');
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      setState(() => _messageKey = 'dashboard.exportUnavailable');
+      setState(() => _messageKey = _failureMessageKey(
+            error,
+            'dashboardExportUnavailable',
+          ));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -685,7 +803,13 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
         ),
       );
 
+  String _failureMessageKey(Object? error, String fallback) =>
+      error is DashboardGatewayException ? error.messageKey : fallback;
+
   String _localizedStatus(AppLocalizations strings, String key) => switch (key) {
+        'dashboardLoadUnavailable' => strings.dashboardLoadUnavailable,
+        'dashboardInteractionUnavailable' => strings.dashboardInteractionUnavailable,
+        'dashboardExportUnavailable' => strings.dashboardExportUnavailable,
         'dashboard.filterApplied' => strings.dashboardFilterApplied,
         'dashboard.interactionUnavailable' => strings.dashboardInteractionUnavailable,
         'dashboard.exportRequested' => strings.dashboardExportRequested,

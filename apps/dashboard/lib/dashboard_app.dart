@@ -3,17 +3,93 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'l10n/generated/app_localizations.dart';
 import 'screens/product_dashboard_page.dart';
+import 'services/dashboard_v1_gateway.dart';
+
+enum DashboardGatewayMode { synthetic, serverBacked, unconfigured }
+
+/// Selects a gateway without allowing an absent production service to fall
+/// through to sample data.
+class DashboardGatewayConfiguration {
+  const DashboardGatewayConfiguration.synthetic({this.gateway})
+      : mode = DashboardGatewayMode.synthetic;
+
+  const DashboardGatewayConfiguration.unconfigured()
+      : mode = DashboardGatewayMode.unconfigured,
+        gateway = null,
+        sessionPolicy = null;
+
+  const DashboardGatewayConfiguration.serverBacked({
+    required this.gateway,
+    required this.sessionPolicy,
+  })
+      : mode = DashboardGatewayMode.serverBacked;
+
+  final DashboardGatewayMode mode;
+  final DashboardScreenGateway? gateway;
+  final DashboardSessionPolicy? sessionPolicy;
+
+  DashboardScreenGateway resolve() {
+    if (mode == DashboardGatewayMode.unconfigured) {
+      return const UnconfiguredDashboardScreenGateway();
+    }
+    if (mode == DashboardGatewayMode.synthetic) {
+      final configured = gateway;
+      if (configured != null && configured is! SyntheticDashboardScreenGateway) {
+        throw StateError('Synthetic configuration requires a synthetic gateway.');
+      }
+      return configured ?? SyntheticDashboardScreenGateway();
+    }
+    final configured = gateway;
+    final policy = sessionPolicy;
+    if (configured == null || policy == null) {
+      throw StateError('A server-backed gateway and session policy are required.');
+    }
+    if (configured is! DashboardSessionBoundGateway ||
+        !identical(configured.sessionPolicy, policy)) {
+      throw StateError('The gateway is not bound to the configured session policy.');
+    }
+    return configured;
+  }
+}
 
 class DashboardApp extends StatelessWidget {
   const DashboardApp({
     this.locale,
-    this.dashboardGateway,
-    this.dashboardId = SyntheticDashboardScreenGateway.dashboardId,
+    this.gatewayConfiguration,
+    this.dashboardId = 'dashboard.default',
     super.key,
   });
 
+  const DashboardApp.synthetic({
+    Locale? locale,
+    String dashboardId = SyntheticDashboardScreenGateway.dashboardId,
+    Key? key,
+  })
+      : this(
+          locale: locale,
+          gatewayConfiguration: const DashboardGatewayConfiguration.synthetic(),
+          dashboardId: dashboardId,
+          key: key,
+        );
+
+  const DashboardApp.serverBacked({
+    required DashboardScreenGateway gateway,
+    required DashboardSessionPolicy sessionPolicy,
+    required String dashboardId,
+    Locale? locale,
+    Key? key,
+  }) : this(
+          locale: locale,
+          gatewayConfiguration: DashboardGatewayConfiguration.serverBacked(
+            gateway: gateway,
+            sessionPolicy: sessionPolicy,
+          ),
+          dashboardId: dashboardId,
+          key: key,
+        );
+
   final Locale? locale;
-  final DashboardScreenGateway? dashboardGateway;
+  final DashboardGatewayConfiguration? gatewayConfiguration;
   final String dashboardId;
 
   @override
@@ -30,7 +106,9 @@ class DashboardApp extends StatelessWidget {
       supportedLocales: AppLocalizations.supportedLocales,
       theme: ThemeData(colorSchemeSeed: const Color(0xFF315C9B)),
       home: ProductDashboardPage(
-        gateway: dashboardGateway ?? SyntheticDashboardScreenGateway(),
+        gateway: (gatewayConfiguration ??
+                const DashboardGatewayConfiguration.unconfigured())
+            .resolve(),
         dashboardId: dashboardId,
       ),
     );
