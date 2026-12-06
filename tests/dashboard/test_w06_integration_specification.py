@@ -34,6 +34,7 @@ from dashboard_api.analytics.kpi import (
     KpiUnit,
     KpiUnitKind,
 )
+from dashboard_api.analytics.kpi_compatibility import validate_kpi_compatibility
 from dashboard_api.analytics.semantic import (
     SemanticDimension,
     SemanticEntity,
@@ -145,6 +146,22 @@ def kpi_definition() -> KpiDefinition:
         semantic_model_id="model.sales",
         semantic_model_revision=7,
         label_key="kpi.orders",
+        owner=KpiOwner(kind=KpiOwnerKind.SYSTEM, owner_id="system.dashboard"),
+        measure_id="measure.orders",
+        aggregation=AggregateOperation.SUM,
+        unit=KpiUnit(kind=KpiUnitKind.COUNT),
+        filters=(),
+        compatibility_policy=KpiCompatibilityPolicy.BREAKING,
+    )
+
+
+def total_kpi_definition() -> KpiDefinition:
+    return KpiDefinition(
+        kpi_id="kpi.total",
+        version=1,
+        semantic_model_id="model.sales",
+        semantic_model_revision=7,
+        label_key="kpi.total",
         owner=KpiOwner(kind=KpiOwnerKind.SYSTEM, owner_id="system.dashboard"),
         measure_id="measure.orders",
         aggregation=AggregateOperation.SUM,
@@ -293,13 +310,16 @@ class SemanticAuthorization:
 
 
 class SemanticOperations:
-    def __init__(self, *, model_revision=7, broken_model_read=False):
+    def __init__(self, *, model_revision=7, broken_model_read=False, kpi_result=None):
         self.model_revision = model_revision
         self.broken_model_read = broken_model_read
+        self.kpi_result = kpi_result
         self.calls = []
 
     async def read_kpi(self, *, scope, kpi_id, version):
         self.calls.append(("kpi", scope, kpi_id, version))
+        if kpi_id == "kpi.total":
+            return total_kpi_definition()
         return kpi_definition()
 
     async def read_model(self, *, scope, model_id):
@@ -314,8 +334,12 @@ class SemanticOperations:
     async def define_kpi(self, **kwargs):
         raise AssertionError("W06 read flows must not define KPIs")
 
-    async def execute_kpi(self, **kwargs):
-        raise AssertionError("interaction must use the bounded dispatcher")
+    async def execute_kpi(self, *, scope, kpi_id, version):
+        self.calls.append(("execute_kpi", scope, kpi_id, version))
+        assert scope == SCOPE
+        assert kpi_id == "kpi.total" and version == 1
+        assert self.kpi_result is not None
+        return self.kpi_result
 
 
 class Dispatcher:
@@ -391,16 +415,20 @@ def build_services(
     model_revision=7,
     dispatcher=None,
     interaction_limits=None,
+    kpi_result=None,
 ):
     dashboard_authorization = DashboardAuthorization(dashboard_allowed)
     dashboard_service = DashboardService(
         authorization=dashboard_authorization,
         operations=DashboardOperations(),
     )
-    semantic_operations = SemanticOperations(model_revision=model_revision)
+    semantic_operations = SemanticOperations(
+        model_revision=model_revision, kpi_result=kpi_result
+    )
     semantic_service = SemanticApiService(
         authorization=SemanticAuthorization(semantic_allowed),
         operations=semantic_operations,
+        compatibility_validator=validate_kpi_compatibility,
     )
     query_dispatcher = dispatcher or Dispatcher()
     interaction_service = DashboardInteractionService(
@@ -549,7 +577,10 @@ def test_interaction_render_export_preserves_revision_scope_states_and_allowlist
         "lineage.orders",
         "lineage.order_count",
     ]
-    assert exported["rows"][0]["values"][0]["value"] == 0
+    assert exported["rows"][0]["values"][0]["value"] == {
+        "$scalar": "integer",
+        "value": 0,
+    }
     assert exported["rows"][1]["values"][0]["state"] == "missing"
 
 
@@ -566,7 +597,6 @@ def test_interaction_render_export_preserves_revision_scope_states_and_allowlist
 def test_kpi_visualization_keeps_zero_missing_invalid_stale_and_unavailable(
     state, freshness, scalar, invalid_code
 ):
-    _, _, _, _, visualizations, _ = build_services()
     result = SemanticResult(
         kpi_id="kpi.total",
         kpi_version=1,
@@ -576,6 +606,7 @@ def test_kpi_visualization_keeps_zero_missing_invalid_stale_and_unavailable(
         invalid_code=invalid_code,
         provenance=semantic_provenance(field_id="field.order_count"),
     )
+    _, _, _, _, visualizations, _ = build_services(kpi_result=result)
     view = run(
         visualizations.render(
             scope=SCOPE,
