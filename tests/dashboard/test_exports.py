@@ -22,6 +22,7 @@ from dashboard_api.dashboard.exports import (
     DashboardExportDenied,
     DashboardExportFormat,
     DashboardExportGrant,
+    DashboardExportRequest,
     DashboardExportService,
     DashboardExportUnavailable,
 )
@@ -33,6 +34,8 @@ from dashboard_api.dashboard.layout import (
 )
 from dashboard_api.dashboard.service import DashboardAction, DashboardService
 from dashboard_api.dashboard.visualization import (
+    DashboardBoundVisualization,
+    DashboardVisualizationRequest,
     TableColumn,
     TableRow,
     TableWidgetView,
@@ -55,7 +58,7 @@ def lineage(**overrides: object) -> SemanticProvenance:
         "dataset_revision": 7,
         "source_id": "source.synthetic",
         "source_revision": 5,
-        "field_id": "field.measure",
+        "field_id": "dashboard_value",
         "lineage_ids": ("lineage.orders", "lineage.measure"),
         "observed_at": AS_OF,
         "freshness_checked_at": AS_OF,
@@ -79,7 +82,7 @@ def table_view(*, secret: str = "do-not-export", rows: tuple[TableRow, ...] | No
         as_of=AS_OF,
         next_cursor="opaque.cursor.synthetic",
         columns=(
-            TableColumn(field_id="field.measure", label_key="measure.orders"),
+            TableColumn(field_id="dashboard_value", label_key="measure.orders"),
             TableColumn(field_id="field.secret", label_key="internal.secret"),
         ),
         rows=rows
@@ -155,7 +158,7 @@ class ExportPolicy:
     def __init__(self, grant: DashboardExportGrant | None = None):
         self.grant = grant or DashboardExportGrant(
             dashboard_id="dashboard.synthetic",
-            allowed_field_ids=("field.measure",),
+            allowed_field_ids=("dashboard_value",),
             allowed_metadata=frozenset(
                 {
                     "dashboard_revision",
@@ -179,22 +182,45 @@ class ExportPolicy:
         return self.grant
 
 
-def exporter(*, export_policy=None, record=None) -> DashboardExportService:
+def exporter(*, export_policy=None, record=None, view=None, view_lineage=None) -> DashboardExportService:
     dashboard_service = DashboardService(
         authorization=AllowedDashboardPolicy(),
         operations=DashboardOperations(record),
     )
+    selected_record = record or dashboard_record()
+    selected_view = view or table_view()
+    selected_lineage = view_lineage or lineage()
+
+    class TrustedVisualization:
+        async def render(self, *, scope, dashboard_id, request, cancellation, expected_dashboard_revision=None):
+            assert isinstance(request, DashboardVisualizationRequest)
+            return DashboardBoundVisualization(
+                scope=scope, dashboard_id=dashboard_id,
+                dashboard_revision=selected_record.revision,
+                widget_id=selected_view.widget_id, kpi_id=selected_view.kpi_id,
+                kpi_version=selected_view.kpi_version,
+                semantic_model_id=selected_lineage.model_id,
+                semantic_model_revision=selected_lineage.model_revision,
+                view=selected_view,
+                provenance_by_field=(("dashboard_value", selected_lineage),),
+            )
+
     return DashboardExportService(
         dashboards=dashboard_service,
         policy=export_policy or ExportPolicy(),
+        visualizations=TrustedVisualization(),
     )
+
+
+def export_request() -> DashboardExportRequest:
+    return DashboardExportRequest(widget_id="tile.orders")
 
 
 def test_export_grant_rejects_sensitive_metadata_and_duplicate_field_allowlists():
     with pytest.raises(ValidationError):
         DashboardExportGrant(
             dashboard_id="dashboard.synthetic",
-            allowed_field_ids=("field.measure",),
+            allowed_field_ids=("dashboard_value",),
             allowed_metadata=frozenset({"tenant_id"}),
         )
     with pytest.raises(ValidationError):
@@ -205,11 +231,10 @@ def test_export_grant_rejects_sensitive_metadata_and_duplicate_field_allowlists(
 
 
 def test_json_export_filters_fields_and_preserves_state_revision_and_lineage():
-    artifact = _run(exporter().export_table(
+    artifact = _run(exporter(view=table_view(secret="private synthetic value")).export_table(
         scope=SCOPE,
         dashboard_id="dashboard.synthetic",
-        table=table_view(secret="private synthetic value"),
-        lineage=lineage(),
+        request=export_request(),
         format=DashboardExportFormat.JSON,
     ))
 
@@ -220,9 +245,9 @@ def test_json_export_filters_fields_and_preserves_state_revision_and_lineage():
     assert body["metadata"]["source_revision"] == 5
     assert body["metadata"]["lineage_ids"] == ["lineage.orders", "lineage.measure"]
     assert body["metadata"]["has_more"] is True
-    assert [column["field_id"] for column in body["columns"]] == ["field.measure"]
+    assert [column["field_id"] for column in body["columns"]] == ["dashboard_value"]
     assert "private synthetic value" not in artifact.content.decode()
-    assert body["rows"][0]["values"][0]["value"] == 0
+    assert body["rows"][0]["values"][0]["value"] == {"$scalar": "integer", "value": 0}
     assert body["rows"][1]["values"][0]["state"] == "missing"
 
 
@@ -243,17 +268,17 @@ def test_csv_export_neutralizes_formula_strings_and_preserves_negative_numbers()
             ),
         ),
     )
-    artifact = _run(exporter().export_table(
+    artifact = _run(exporter(view=table_view(rows=rows)).export_table(
         scope=SCOPE,
         dashboard_id="dashboard.synthetic",
-        table=table_view(rows=rows),
-        lineage=lineage(),
+        request=export_request(),
         format=DashboardExportFormat.CSV,
     ))
     records = list(csv.reader(io.StringIO(artifact.content.decode("utf-8"))))
     exported_values = [row[2] for row in records if row[0] == "value"]
     assert "'  =1+1" in exported_values
     assert "-12.5" in exported_values
+    assert [row[3] for row in records if row[0] == "value"] == ["text", "decimal"]
     assert "not-exported" not in artifact.content.decode("utf-8")
 
 
@@ -264,13 +289,13 @@ def test_export_denies_missing_policy_and_kpi_revision_mismatch():
             operations=DashboardOperations(),
         ),
         policy=None,
+        visualizations=object(),
     )
     with pytest.raises(DashboardExportDenied):
         _run(no_policy.export_table(
             scope=SCOPE,
             dashboard_id="dashboard.synthetic",
-            table=table_view(),
-            lineage=lineage(),
+            request=export_request(),
             format=DashboardExportFormat.JSON,
         ))
 
@@ -278,8 +303,7 @@ def test_export_denies_missing_policy_and_kpi_revision_mismatch():
         _run(exporter().export_table(
             scope=TenantScope(tenant_id=UUID(int=876), subject="synthetic-outsider"),
             dashboard_id="dashboard.synthetic",
-            table=table_view(),
-            lineage=lineage(),
+            request=export_request(),
             format=DashboardExportFormat.JSON,
         ))
 
@@ -287,35 +311,34 @@ def test_export_denies_missing_policy_and_kpi_revision_mismatch():
         _run(exporter(record=dashboard_record(kpi_version=5)).export_table(
             scope=SCOPE,
             dashboard_id="dashboard.synthetic",
-            table=table_view(),
-            lineage=lineage(),
+            request=export_request(),
             format=DashboardExportFormat.JSON,
         ))
 
     with pytest.raises(DashboardExportDenied):
-        _run(exporter().export_table(
+        _run(exporter(export_policy=ExportPolicy(DashboardExportGrant(
+            dashboard_id="dashboard.synthetic", allowed_field_ids=("field.secret",)
+        ))).export_table(
             scope=SCOPE,
             dashboard_id="dashboard.synthetic",
-            table=table_view(),
-            lineage=lineage(field_id="field.secret"),
+            request=export_request(),
             format=DashboardExportFormat.JSON,
         ))
 
 
 def test_export_rejects_cross_revision_lineage_and_policy_row_or_byte_overflow():
-    service = exporter()
+    service = exporter(view_lineage=lineage(source_revision=6))
     with pytest.raises(DashboardExportUnavailable):
         _run(service.export_table(
             scope=SCOPE,
             dashboard_id="dashboard.synthetic",
-            table=table_view(),
-            lineage=lineage(source_revision=6),
+            request=export_request(),
             format=DashboardExportFormat.JSON,
         ))
 
     small_grant = DashboardExportGrant(
         dashboard_id="dashboard.synthetic",
-        allowed_field_ids=("field.measure",),
+        allowed_field_ids=("dashboard_value",),
         allowed_metadata=frozenset(),
         max_rows=1,
         max_bytes=1,
@@ -325,17 +348,15 @@ def test_export_rejects_cross_revision_lineage_and_policy_row_or_byte_overflow()
         _run(bounded.export_table(
             scope=SCOPE,
             dashboard_id="dashboard.synthetic",
-            table=table_view(),
-            lineage=lineage(),
+            request=export_request(),
             format=DashboardExportFormat.JSON,
         ))
 
     one_row = table_view(rows=table_view().rows[:1])
     with pytest.raises(DashboardExportUnavailable):
-        _run(bounded.export_table(
+        _run(exporter(export_policy=ExportPolicy(small_grant), view=one_row).export_table(
             scope=SCOPE,
             dashboard_id="dashboard.synthetic",
-            table=one_row,
-            lineage=lineage(),
+            request=export_request(),
             format=DashboardExportFormat.JSON,
         ))
