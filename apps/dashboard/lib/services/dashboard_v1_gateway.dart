@@ -101,9 +101,9 @@ class DashboardV1Gateway
     DashboardV1LayoutRecord record,
   ) async {
     final kpis = <DashboardKpiWidgetData>[];
+    final charts = <DashboardChartWidgetData>[];
+    final tables = <DashboardTableWidgetData>[];
     final sourceProvenance = <DashboardScreenProvenance>[];
-    DashboardChartWidgetData? chart;
-    DashboardTableWidgetData? table;
     String? semanticModelId;
     int? semanticModelRevision;
 
@@ -144,34 +144,30 @@ class DashboardV1Gateway
           kpis.add(_mapKpi(visualization));
           break;
         case 'chart':
-          if (chart != null) throw const FormatException('Multiple charts are unsupported.');
-          chart = _mapChart(visualization);
+          charts.add(_mapChart(visualization));
           break;
         case 'table':
-          if (table != null) throw const FormatException('Multiple tables are unsupported.');
-          table = _mapTable(visualization);
+          tables.add(_mapTable(visualization));
           break;
         default:
           throw const FormatException('Unsupported visualization type.');
       }
     }
 
-    final resolvedChart = chart;
-    final resolvedTable = table;
     final modelId = semanticModelId;
     final modelRevision = semanticModelRevision;
-    if (resolvedChart == null || resolvedTable == null || modelId == null || modelRevision == null) {
-      throw const FormatException('Dashboard layout is missing a required view.');
-    }
+    final exportProvenance = tables.length == 1 && modelId != null && modelRevision != null
+        ? _exportProvenance(record, tables.single, modelId, modelRevision)
+        : null;
     return DashboardScreenSnapshot(
       layout: record.layout,
       semanticModelId: modelId,
       semanticModelRevision: modelRevision,
       regions: const [],
       kpis: List.unmodifiable(kpis),
-      chart: resolvedChart,
-      table: resolvedTable,
-      exportProvenance: _exportProvenance(record, resolvedTable, modelId, modelRevision),
+      charts: List.unmodifiable(charts),
+      tables: List.unmodifiable(tables),
+      exportProvenance: exportProvenance,
       sourceProvenance: sourceProvenance,
     );
   }

@@ -141,7 +141,7 @@ class DashboardScreenLayout {
     required this.gridColumns,
     required List<DashboardScreenTile> tiles,
   }) : tiles = List.unmodifiable(tiles) {
-    if (revision < 1 || gridColumns < 1 || gridColumns > 24 || tiles.isEmpty || tiles.length > 100) {
+    if (revision < 1 || gridColumns < 1 || gridColumns > 24 || tiles.length > 100) {
       throw ArgumentError('Dashboard layout is outside its allowed bounds.');
     }
     if (tiles.map((tile) => tile.tileId).toSet().length != tiles.length) {
@@ -218,36 +218,41 @@ class DashboardScreenSnapshot {
     required this.semanticModelId,
     required this.semanticModelRevision,
     required this.regions,
-    required this.kpis,
-    required this.chart,
-    required this.table,
+    required List<DashboardKpiWidgetData> kpis,
+    List<DashboardChartWidgetData> charts = const [],
+    List<DashboardTableWidgetData> tables = const [],
     required this.exportProvenance,
     List<DashboardScreenProvenance> sourceProvenance = const [],
-  }) : sourceProvenance = List.unmodifiable(sourceProvenance) {
+  })  : kpis = List.unmodifiable(kpis),
+        charts = List.unmodifiable(charts),
+        tables = List.unmodifiable(tables),
+        sourceProvenance = List.unmodifiable(sourceProvenance) {
     final views = <String, String>{
       for (final kpi in kpis) kpi.widgetId: 'kpi',
-      chart.widgetId: 'chart',
-      table.widgetId: 'table',
+      for (final chart in this.charts) chart.widgetId: 'chart',
+      for (final table in this.tables) table.widgetId: 'table',
     };
     final tileMismatch = layout.tiles.any((tile) {
       if (views[tile.tileId] != tile.visualizationKey) return true;
       final tileKpiId = tile.kpiId;
       if (tileKpiId == null) return false;
-      final binding = _kpiForWidget(tile.tileId, kpis, chart, table);
+      final binding = _kpiForWidget(tile.tileId, kpis, this.charts, this.tables);
       return tileKpiId != binding.kpiId || tile.kpiVersion != binding.kpiVersion;
     });
-    if (views.length != kpis.length + 2 ||
+    if (views.length != kpis.length + this.charts.length + this.tables.length ||
         layout.tiles.length != views.length ||
         tileMismatch) {
       throw ArgumentError('Dashboard layout and rendered widgets do not match.');
     }
-    if (kpis.any((kpi) => kpi.kpiId.isEmpty || kpi.kpiVersion < 1) ||
-        chart.kpiVersion < 1 ||
-        table.kpiVersion < 1 ||
+    if ((semanticModelId == null) != (semanticModelRevision == null) ||
+        kpis.any((kpi) => kpi.kpiId.isEmpty || kpi.kpiVersion < 1) ||
+        this.charts.any((item) => item.kpiId.isEmpty || item.kpiVersion < 1) ||
+        this.tables.any((item) => item.kpiId.isEmpty || item.kpiVersion < 1) ||
         (exportProvenance != null &&
             (exportProvenance.dashboardRevision != layout.revision ||
-                exportProvenance.kpiId != table.kpiId ||
-                exportProvenance.kpiVersion != table.kpiVersion ||
+                !this.tables.any((item) =>
+                    exportProvenance.kpiId == item.kpiId &&
+                    exportProvenance.kpiVersion == item.kpiVersion) ||
                 exportProvenance.modelId != semanticModelId ||
                 exportProvenance.modelRevision != semanticModelRevision))) {
       throw ArgumentError('Dashboard snapshot identity does not match its layout.');
@@ -257,12 +262,12 @@ class DashboardScreenSnapshot {
   final DashboardScreenLayout layout;
   String get dashboardId => layout.dashboardId;
   int get dashboardRevision => layout.revision;
-  final String semanticModelId;
-  final int semanticModelRevision;
+  final String? semanticModelId;
+  final int? semanticModelRevision;
   final List<String> regions;
   final List<DashboardKpiWidgetData> kpis;
-  final DashboardChartWidgetData chart;
-  final DashboardTableWidgetData table;
+  final List<DashboardChartWidgetData> charts;
+  final List<DashboardTableWidgetData> tables;
   final DashboardExportProvenance? exportProvenance;
   final List<DashboardScreenProvenance> sourceProvenance;
 }
@@ -270,13 +275,15 @@ class DashboardScreenSnapshot {
 ({String kpiId, int kpiVersion}) _kpiForWidget(
   String widgetId,
   List<DashboardKpiWidgetData> kpis,
-  DashboardChartWidgetData chart,
-  DashboardTableWidgetData table,
+  List<DashboardChartWidgetData> charts,
+  List<DashboardTableWidgetData> tables,
 ) {
   final kpi = kpis.where((item) => item.widgetId == widgetId);
   if (kpi.isNotEmpty) return (kpiId: kpi.single.kpiId, kpiVersion: kpi.single.kpiVersion);
-  if (chart.widgetId == widgetId) return (kpiId: chart.kpiId, kpiVersion: chart.kpiVersion);
-  if (table.widgetId == widgetId) return (kpiId: table.kpiId, kpiVersion: table.kpiVersion);
+  final chart = charts.where((item) => item.widgetId == widgetId);
+  if (chart.isNotEmpty) return (kpiId: chart.single.kpiId, kpiVersion: chart.single.kpiVersion);
+  final table = tables.where((item) => item.widgetId == widgetId);
+  if (table.isNotEmpty) return (kpiId: table.single.kpiId, kpiVersion: table.single.kpiVersion);
   throw ArgumentError('Unknown dashboard widget.');
 }
 
@@ -489,8 +496,8 @@ class SyntheticDashboardScreenGateway
       semanticModelRevision: 2,
       regions: List.unmodifiable(_regions),
       kpis: List.unmodifiable([kpi, average]),
-      chart: chart,
-      table: table,
+      charts: [chart],
+      tables: [table],
       exportProvenance: tableProvenance,
     );
   }
@@ -609,7 +616,8 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Text(strings.dashboardSampleNotice),
+                  if (widget.gateway is SyntheticDashboardScreenGateway)
+                    Text(strings.dashboardSampleNotice),
                   const SizedBox(height: 20),
                   _buildFilters(strings, snapshot),
                   const SizedBox(height: 20),
@@ -663,12 +671,12 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
             formatScalar: formatScalar,
           ),
         'chart' => DashboardChartWidget(
-            data: snapshot.chart,
+            data: snapshot.charts.singleWhere((item) => item.widgetId == tile.tileId),
             resolveMessage: resolveMessage,
             formatScalar: formatScalar,
           ),
         'table' => DashboardTableWidget(
-            data: snapshot.table,
+            data: snapshot.tables.singleWhere((item) => item.widgetId == tile.tileId),
             resolveMessage: resolveMessage,
             formatScalar: formatScalar,
           ),
@@ -678,7 +686,11 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
   Widget _buildFilters(AppLocalizations strings, DashboardScreenSnapshot snapshot) {
     final gateway = widget.gateway;
     final canFilter = gateway is DashboardRegionFilterCapability &&
-        gateway.supportsRegionFilter;
+        gateway.supportsRegionFilter &&
+        snapshot.tables.length == 1 &&
+        snapshot.semanticModelId != null &&
+        snapshot.semanticModelRevision != null;
+    final canExport = snapshot.tables.length == 1;
     return Card(
       child: Padding(
         padding: const EdgeInsetsDirectional.all(16),
@@ -706,6 +718,10 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
               const SizedBox(height: 8),
               Text(strings.dashboardInteractionUnavailable),
             ],
+            if (!canExport) ...[
+              const SizedBox(height: 8),
+              Text(strings.dashboardExportUnavailable),
+            ],
             const SizedBox(height: 8),
             Wrap(
               spacing: 12,
@@ -717,7 +733,7 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
                   label: Text(strings.dashboardApplyFilter),
                 ),
                 OutlinedButton.icon(
-                  onPressed: _busy ? null : () => _requestExport(snapshot),
+                  onPressed: _busy || !canExport ? null : () => _requestExport(snapshot),
                   icon: const Icon(Icons.download_outlined),
                   label: Text(strings.dashboardExportPage),
                 ),
@@ -734,6 +750,13 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
   }
 
   Future<void> _applyFilter(DashboardScreenSnapshot current) async {
+    final currentTable = current.tables.single;
+    final modelId = current.semanticModelId;
+    final modelRevision = current.semanticModelRevision;
+    if (modelId == null || modelRevision == null) {
+      setState(() => _messageKey = 'dashboardInteractionUnavailable');
+      return;
+    }
     setState(() {
       _busy = true;
       _messageKey = null;
@@ -743,11 +766,11 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
         command: DashboardInteractionCommand(
           dashboardId: current.dashboardId,
           expectedDashboardRevision: current.dashboardRevision,
-          widgetId: current.table.widgetId,
-          kpiId: current.table.kpiId,
-          kpiVersion: current.table.kpiVersion,
-          semanticModelId: current.semanticModelId,
-          semanticModelRevision: current.semanticModelRevision,
+          widgetId: currentTable.widgetId,
+          kpiId: currentTable.kpiId,
+          kpiVersion: currentTable.kpiVersion,
+          semanticModelId: modelId,
+          semanticModelRevision: modelRevision,
           region: _selectedRegion,
           pageSize: 100,
         ),
@@ -769,6 +792,7 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
   }
 
   Future<void> _requestExport(DashboardScreenSnapshot current) async {
+    final currentTable = current.tables.single;
     setState(() {
       _busy = true;
       _messageKey = null;
@@ -778,9 +802,9 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
         command: DashboardExportCommand(
           dashboardId: current.dashboardId,
           expectedDashboardRevision: current.dashboardRevision,
-          widgetId: current.table.widgetId,
-          kpiId: current.table.kpiId,
-          kpiVersion: current.table.kpiVersion,
+          widgetId: currentTable.widgetId,
+          kpiId: currentTable.kpiId,
+          kpiVersion: currentTable.kpiVersion,
         ),
       );
       if (!mounted) return;
