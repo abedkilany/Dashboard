@@ -121,6 +121,36 @@ class DynamicRouteTests(unittest.TestCase):
         bad,_=p.resolve_mission_routes(cfg,rows,[{**issues[0],"user":{"login":"stranger"}}],scope,get,NOW)
         self.assertEqual(bad["active_mission_id"],"W02")
 
+    def test_w08_final_readiness_routes_only_to_complete_approved_p09(self):
+        previous={"id":"W07","parent_issue":82,"active_phase_ids":["P07","P08"],
+                  "report_scope_id":"W07","authorized_worker_roles":ROLES,
+                  "integration_ref":"integration/w07-integration-deployment",
+                  "integration_base_ref":"integration/w06-dashboard-builder",
+                  "integration_pr_number":83}
+        cfg={"schema_version":"1.0","repository":p.REPO,"report_registry_issue":10,
+             "scope_path":"docs/roadmap/scope-v1.json","active_mission_id":"W07",
+             "mission_history":[previous],"stacked_pr_bases":["integration/w06-dashboard-builder"]}
+        leaves=[f"P09-T{i:02d}-L01" for i in range(1,6)]
+        route={"id":"W08","parent_issue":100,"active_phase_ids":["P09"],
+               "active_leaf_ids":leaves,"report_scope_id":"W08","authorized_worker_roles":ROLES,
+               "integration_ref":"integration/w08-final-readiness",
+               "integration_base_ref":previous["integration_ref"]}
+        scope={"phases":[{"leaves":[{"id":leaf} for leaf in leaves]}]}
+        issues=[{"number":100,"title":"W08 — Final readiness","user":{"login":"abedkilany"}}]
+        def get(path):
+            if path.startswith("/branches/"): return {"commit":{"sha":"a"*40}}
+            if path.startswith("/compare/"): return {"status":"identical","behind_by":0}
+            if path.startswith("/pulls?"): return []
+            raise AssertionError(path)
+        effective,warnings=p.resolve_mission_routes(cfg,[dict(type="mission_route",timestamp_utc=T1,route=route)],issues,scope,get,NOW)
+        self.assertEqual(warnings,[])
+        self.assertEqual(effective["active_mission_id"],"W08")
+        self.assertEqual(effective["mission_history"][-1]["active_phase_ids"],["P09"])
+        bad={**route,"active_leaf_ids":leaves[:-1]}
+        rejected,warnings=p.resolve_mission_routes(cfg,[dict(type="mission_route",timestamp_utc=T1,route=bad)],issues,scope,get,NOW)
+        self.assertEqual(rejected["active_mission_id"],"W07")
+        self.assertEqual(warnings,["Rejected mission route: W08"])
+
 
 class CheckpointEvidenceTests(unittest.TestCase):
     def test_checkpoint_missing_route_does_not_grant_credit(self):
