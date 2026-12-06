@@ -11,7 +11,8 @@ enum DashboardGatewayMode { synthetic, serverBacked, unconfigured }
 /// through to sample data.
 class DashboardGatewayConfiguration {
   const DashboardGatewayConfiguration.synthetic({this.gateway})
-      : mode = DashboardGatewayMode.synthetic;
+      : mode = DashboardGatewayMode.synthetic,
+        sessionPolicy = null;
 
   const DashboardGatewayConfiguration.unconfigured()
       : mode = DashboardGatewayMode.unconfigured,
