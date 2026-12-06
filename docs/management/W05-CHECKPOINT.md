@@ -1,8 +1,9 @@
 # W05 Semantic Model & KPIs — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T00:13:05Z`.
-- Current reviewed integration head: `0269b714af9758a1e224fe0977412f7f63b0cb22`.
-Manager status: In progress. All six authorized implementation leaves are manager-reviewed and integrated at the pinned product head; delivery gate is ready for lead review.
+Checkpoint timestamp: `2026-12-06T00:39:13Z`.
+- Current integration head: `fb7b2cc1567691ede239c8f9144f36ea65da82ff`.
+- This checkpoint commit follows the reviewed code head and changes documentation only.
+Manager status: In progress. The focused zero-credit corrective mission is source-reviewed and integrated; W05 is ready for lead review.
 
 ## Mission and baseline
 
@@ -10,23 +11,25 @@ Manager status: In progress. All six authorized implementation leaves are manage
 - Scope: `DASHBOARD-DEV-v1`; six authorized leaves, 125 total points.
 - Frozen base: `integration/w04-sync-analytics` at `ee1ab61684f9d2d483ba939f1de98d0b6657bf0b`.
 - Integration branch: `integration/w05-semantic-kpis`, created directly from the frozen base.
-- Starting implementation: 530/1,000. Current reviewed implementation: 655/1,000. All 125/125 authorized W05 points are manager-reviewed; final acceptance remains separately 25/1,000.
+- Starting implementation: 530/1,000. Central dashboard implementation: 630/1,000. All 125/125 authorized W05 scope points are reviewed; net new implementation credit is 100 points because P07-T01-L01 was already credited under W02. Final acceptance remains 25/1,000.
 - W04 development CLOSED; prior stacked implementation PRs remain open and unmerged.
 - W02-DEBT-01–04 remain OPEN. No analytical engine selection, live source/DB, real data, W06, merge to main or final acceptance.
 - Tests and test discovery, builds, lint, type checks, benchmarks, product CI, DB/container operations and source access are prohibited. Tests must be authored and remain `NOT_RUN`.
 
 ## Frozen task ledger
 
-| Task | Points | Status | Deliverable | Dependencies |
+| Leaf | Points | Status | Deliverable | Dependencies |
 |---|---:|---|---|---|
-| P07-T01-L01 | 25 | manager-reviewed; prior W02 implementation credit retained, no W05 re-credit | Tenant isolation, authorization, least privilege and deny-by-default service boundaries | P01-T02-L01, P01-T04-L01, P01-T05-L01 |
+| P07-T01-L01 | 25 | manager-reviewed; existing W02 credit retained, zero W05 re-credit | Tenant isolation, authorization, least privilege and deny-by-default service boundaries | P01-T02-L01, P01-T04-L01, P01-T05-L01 |
 | P05-T01-L01 | 20 | manager-reviewed implemented | Engine-neutral semantic dimensions, measures, relationships and typed definitions with stable IDs independent of source columns | P03-T02-L01, P04-T02-L01 |
 | P05-T02-L01 | 25 | manager-reviewed implemented | Dynamic KPI definitions, versioning/compatibility, units, aggregation, filters and ownership | Reviewed P05-T01-L01 |
 | P05-T03-L01 | 20 | manager-reviewed implemented | Missing, null, invalid, stale, unavailable and zero semantics with provenance | P03-T03-L01, P03-T04-L01, reviewed P05-T01-L01 |
 | P05-T04-L01 | 20 | manager-reviewed implemented | Stable semantic API/error contract, tenant authorization and localization-ready labels | Reviewed P05-T01-L01, P05-T02-L01, P07-T01-L01 |
 | P05-T05-L01 | 15 | manager-reviewed implemented | Synthetic semantic/KPI behavior and permission specifications | Reviewed P05-T01-L01 through P05-T04-L01 |
 
-Manager-reviewed W05 scope: 125/125 authorized mission points. Central publisher net addition: 100 points because P07-T01-L01 is already scored in prior evidence. Weights and task criteria are immutable. All behavior tasks require authored, source-reviewed synthetic tests; execution remains `NOT_RUN`.
+Current reviewed W05 progress: 125/125 mission points.
+
+Net new W05 implementation credit is 100 points; P07-T01-L01 was previously credited under W02 and is not re-credited. Overall implementation is 630/1,000; acceptance remains 25/1,000. The three focused corrections add zero points. Weights and task criteria are immutable. All authored tests remain `NOT_RUN`.
 
 ## Prerequisite and architecture review
 
@@ -39,11 +42,19 @@ Manager-reviewed W05 scope: 125/125 authorized mission points. Central publisher
 
 | Worker | Assignment/status | Requested model | Runtime evidence | Branch/worktree |
 |---|---|---|---|---|
-| `integration_foundation` | P07-T01-L01 and P05-T03-L01 manager-reviewed and integrated | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | `task/w05-p07-t01`, then `task/w05-p05-t03` |
-| `progress_dashboard` | P05-T01-L01 and P05-T02-L01 reviewed/integrated; P05-T05-L01 in progress | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | `task/w05-p05-t01`, then `task/w05-p05-t02` |
-| `acceptance_readiness` | P05-T04-L01 manager-reviewed and integrated | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | No product worktree for read-only reconciliation |
+| `integration_foundation` | Identity/authz correction `a638c029fb1ae993b38d07ff2cc77fba112f28df` manager-reviewed and integrated; P07-T01-L01/P05-T03-L01 complete | `gpt-6-luna` requested; prior launch accepted | `RUNTIME_UNVERIFIED` | `task/w05-corr-resource-authz`, `/workspace/Dashboard-w05-corr-resource-authz` |
+| `progress_dashboard` | HTTP JSON correction `405b903bae2ba0ef9658db9c93f510d2bd17e0e6` manager-reviewed and integrated; prior leaves complete | `gpt-6-luna` requested; prior launch accepted | `RUNTIME_UNVERIFIED` | `task/w05-corr-http-json`, `/workspace/Dashboard-w05-corr-http-json` |
+| `acceptance_readiness` | KPI compatibility correction `adf88b7cfe7f64775ff215c37efa041611118c22` manager-reviewed and integrated; P05-T04-L01 complete | `gpt-6-luna` requested; prior launch accepted | `RUNTIME_UNVERIFIED` | `task/w05-corr-kpi-compatibility`, `/workspace/Dashboard-w05-corr-kpi-compatibility` |
 
-Manager model selection and runtime identity are not exposed by this session. No manager `gpt-6-luna` selection is claimed; manager runtime is `RUNTIME_UNVERIFIED`. This records a limitation, not a model mismatch.
+Manager model selection and runtime identity are not exposed by this session. No manager `gpt-6-luna` selection is claimed; manager runtime is `RUNTIME_UNVERIFIED`. Worker follow-ups reused the three existing accepted Luna launch selections; no runtime identity was inferred.
+
+## Focused corrective mission (zero points)
+
+All three corrections were assigned in parallel from `9152cbeedd19ab3b0dd7ddd89018293dd9755fa7` on isolated worktrees and reviewed independently. Worker 1 added JSON-mode HTTP contract validation and API specs; Worker 2 added provider identity/revision revalidation and KPI execution-context binding; Worker 3 added semantic revision references and the engine-neutral KPI compatibility validator. The branches were integrated in dependency order (compatibility, API service, HTTP boundary), followed by manager-owned compatibility wiring in existing composed API specs.
+
+- Worker deliveries: HTTP `532073f74125d35cd3f598c1ba2f55d097b07f7b` + fixture follow-up `405b903bae2ba0ef9658db9c93f510d2bd17e0e6`; identity `a42133fd277a3aafaf0ab72f758191d587a2a63d` + hardening follow-up `a638c029fb1ae993b38d07ff2cc77fba112f28df`; compatibility `adf88b7cfe7f64775ff215c37efa041611118c22`.
+- Tests authored: `tests/test_semantic_json_contract.py`, `tests/analytics/test_semantic_api_identity.py`, `tests/analytics/test_kpi_compatibility.py`; existing API/composition fixtures and architecture docs were updated. All remain NOT_RUN.
+- Corrections are zero-credit and do not change approved weights, project progress or acceptance. No analytical engine was selected.
 
 ## Review and integration evidence
 
@@ -57,8 +68,8 @@ Manager model selection and runtime identity are not exposed by this session. No
 
 - P05-T05-L01 delivery `788f5545b381f36fad85ce7a7f7c373dfeb0c805` passed manager source review. It adds composed synthetic semantic/KPI/API authorization and value/provenance specifications plus the requirement coverage map; test-side cross-definition compatibility remains an explicitly documented integration follow-up. The delivery was integrated at the pinned product head above. Authored tests remain NOT_RUN.
 - P05-T05 manager review is recorded on Issue #67; the canonical Issue #10 delivery/review/checkpoint records identify the exact integration head and keep execution status NOT_RUN.
-- Central progress is not verified at 655/1,000. A later automatic reporting-only run succeeded (#47586116635). Fresh central snapshot `reports/owner-inbox/project-state.json` at blob `7c6099aca4722b0752db293830f69a36134d3ca8`, generated `2026-12-06T00:08:59.960646Z`, reports 630/1,000 implementation and 25/1,000 acceptance. All six W05 leaves have verified review evidence; the 25-point gap from target is due to P07-T01-L01 being already scored in pre-W05 evidence. No re-credit was applied. Earlier HTTP 403 attempts remain in the incident history; the latest publisher run succeeded.
+- The last verified central snapshot before corrective integration reports 630/1,000 implementation and 25/1,000 acceptance, with no publisher errors or W05 reconciliation warnings. P07-T01-L01 carries prior W02 credit, so W05 adds 100 net implementation points without re-credit. A reporting-only refresh is pending the final cumulative review records.
 
 ## Delivery gate
 
-All six authorized leaves are reviewed and integrated for 125/125 authorized W05 scope points. The W05 target arithmetic is 655/1,000 from the frozen 530 baseline, but the fresh central dashboard verifies 630/1,000 because P07-T01-L01 already carries prior scored evidence. No re-credit was applied. Acceptance remains 25/1,000 pending separate lead review. Tests are authored only and NOT_RUN. Stop here pending lead review; do not merge the stacked PR into main.
+All six authorized leaves are reviewed and integrated for 125/125 W05 scope points. Central project implementation is 630/1,000 (63%), net new credit is 100 points, and accepted points remain 25/1,000. The three corrections add zero points. Tests are authored only and NOT_RUN. Stop at the W05 delivery gate pending lead review; do not merge PR #68 into main.
