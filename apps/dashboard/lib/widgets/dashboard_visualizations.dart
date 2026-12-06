@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'dashboard_accessibility.dart';
+
 /// Message keys are resolved by the caller's generated localization bundle.
 typedef VisualizationMessageResolver = String Function(String messageKey);
 
@@ -234,18 +236,31 @@ class DashboardKpiWidget extends StatelessWidget {
 
     return KeyedSubtree(
       key: ValueKey(data.widgetId),
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(resolveMessage(data.labelKey)),
-              const SizedBox(height: 8),
-              Text(displayValue, style: Theme.of(context).textTheme.headlineSmall),
-              if (data.result.state == VisualizationValueState.stale)
-                Text(resolveMessage(data.freshnessKey)),
-            ],
+      child: DashboardAccessibilityRegion(
+        label: _accessibilityLabel(
+          resolveMessage,
+          typeKey: 'visualization.type.kpi',
+          titleKey: data.labelKey,
+        ),
+        value: '$stateText: $displayValue',
+        hint: resolveMessage('dashboard.accessibility.focusHint'),
+        liveRegion: data.result.state != VisualizationValueState.value,
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(resolveMessage(data.labelKey)),
+                ),
+                const SizedBox(height: 8),
+                Text(displayValue, style: Theme.of(context).textTheme.headlineSmall),
+                if (data.result.state == VisualizationValueState.stale)
+                  Text(resolveMessage(data.freshnessKey)),
+              ],
+            ),
           ),
         ),
       ),
@@ -271,38 +286,53 @@ class DashboardChartWidget extends StatelessWidget {
 
     return KeyedSubtree(
       key: ValueKey(data.widgetId),
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(resolveMessage(data.labelKey)),
-              Text(resolveMessage(data.categoryLabelKey)),
-              Text(resolveMessage(data.valueLabelKey)),
-              Text(resolveMessage(_statusMessageKey(data.status))),
-              SizedBox(
-                height: 180,
-                width: double.infinity,
-                child: CustomPaint(
-                  painter: _DashboardChartPainter(
-                    style: data.style,
-                    values: chartValues,
-                    color: Theme.of(context).colorScheme.primary,
+      child: DashboardAccessibilityRegion(
+        label: _accessibilityLabel(
+          resolveMessage,
+          typeKey: 'visualization.type.chart',
+          titleKey: data.labelKey,
+        ),
+        value: resolveMessage(_statusMessageKey(data.status)),
+        hint: resolveMessage('dashboard.accessibility.focusHint'),
+        liveRegion: data.status != VisualizationResultStatus.complete,
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(resolveMessage(data.labelKey)),
+                ),
+                Text(resolveMessage(data.categoryLabelKey)),
+                Text(resolveMessage(data.valueLabelKey)),
+                Text(resolveMessage(_statusMessageKey(data.status))),
+                SizedBox(
+                  height: 180,
+                  width: double.infinity,
+                  child: ExcludeSemantics(
+                    child: CustomPaint(
+                      painter: _DashboardChartPainter(
+                        style: data.style,
+                        values: chartValues,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-              for (final point in data.points)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(
-                    children: [
-                      Expanded(child: _cellContent(context, point.category)),
-                      _cellContent(context, point.value),
-                    ],
+                for (final point in data.points)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      children: [
+                        Expanded(child: _cellContent(context, point.category)),
+                        _cellContent(context, point.value),
+                      ],
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -343,42 +373,58 @@ class DashboardTableWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     return KeyedSubtree(
       key: ValueKey(data.widgetId),
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(resolveMessage(data.labelKey)),
-              Text(resolveMessage(_statusMessageKey(data.status))),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Table(
-                  defaultColumnWidth: const IntrinsicColumnWidth(),
-                  children: [
-                    TableRow(
-                      children: [
-                        for (final column in data.columns)
-                          Padding(
-                            padding: const EdgeInsets.all(6),
-                            child: Text(resolveMessage(column.labelKey)),
-                          ),
-                      ],
-                    ),
-                    for (final row in data.rows)
+      child: DashboardAccessibilityRegion(
+        label: _accessibilityLabel(
+          resolveMessage,
+          typeKey: 'visualization.type.table',
+          titleKey: data.labelKey,
+        ),
+        value: resolveMessage(_statusMessageKey(data.status)),
+        hint: resolveMessage('dashboard.accessibility.focusHint'),
+        liveRegion: data.status != VisualizationResultStatus.complete,
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(resolveMessage(data.labelKey)),
+                ),
+                Text(resolveMessage(_statusMessageKey(data.status))),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Table(
+                    defaultColumnWidth: const IntrinsicColumnWidth(),
+                    children: [
                       TableRow(
                         children: [
-                          for (final cell in row.cells)
+                          for (final column in data.columns)
                             Padding(
                               padding: const EdgeInsets.all(6),
-                              child: _cellContent(context, cell),
+                              child: Semantics(
+                                header: true,
+                                child: Text(resolveMessage(column.labelKey)),
+                              ),
                             ),
                         ],
                       ),
-                  ],
+                      for (final row in data.rows)
+                        TableRow(
+                          children: [
+                            for (final cell in row.cells)
+                              Padding(
+                                padding: const EdgeInsets.all(6),
+                                child: _cellContent(context, cell),
+                              ),
+                          ],
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -430,6 +476,12 @@ String _statusMessageKey(VisualizationResultStatus status) => switch (status) {
   VisualizationResultStatus.partial => 'visualization.status.partial',
   VisualizationResultStatus.unavailable => 'visualization.status.unavailable',
 };
+
+String _accessibilityLabel(
+  VisualizationMessageResolver resolveMessage, {
+  required String typeKey,
+  required String titleKey,
+}) => '${resolveMessage(typeKey)}: ${resolveMessage(titleKey)}';
 
 class _DashboardChartPainter extends CustomPainter {
   const _DashboardChartPainter({
