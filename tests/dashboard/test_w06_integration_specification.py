@@ -517,7 +517,7 @@ def test_interaction_render_export_preserves_revision_scope_states_and_allowlist
         (SemanticValueState.VALUE, SemanticFreshness.CURRENT, 0, None),
         (SemanticValueState.MISSING, SemanticFreshness.UNKNOWN, None, None),
         (SemanticValueState.INVALID, SemanticFreshness.UNKNOWN, None, "invalid.synthetic"),
-        (SemanticValueState.STALE, SemanticFreshness.STALE, None, None),
+        (SemanticValueState.VALUE, SemanticFreshness.STALE, 12, None),
         (SemanticValueState.UNAVAILABLE, SemanticFreshness.UNAVAILABLE, None, None),
     ],
 )
