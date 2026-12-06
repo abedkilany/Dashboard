@@ -1,6 +1,6 @@
 # W07 Security Closure, Integration & Deployment Readiness — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T09:44:00Z` (UTC; aggregate review update).
+Checkpoint timestamp: `2026-12-06T09:50:00Z` (UTC; T01 follow-up delivery).
 
 ## Mission and baseline
 
@@ -17,9 +17,9 @@ Checkpoint timestamp: `2026-12-06T09:44:00Z` (UTC; aggregate review update).
 
 | Leaf | Points | Status | Dependencies | Gate |
 |---|---:|---|---|---|
-| P08-T01-L01 | 25 | In progress; aggregate review returned one client composition gap | P02–P06 and P07-T01–T04 reviewed in prior phases | First; three bounded implementation subcontracts converge here |
-| P08-T02-L01 | 20 | Planned | P08-T01-L01, P01-T06-L01 | Start after T01 review |
-| P07-T05-L01 | 15 | Planned | P07-T01–T04, P08-T01-L01 | Start in parallel with T02 after T01 review |
+| P08-T01-L01 | 25 | Follow-up integrated; aggregate exact-SHA review in progress | P02–P06 and P07-T01–T04 reviewed in prior phases | Review the complete integrated leaf before starting dependent implementation |
+| P08-T02-L01 | 20 | Preparation only; implementation gated | P08-T01-L01, P01-T06-L01 | Start implementation after T01 review |
+| P07-T05-L01 | 15 | Preparation only; implementation gated | P07-T01–T04, P08-T01-L01 | Start implementation in parallel with T02 after T01 review |
 | P08-T03-L01 | 25 | Planned | P08-T01-L01, P08-T02-L01, P07-T05-L01 | Start after both prerequisite leaves reviewed |
 | P08-T04-L01 | 20 | Planned | P08-T03-L01, P07-T05-L01 | Start after T03 review |
 | P08-T05-L01 | 20 | Planned | P08-T01–T04-L01 | Start after all four preceding P08 leaves reviewed |
@@ -44,7 +44,7 @@ Manager-owned revision-binding subcontract: `src/dashboard_api/dashboard/interac
 |---|---|---|---|
 | `acceptance_readiness` — connector/reporting contract docs | `6905fd6bab079ab1b7290c97283ea751e4dd391d` | Source review PASS as a partial P08-T01 subcontract | PR #84 merged into W07 integration as `f819884abc0686b70bc53d86c74d12c7edceec36`. Two docs only; no standalone credit. W02 debt audit complete; read-only P08-T02 Windows packaging/license evidence prep continues. P07-T05 implementation has not started. |
 | `integration_foundation` — FastAPI dashboard routes | `2098ad709aaa90d43032105d4a3511c3c4163cd6` | Source review PASS for the bounded route surface; aggregate contract integration pending | PR #85 merged into W07 integration as `a3ec0e78a76ccd010a58f90cded9cfdcd8ee4a3b`. Routes require exact expected revision for interaction, visualization and export, trusted tenant scope and injected services; authored specs remain NOT_RUN. Read-only deployment and operations evidence prep is complete; P08-T03/T04 implementation has not started. |
-| `progress_dashboard` — Flutter server-backed gateway | `42c3b3895fd7bf24d873abdc176e2ce310c08815` | PR #86 integrated as `90b9df92451256b920c530dd8a0f0468eabd7435`; aggregate review returned a supported-composition gap | The adapter and explicit fail-closed startup are implemented, but the screen model requires one chart and one table while backend-valid layouts may have zero or multiple of either. Worker follow-up owns remediation in the client files and specs. No standalone weighted credit; specs remain NOT_RUN. Region binding remains unavailable until a trusted mapping is returned. |
+| `progress_dashboard` — Flutter server-backed gateway | Initial `42c3b3895fd7bf24d873abdc176e2ce310c08815`; composition follow-up `24ebc935ee5eb46a2acd72a7e647e5cdfc70b383` | Initial PR #86 integrated as `90b9df92451256b920c530dd8a0f0468eabd7435`; review fix PR #87 integrated as `400ccb43e6e0d7527c7dd3ca44b22b98f0c62ec6`. Aggregate review is now in progress at the combined SHA. | Client supports zero or multiple KPI/chart/table tiles, validates exact per-tile KPI bindings, and retains field-level lineage/revision/timestamp records. Specs for empty, KPI-only, mixed multi-chart/table mapping and tile rendering remain NOT_RUN. Region binding is still unavailable and disabled; export is disabled unless exactly one table is present. |
 
 Independent W02 debt audit confirms the role owners and OPEN status above. Evidence already present includes source-level tenant/credential ports and synthetic lifecycle specs for DEBT-01; an injected SQL Server DB-API boundary, TLS/read-only checks and candidate dependency documentation for DEBT-02; inherited connector ceilings and best-effort cancellation/cleanup logic for DEBT-03; and normalized metadata/explicit approval/value-state contracts for DEBT-04. Evidence is insufficient to close any: production membership/secret manager/durable transaction composition is unproven; no SQL Server driver/license/target compatibility evidence exists; a never-returning native call can retain a slot and selected-driver cancellation is unverified; dynamic metadata grant revocation and row-policy enforcement are not uniform. Synthetic execution remains `NOT_RUN`.
 
@@ -52,7 +52,7 @@ Read-only P08-T02 preparation found locked versions but no reviewed license/SBOM
 
 Read-only P08-T03/T04 preparation found the documented runnable target is a synthetic local Docker Compose development stack on Linux/amd64. It does not establish on-premises, cloud or hybrid support. Compose supplies Postgres startup health and API process liveness only; its named volume is synthetic and has no backup/restore procedure. No production identity/service composition, TLS/egress or secret-provider setup, analytical engine, Windows backend package, backup retention, RPO/RTO, HA, migration rollout/rollback procedure, persistent audit write path, operational metrics/alerts, incident/on-call/recovery runbook was found. Existing Alembic downgrade is destructive. These are preparation findings only; deployment and operations leaves remain gated and NOT_STARTED.
 
-Aggregate T01 peer review confirmed the client/server composition mismatch: backend `DashboardLayout` accepts empty/arbitrary tile compositions, while the current client snapshot requires a chart and table and stores one of each. The client safely fails closed rather than dropping tiles, but valid layouts are rejected. Region filtering remains disabled because no trusted dimension binding is returned. Client remediation is in progress; no point credit has been awarded.
+Aggregate T01 peer review confirmed and the client follow-up addressed the client/server composition mismatch: backend `DashboardLayout` accepts empty and multi-tile compositions, and the Flutter snapshot/page now represent and render zero or multiple supported KPI/chart/table tiles. Per-field provenance remains available, and export claims are omitted when a single-table binding is unavailable. Region filtering remains disabled because no trusted dimension binding is returned. Manager review of the complete exact-SHA integration is in progress; no point credit has yet been awarded.
 
 Required evidence for each subcontract: branch and exact head SHA, changed-file list, behavior-to-test mapping, authored-test inventory, `NOT_RUN`, blockers, and model selection/runtime status. Manager will review the complete aggregate against P08-T01-L01 before integration credit. No task is marked complete before that review.
 
@@ -80,14 +80,13 @@ W06 confirms that all four debts remain open. The source review below preserves 
 These role assignments follow `docs/discovery/w02-operational-gates.md`; they do not name human assignees. Reconfirm them against the W02 source record before any closure claim. Review each debt individually after P08-T01 review. Close only with its specified traceable evidence; otherwise carry forward the named role owner, impact, and resolution condition.
 
 - Analytical engine selection remains deferred; no approval to select one is present.
-- The initial local integration tree was exactly the frozen base `a3423b1b5271589f174711d3942bf992a01329d2`. Latest integrated W07 head before this checkpoint documentation update is `90b9df92451256b920c530dd8a0f0468eabd7435`; it is a development candidate, not a final delivery SHA. It includes the manager revision guards and three integrated partial T01 subcontracts, but no complete P08-T01 credit has been awarded.
+- The initial local integration tree was exactly the frozen base `a3423b1b5271589f174711d3942bf992a01329d2`. Latest integrated W07 head before this checkpoint documentation update is `400ccb43e6e0d7527c7dd3ca44b22b98f0c62ec6`; it is a development candidate, not a final delivery SHA. It includes manager revision guards and the docs, API, and client T01 contributions; aggregate review is being recorded separately at the resulting exact integration SHA.
 - Tests and test discovery, builds, lint/type checks, benchmarks, product CI, deployments, live databases/source connections, real customer data, and engine selection remain prohibited. Synthetic authoring is allowed. Every execution status remains `NOT_RUN`.
 - No new performance target is inferred or approved. Existing bounded-query, pagination, cancellation and resource-limit contracts remain in force; any performance-sensitive change must document its synthetic workload and budget without measuring it.
 - No central publisher, workflow or displayed progress percentage changes are authorized.
 
 ## Next actions
 
-1. Complete the client tile-composition remediation and review its exact branch SHA.
-2. Manager reviews the complete P08-T01-L01 leaf at one exact integration SHA and renews cumulative evidence.
-3. Only after P08-T01-L01 review, begin P08-T02-L01 and P07-T05-L01 in parallel; current packaging/deployment prep is read-only.
+1. Complete manager review of P08-T01-L01 at one exact integration SHA and renew cumulative evidence.
+2. After T01 review, begin P08-T02-L01 and P07-T05-L01 implementation in parallel; existing packaging/deployment prep is read-only.
 4. Follow the dependency graph above, keep all execution states `NOT_RUN`, and stop at the W07 delivery gate for lead review.
