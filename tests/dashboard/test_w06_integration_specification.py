@@ -300,13 +300,15 @@ class DashboardOperations:
 
 
 class SemanticAuthorization:
-    def __init__(self, allowed=True):
+    def __init__(self, allowed=True, execute_allowed=True):
         self.allowed = allowed
+        self.execute_allowed = execute_allowed
         self.calls = []
 
     async def is_allowed(self, **kwargs):
         self.calls.append(kwargs)
-        return self.allowed and kwargs["scope"] == SCOPE
+        return (self.allowed and kwargs["scope"] == SCOPE
+                and (kwargs["action"].value != "execute" or self.execute_allowed))
 
 
 class SemanticOperations:
@@ -363,7 +365,10 @@ class Dispatcher:
             page_size=plan.page_size,
             cursor=plan.cursor,
         )
-        receipt = DashboardQueryDispatchResult(query=query, page=self.page)
+        receipt = DashboardQueryDispatchResult(
+            query=query, page=self.page,
+            provenance=tuple(semantic_provenance(field_id) for field_id in self.page.columns),
+        )
         self.receipts.append(receipt)
         return receipt
 
@@ -412,6 +417,7 @@ def build_services(
     *,
     dashboard_allowed=True,
     semantic_allowed=True,
+    execute_allowed=True,
     model_revision=7,
     dispatcher=None,
     interaction_limits=None,
@@ -426,7 +432,7 @@ def build_services(
         model_revision=model_revision, kpi_result=kpi_result
     )
     semantic_service = SemanticApiService(
-        authorization=SemanticAuthorization(semantic_allowed),
+        authorization=SemanticAuthorization(semantic_allowed, execute_allowed),
         operations=semantic_operations,
         compatibility_validator=validate_kpi_compatibility,
     )
@@ -496,7 +502,8 @@ def test_interaction_render_export_preserves_revision_scope_states_and_allowlist
     assert result.semantic_model_id == "model.sales"
     assert result.semantic_model_revision == 7
     assert result.page.status is AnalyticsQueryStatus.PARTIAL
-    assert result.query == dispatcher.receipts[0].query
+    assert dispatcher.receipts[0].query.dataset == result.page.dataset
+    assert result.provenance == dispatcher.receipts[0].provenance
     assert result.page == dispatcher.receipts[0].page
     assert result.page.rows[0].fields[1].field_id == "dashboard_value"
     assert result.page.rows[0].fields[1].cell.value == 0
@@ -527,6 +534,7 @@ def test_interaction_render_export_preserves_revision_scope_states_and_allowlist
     assert isinstance(table, TableWidgetView)
     assert table.widget_id == "tile.orders"
     assert table.kpi_id == "kpi.orders" and table.kpi_version == 3
+    assert tuple(column.field_id for column in table.columns) == ("field.region", "dashboard_value")
 
     chart = run(
         visualizations.render(
@@ -733,3 +741,33 @@ def test_semantic_http_denial_and_provider_error_use_stable_safe_envelopes():
     assert unavailable.json()["error"]["message_key"] == "errors.service.unavailable"
     assert unavailable.json()["error"]["request_id"] == unavailable.headers["x-request-id"]
     assert "secret synthetic provider diagnostic" not in unavailable.text
+
+
+def test_semantic_read_without_execute_grant_never_dispatches_interaction():
+    _, _, dispatcher, interactions, _, _ = build_services(execute_allowed=False)
+    with pytest.raises(DashboardInteractionDenied):
+        run(interactions.execute(
+            scope=SCOPE, dashboard_id="dashboard.sales",
+            request=interaction_request(), cancellation=NeverCancelled(),
+        ))
+    assert dispatcher.calls == []
+
+
+def test_aggregate_only_table_has_measure_label_and_trusted_provenance():
+    base_page = result_page()
+    first = base_page.rows[0]
+    row = first.model_copy(update={"fields": (first.fields[1],)})
+    page = base_page.model_copy(update={
+        "columns": ("dashboard_value",), "rows": (row,), "next_cursor": None,
+        "encoded_bytes": 0,
+    })
+    page = page.model_copy(update={"encoded_bytes": page.canonical_payload_bytes()})
+    _, _, _, _, visualizations, _ = build_services(dispatcher=Dispatcher(page=page))
+    bound = run(visualizations.render(
+        scope=SCOPE, dashboard_id="dashboard.sales",
+        request=DashboardVisualizationRequest(widget_id="tile.orders"),
+        cancellation=NeverCancelled(),
+    ))
+    assert isinstance(bound.view, TableWidgetView)
+    assert tuple(column.field_id for column in bound.view.columns) == ("dashboard_value",)
+    assert bound.provenance_for_field("dashboard_value") == semantic_provenance()

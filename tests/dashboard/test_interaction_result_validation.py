@@ -355,6 +355,9 @@ class _DashboardReader:
 
 
 class _SemanticReader:
+    async def authorize_kpi_execution(self, *, scope, kpi_id, version):
+        assert scope == SCOPE and kpi_id == "kpi.orders" and version == 3
+
     async def read_kpi(self, *, scope, kpi_id, version):
         return SimpleNamespace(
             kpi_id=kpi_id,

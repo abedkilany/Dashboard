@@ -188,12 +188,18 @@ class SemanticApiService:
             raise SemanticApiUnavailable
         return result
 
-    async def execute_kpi(
+    async def authorize_kpi_execution(
         self, *, scope: TenantScope, kpi_id: str, version: int
-    ) -> SemanticResult:
+    ) -> None:
+        """Check semantic execution authority without running a scalar query."""
         if type(version) is not int or version < 1:
             raise SemanticApiUnavailable
         await self._authorize(scope, "kpi", kpi_id, SemanticAction.EXECUTE)
+
+    async def execute_kpi(
+        self, *, scope: TenantScope, kpi_id: str, version: int
+    ) -> SemanticResult:
+        await self.authorize_kpi_execution(scope=scope, kpi_id=kpi_id, version=version)
         if self._compatibility_validator is None:
             raise SemanticApiUnavailable
         definition = _revalidate_provider(

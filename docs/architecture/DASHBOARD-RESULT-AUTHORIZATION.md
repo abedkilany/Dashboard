@@ -24,3 +24,7 @@ not accepted by the export API.
 The synthetic contract regressions are authored in
 `tests/dashboard/test_result_authorization_binding.py`. Execution remains
 `NOT_RUN` for this corrective task.
+
+### Final lead review
+
+Interaction execution requires the separate KPI EXECUTE permission as well as READ and a current analytical QUERY grant. Query-adapter receipts may supply authoritative per-field lineage; each entry is checked against the exact model, dataset, source revisions, output field and page observation. Absent lineage is not invented: rendering can proceed without it, but export requiring the aggregate lineage fails closed. Tables label every projected field, including the aggregate-only output. Regressions are authored, NOT_RUN.

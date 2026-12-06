@@ -94,3 +94,7 @@ acceptance, malformed and ambiguous payload rejection, safe 422 envelopes and
 zero provider calls on invalid requests. `tests/analytics/test_semantic_api_identity.py`
 covers provider identity, revision and execution provenance mismatches. All
 these regression specifications remain **NOT_RUN**.
+
+### Wire compatibility
+
+The existing `/api/v1/kpis/{kpi_id}/versions/{version}/execute` response retains its original scalar JSON representation (numbers, booleans, strings and null, with Decimal/date/datetime serialized as text). Internal dashboard DTOs and the new dashboard export format use the explicitly tagged lossless scalar contract; they are not silently substituted for the v1 HTTP response. The v1 response model documents the legacy schema. No public API version was removed.

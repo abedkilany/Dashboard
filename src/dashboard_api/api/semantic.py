@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 from decimal import Decimal
+from datetime import date, datetime
 from typing import Annotated, TypeVar
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, status
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ValidationError, StrictBool, StrictInt, StrictFloat, StrictStr
 
 from dashboard_api.analytics.kpi import KpiDefinition
 from dashboard_api.analytics.semantic import SemanticModel
@@ -208,16 +209,23 @@ async def put_kpi(
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE) from None
 
 
+class SemanticResultV1(SemanticResult):
+    """Original v1 wire shape; internal dashboard DTOs use tagged scalars."""
+
+    value: StrictBool | StrictInt | StrictFloat | StrictStr | Decimal | date | datetime | None = None
+
+
 @router.post(
     "/kpis/{kpi_id}/versions/{version}/execute",
-    response_model=SemanticResult,
+    response_model=SemanticResultV1,
     responses=ERROR_RESPONSES,
 )
 async def execute_kpi(
     kpi_id: str, version: PositiveVersion, scope: ScopeDep, service: ServiceDep
-) -> SemanticResult:
+) -> SemanticResultV1:
     try:
-        return await service.execute_kpi(scope=scope, kpi_id=kpi_id, version=version)
+        result = await service.execute_kpi(scope=scope, kpi_id=kpi_id, version=version)
+        return SemanticResultV1.model_validate(result.model_dump(mode="python"))
     except SemanticApiDenied:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN) from None
     except SemanticApiNotFound:

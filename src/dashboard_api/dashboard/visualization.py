@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from types import MappingProxyType
@@ -556,14 +556,14 @@ class DashboardVisualizationService:
             fields = []
             for dimension in selected_dimensions:
                 fields.append(FieldLabel(field_id=dimension.field_id, label_key=dimension.label_key))
-            value_field = measure.field_id or measure.measure_id
-            expected_fields = tuple(item.field_id for item in fields) + ("dashboard_value",)
+            fields.append(FieldLabel(field_id="dashboard_value", label_key=measure.label_key))
+            expected_fields = tuple(item.field_id for item in fields)
             if tuple(page.columns) != expected_fields:
                 raise DashboardDenied
-            for field_id, lineage_id in [(dimension.field_id, dimension.dimension_id) for dimension in (dimensions[x] for x in request.drilldown)]:
-                provenance.append((field_id, SemanticProvenance(model_id=model.model_id, model_revision=model.revision, dataset_id=page.dataset_id, dataset_revision=page.dataset_revision, source_id=page.source_id, source_revision=page.source_revision, field_id=field_id, lineage_ids=(lineage_id,), observed_at=page.as_of, freshness_checked_at=page.as_of or datetime.now(timezone.utc))))
-            value_provenance = SemanticProvenance(model_id=model.model_id, model_revision=model.revision, dataset_id=page.dataset_id, dataset_revision=page.dataset_revision, source_id=page.source_id, source_revision=page.source_revision, field_id="dashboard_value", lineage_ids=(measure.measure_id, *(tuple((value_field,)) if value_field != measure.measure_id else ())), observed_at=page.as_of, freshness_checked_at=page.as_of or datetime.now(timezone.utc))
-            provenance.append(("dashboard_value", value_provenance))
+            # The interaction service validates authoritative query-adapter
+            # lineage against the exact page. Never invent source lineage from
+            # semantic dimension or measure IDs.
+            provenance.extend((item.field_id, item) for item in interaction.provenance)
             if tile.visualization_key == TABLE_VISUALIZATION:
                 render_request = TableRenderRequest(widget_id=tile.tile_id, kpi_id=tile.kpi_id, kpi_version=tile.kpi_version, label_key=definition.label_key, field_labels=tuple(fields), page=page)
             else:

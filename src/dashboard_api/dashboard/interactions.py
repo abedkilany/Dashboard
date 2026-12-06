@@ -28,6 +28,7 @@ from dashboard_api.analytics.contracts import (
 )
 from dashboard_api.analytics.kpi import KpiDefinition, KpiFilter
 from dashboard_api.analytics.semantic import SemanticDimension, SemanticModel
+from dashboard_api.analytics.semantic_result import SemanticProvenance
 from dashboard_api.analytics.semantic_api import (
     SemanticApiDenied,
     SemanticApiService,
@@ -134,6 +135,7 @@ class DashboardInteractionResult(_Contract):
     semantic_model_id: str = Field(pattern=_OPAQUE_ID)
     semantic_model_revision: int = Field(ge=1)
     page: AnalyticsQueryPage
+    provenance: tuple[SemanticProvenance, ...] = ()
 
 
 class DashboardQueryDispatchResult(_Contract):
@@ -141,6 +143,8 @@ class DashboardQueryDispatchResult(_Contract):
 
     query: AnalyticsQuery
     page: AnalyticsQueryPage
+    # Produced only by the trusted query adapter from authoritative lineage.
+    provenance: tuple[SemanticProvenance, ...] = Field(default=(), max_length=128)
 
 
 class DashboardInteractionDenied(Exception):
@@ -276,6 +280,9 @@ class DashboardInteractionService:
                 or definition.semantic_model_revision != validated.semantic_model_revision
             ):
                 raise DashboardInteractionDenied
+            await self._semantics.authorize_kpi_execution(
+                scope=scope, kpi_id=tile.kpi_id, version=tile.kpi_version
+            )
             model = await self._semantics.read_model(
                 scope=scope, model_id=definition.semantic_model_id
             )
@@ -365,6 +372,7 @@ class DashboardInteractionService:
             semantic_model_id=validated.semantic_model_id,
             semantic_model_revision=validated.semantic_model_revision,
             page=validated_page,
+            provenance=validated_dispatch.provenance,
         )
 
     def _validate_authorized_page(
@@ -415,6 +423,25 @@ class DashboardInteractionService:
         if page.encoded_bytes != page.canonical_payload_bytes():
             raise DashboardInteractionUnavailable
         if page.encoded_bytes > self._limits.max_result_bytes:
+            raise DashboardInteractionLimitExceeded
+
+        provenance_fields: set[str] = set()
+        for item in dispatch_result.provenance:
+            if (
+                item.field_id not in expected_columns
+                or item.field_id in provenance_fields
+                or item.model_id != plan.semantic_model_id
+                or item.model_revision != plan.semantic_model_revision
+                or item.dataset_id != page.dataset.dataset_id
+                or item.dataset_revision != page.dataset.dataset_revision
+                or item.source_id != page.dataset.source_id
+                or item.source_revision != page.dataset.source_revision
+                or item.observed_at != page.as_of
+                or len(item.lineage_ids) > 256
+            ):
+                raise DashboardInteractionUnavailable
+            provenance_fields.add(item.field_id)
+        if len(dispatch_result.model_dump_json().encode("utf-8")) > self._limits.max_result_bytes:
             raise DashboardInteractionLimitExceeded
 
         row_ids: set[str] = set()
@@ -474,6 +501,8 @@ class DashboardInteractionService:
         if measure_entry is None:
             raise DashboardInteractionDenied
         measure_entity, measure = measure_entry
+        if measure.operation is not definition.aggregation:
+            raise DashboardInteractionDenied
         connected_entities = {measure_entity.entity_id}
         while True:
             reachable = {
