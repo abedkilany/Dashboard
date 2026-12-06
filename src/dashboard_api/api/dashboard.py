@@ -46,7 +46,11 @@ from dashboard_api.dashboard.visualization import (
 )
 from dashboard_api.errors import ApiErrorResponse
 from dashboard_api.security.tenant_authorization import TenantScope
-from dashboard_api.api.semantic import server_tenant_scope
+from dashboard_api.api.semantic import (
+    _json_request_body,
+    _parse_json_body,
+    server_tenant_scope,
+)
 
 
 class DashboardApiServices(Protocol):
@@ -179,13 +183,19 @@ async def get_dashboard(
         _raise_http(exc)
 
 
-@router.put("/{dashboard_id}", response_model=DashboardRecord, responses=ERROR_RESPONSES)
+@router.put(
+    "/{dashboard_id}",
+    response_model=DashboardRecord,
+    responses=ERROR_RESPONSES,
+    openapi_extra=_json_request_body(DashboardSaveRequest),
+)
 async def save_dashboard(
     dashboard_id: DashboardId,
-    payload: DashboardSaveRequest,
+    http_request: Request,
     scope: ScopeDep,
     services: ServicesDep,
 ) -> DashboardRecord:
+    payload = await _parse_json_body(http_request, DashboardSaveRequest)
     if dashboard_id != payload.layout.dashboard_id:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY)
     try:
@@ -198,13 +208,19 @@ async def save_dashboard(
         _raise_http(exc)
 
 
-@router.post("/{dashboard_id}/interactions", response_model=DashboardInteractionResult, responses=ERROR_RESPONSES)
+@router.post(
+    "/{dashboard_id}/interactions",
+    response_model=DashboardInteractionResult,
+    responses=ERROR_RESPONSES,
+    openapi_extra=_json_request_body(DashboardInteractionApiRequest),
+)
 async def interact_with_dashboard(
     dashboard_id: DashboardId,
-    payload: DashboardInteractionApiRequest,
+    http_request: Request,
     scope: ScopeDep,
     services: ServicesDep,
 ) -> DashboardInteractionResult:
+    payload = await _parse_json_body(http_request, DashboardInteractionApiRequest)
     try:
         result = await services.interactions.execute(
             scope=scope,
@@ -222,14 +238,16 @@ async def interact_with_dashboard(
     "/{dashboard_id}/visualizations",
     response_model=DashboardVisualizationResponse,
     responses=ERROR_RESPONSES,
+    openapi_extra=_json_request_body(DashboardVisualizationRequest),
 )
 async def render_dashboard_visualization(
     dashboard_id: DashboardId,
-    payload: DashboardVisualizationRequest,
+    http_request: Request,
     scope: ScopeDep,
     services: ServicesDep,
     expected_revision: Annotated[int, Query(ge=1)],
 ) -> DashboardVisualizationResponse:
+    payload = await _parse_json_body(http_request, DashboardVisualizationRequest)
     try:
         bound: DashboardBoundVisualization = await services.visualizations.render(
             scope=scope,
@@ -262,14 +280,19 @@ async def render_dashboard_visualization(
         _raise_http(exc)
 
 
-@router.post("/{dashboard_id}/exports", responses=ERROR_RESPONSES)
+@router.post(
+    "/{dashboard_id}/exports",
+    responses=ERROR_RESPONSES,
+    openapi_extra=_json_request_body(DashboardExportApiRequest),
+)
 async def export_dashboard(
     dashboard_id: DashboardId,
-    payload: DashboardExportApiRequest,
+    http_request: Request,
     scope: ScopeDep,
     services: ServicesDep,
     format: Annotated[DashboardExportFormat, Query()] = DashboardExportFormat.JSON,
 ) -> Response:
+    payload = await _parse_json_body(http_request, DashboardExportApiRequest)
     try:
         artifact = await services.exports.export_table(
             scope=scope,
