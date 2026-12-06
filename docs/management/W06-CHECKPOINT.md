@@ -1,6 +1,6 @@
 # W06 Dashboard Builder — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T02:25:45Z`.
+Checkpoint timestamp: `2026-12-06T02:27:24Z`.
 Manager status: in progress pending final central reconciliation. All seven W06 leaves have passed independent source review and are integrated.
 
 ## Mission and baseline
@@ -45,7 +45,7 @@ P07-T03-L01 and P06-T01-L01 through P06-T06-L01 passed independent manager sourc
 
 Authored test inventory: P07-T03 adds two synthetic lifecycle disclosure regressions in `tests/connectors/test_source_lifecycle.py`. P06-T01 adds `tests/dashboard/test_layout_contract.py` plus migration, role/RLS, tenant isolation, JSONB round-trip, revision history and concurrent CAS cases in `tests/test_metadata_migrations.py`. P06-T02 adds registry, extension dispatch, semantic state/provenance, chart/table mapping, safe label, byte/item bounds, cancellation and authorization-before-dispatch cases in `tests/dashboard/test_visualization.py`, plus synthetic Flutter KPI/chart/table widget cases in `apps/dashboard/test/widget/dashboard_visualizations_test.dart`. P06-T03 adds typed filter/drill mapping, authorization before semantic reads/dispatch, revision bindings, bounds, cancellation, cursor and result-state/provenance cases in `tests/dashboard/test_interactions.py`. P06-T04 adds resolver/key mapping in both locales, Arabic RTL, English fallback, unknown-key non-echo, keyboard focus, chart/table semantics and locale-formatted number/currency/date cases. P06-T05 adds export denial/binding, allowlist, formula-injection, tagged-state, lineage, row/byte bounds and provenance display cases in `tests/dashboard/test_exports.py` and `apps/dashboard/test/widget/dashboard_provenance_test.dart`. P06-T06 adds integrated interaction→visualization→export/API denial and bounds specifications plus Tab/Shift+Tab, RTL, semantic state/status and visible provenance cases in `tests/dashboard/test_w06_integration_specification.py` and `apps/dashboard/test/widget/dashboard_w06_accessibility_test.dart`. All remain NOT_RUN.
 
-Central reporting reconciliation: latest verified snapshot generated `2026-12-06T02:22:31.688809Z` is complete with no errors, exact integration SHA `82d4304495c4d5a88baeb7655432663173854a04`, implementation 755/1,000 and acceptance 25/1,000. A refresh for all seven integrated W06 leaves at current product-code head is pending.
+Central reporting reconciliation: latest verified snapshot generated `2026-12-06T02:22:31.688809Z` is complete with no errors, exact integration SHA `82d4304495c4d5a88baeb7655432663173854a04`, implementation 755/1,000 and acceptance 25/1,000; its T06 task row was active. A refresh for all seven integrated W06 leaves at current product-code head is pending.
 
 ## Risks and preserved decisions
 
