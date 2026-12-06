@@ -1,9 +1,8 @@
 // One centrally generated report. Do not recompute progress on the owner device.
 const URL="https://raw.githubusercontent.com/abedkilany/Dashboard/refs/heads/reports/owner-inbox/project-state.json";
-const AGE=30*60*1000;
 export function validProjectReport(x,now=Date.now()){
  const s=x?.state,p=s?.telemetry?.progress,at=Date.parse(x?.generated_at||"");
- return x?.schema_version===1&&x.complete===true&&Number.isFinite(at)&&at<=now+120000&&now-at<=AGE&&
+ return x?.schema_version===1&&x.complete===true&&Number.isFinite(at)&&at<=now+120000&&
  typeof s?.sha==="string"&&Array.isArray(s?.summary?.rows)&&Array.isArray(p?.phases)&&Array.isArray(s?.telemetry?.queue?.tasks)&&
  Number.isFinite(p?.implemented)&&Number.isFinite(p?.accepted)&&p.accepted>=0&&p.implemented>=p.accepted&&p.total>=p.implemented&&
  s.telemetry.registry&&Array.isArray(s.telemetry.registry.workers);

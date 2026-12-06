@@ -12,8 +12,6 @@ on:
     types: [opened, edited, reopened, closed, labeled, unlabeled, deleted]
   issue_comment:
     types: [created, edited, deleted]
-  schedule:
-    - cron: '7,17,27,37,47,57 * * * *'
   workflow_dispatch:
 permissions:
   contents: write
@@ -24,20 +22,22 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main' && github.repository == 'abedkilany/Dashboard' && (github.event_name != 'issue_comment' || github.actor == 'abedkilany')
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.repository == 'abedkilany/Dashboard' &&
+      (github.event_name != 'issue_comment' ||
+       (github.actor == 'abedkilany' &&
+        (github.event.issue.number == 10 ||
+         contains(github.event.comment.body, '~~~dashboard-report') ||
+         github.event.action != 'created' ||
+         contains(github.event.comment.body, 'LEAD DEVELOPMENT REVIEW') ||
+         contains(github.event.comment.body, 'MANAGER REVIEW'))))
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
-      - name: Publish public-safe decision metadata (no tests)
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error --retry 2 --max-time 45 "https://raw.githubusercontent.com/abedkilany/Dashboard/${GITHUB_SHA}/tools/progress/publish_owner_inbox.py" -o "${RUNNER_TEMP}/publish_owner_inbox.py"
-          python3 "${RUNNER_TEMP}/publish_owner_inbox.py"
-      - name: Publish reviewed progress, team and static inventory (no tests)
-        if: always()
+      - name: Coalesce reporting changes
+        run: sleep 20
+      - name: Publish decision and progress metadata (no tests)
         env:
           GITHUB_TOKEN: ${{ github.token }}
         shell: bash

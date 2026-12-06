@@ -6,6 +6,8 @@ import os
 import re
 import urllib.parse
 import urllib.request
+import urllib.error
+import time
 
 REPO = "abedkilany/Dashboard"
 API = f"https://api.github.com/repos/{REPO}"
@@ -16,6 +18,9 @@ TITLE = re.compile(r"\b(?:DEC|DR)-\d+|decision request|owner (?:decision|action|
 FENCE = re.compile(r"~~~dashboard-report\s*\n([\s\S]*?)\n~~~")
 
 
+_GET_CACHE = {}
+
+
 def api(url, token, method="GET", body=None):
     if not url.startswith(API + "/"):
         raise ValueError("Unexpected API destination")
@@ -23,15 +28,38 @@ def api(url, token, method="GET", body=None):
                "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Dashboard-owner-inbox"}
     req = urllib.request.Request(url, headers=headers, method=method,
                                  data=json.dumps(body).encode() if body is not None else None)
-    with urllib.request.urlopen(req, timeout=25) as response:
-        return json.load(response), response.headers.get("Link", "")
+    if method == "GET" and url in _GET_CACHE:
+        return _GET_CACHE[url]
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=25) as response:
+                result = (json.load(response), response.headers.get("Link", ""))
+                if method == "GET":
+                    _GET_CACHE[url] = result
+                return result
+        except urllib.error.HTTPError as exc:
+            remaining = exc.headers.get("X-RateLimit-Remaining", "unknown")
+            reset = exc.headers.get("X-RateLimit-Reset", "")
+            retry_after = exc.headers.get("Retry-After", "")
+            print(f"GitHub API {exc.code}: remaining={remaining}, reset={reset}, retry-after={retry_after}", flush=True)
+            delay = 0
+            if retry_after.isdigit():
+                delay = int(retry_after) + 1
+            elif remaining == "0" and reset.isdigit():
+                delay = max(1, int(reset) - int(time.time()) + 2)
+            elif exc.code == 429:
+                delay = 30
+            if method != "GET" or attempt == 2 or exc.code not in (403, 429) or not 0 < delay <= 120:
+                raise
+            time.sleep(delay)
+    raise RuntimeError("GitHub API retry budget exhausted")
 
 
 def pages(path, token):
     # GitHub may advertise pagination via /repositories/<numeric-id>/...
     # Keep the token on our known repository endpoint. Use Link only to
     # detect more pages, never as an outbound URL.
-    if path not in ("/issues?state=open&per_page=100", "/issues/10/comments?per_page=100"):
+    if path not in ("/issues?state=all&per_page=100", "/issues?state=open&per_page=100", "/issues/10/comments?per_page=100"):
         raise ValueError("Unexpected collection endpoint")
     items = []
     for page in range(1, 21):
@@ -113,7 +141,7 @@ def main():
     if os.environ.get("GITHUB_REPOSITORY") != REPO or os.environ.get("GITHUB_REF") != "refs/heads/main":
         raise RuntimeError("Publisher is restricted to trusted main")
     token = os.environ["GITHUB_TOKEN"]
-    issues = pages("/issues?state=open&per_page=100", token)
+    issues = pages("/issues?state=all&per_page=100", token)
     comments = pages("/issues/10/comments?per_page=100", token)
     snapshot = {"schema_version": 1, "complete": True, "source": "github-reporting-workflow",
                 "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),

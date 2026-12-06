@@ -11,6 +11,7 @@ const missionName=id=>id==="W01-FINAL"?"تجهيز إغلاق المرحلة ا�
 export const missionStatusLabel=v=>({active:"قيد التنفيذ",registered:"مسجلة",pending_lead_review:"بانتظار مراجعة المسؤول",owner_decision:"تحتاج قرار المالك",owner_decision_required:"تحتاج قرار المالك",decision_required:"تحتاج قرار المالك",integrated_pending_review:"تم الدمج — المراجعة جارية",integrated_pending_final_review:"تم الدمج — المراجعة النهائية جارية",ready_for_lead_review:"جاهزة لمراجعة المسؤول",awaiting_lead_review:"بانتظار مراجعة المسؤول",completed:"مكتملة",delivered:"سلّم التكليف",cleared:"أنهى التكليف",blocked:"متوقفة",paused:"متوقفة مؤقتاً"})[v]||"حالة بحاجة إلى تحديث";
 const missionStatus=missionStatusLabel;
 const freshMs=120*60*1000;
+const activityFresh=(v,now)=>Number.isFinite(validTime(v))&&now>=validTime(v)&&now-validTime(v)<=10*60*1000;
 const validTime=v=>typeof v==="number"?v:Date.parse(v||"");
 const isFresh=(v,now)=>Number.isFinite(validTime(v))&&now>=validTime(v)&&now-validTime(v)<=freshMs;
 const taskName=id=>FINAL_TASKS[id]||TASKS[String(id||"").slice(0,7)]||String(id||"مهمة غير محددة");
@@ -29,12 +30,12 @@ export function ownerModel(s,now=Date.now()){
  for(const r of (t.records||[]).filter(r=>r.type==="owner_request"&&typeof r.request_id==="string").sort((a,b)=>validTime(a.timestamp_utc)-validTime(b.timestamp_utc)))latest.set(r.request_id,r);
  for(const r of latest.values())if(r.status==="open"&&safe(r.evidence)&&!requests.some(i=>Number.isInteger(r.issue_number)&&i.number===r.issue_number))requests.push({title:r.summary_ar||r.summary||"طلب قرار من المدير",url:r.evidence,at:r.timestamp_utc,kind:"decision"});
  const recordsCurrent=isFresh(t.timestamps?.records,now)&&!(t.errors||[]).some(e=>/^records:/i.test(e));
- const managerCurrent=cp?.status==="active"&&isFresh(cp.at,now)&&cp.task_id===t.activity?.currentTaskId;
+ const managerCurrent=cp?.status==="active"&&activityFresh(cp.at,now)&&cp.task_id===t.activity?.currentTaskId;
  const currentMission=t.activity?.mission;
  const manager={name:currentMission?(managerCurrent?missionStatus(currentMission.checkpoint_status):cp?.status==="cleared"?"أنهى التكليف البرمجي":cp?.status==="pending_lead_review"?"أنهى التكليف — بانتظار المراجعة":cp?.status==="blocked"||cp?.status==="paused"?missionStatus(cp.status):"لا يوجد تقرير حديث عن نشاط المدير"):managerCurrent?taskName(cp.task_id):cp?.status==="cleared"?"أنهى تكليفه الحالي":cp?"لا يوجد تقرير حديث عن نشاط المدير":"لم يصل تقرير عن المدير",state:currentMission?.status==="owner_decision"?"owner_decision":managerCurrent?"active":["cleared","pending_lead_review"].includes(cp?.status)?"done":"unknown",at:cp?.at,url:cp?.url};
  const slots=new Map();
  for(const w of reg.workers||[]){if(currentMission&&w.scope_id!==currentMission.id)continue;const slot=roleSlot(w.worker_id);if(!slot)continue;const previous=slots.get(slot);if(!previous||validTime(w.timestamp_utc)>=validTime(previous.timestamp_utc))slots.set(slot,w);}
- const workers=[1,2,3].map(slot=>{const w=slots.get(slot);return {id:w?.worker_id,name:"العامل "+slot,task:w?taskName(w.task_id):"لا يوجد تقرير مطابق",state:w?(["delivered","reviewed","completed"].includes(w.status)||isFresh(w.timestamp_utc,now)?w.status:"stale"):"unknown",at:w?.timestamp_utc,url:w?.evidence};});
+ const workers=[1,2,3].map(slot=>{const w=slots.get(slot);return {id:w?.worker_id,name:"العامل "+slot,task:w?taskName(w.task_id):"لا يوجد تقرير مطابق",state:w?(["delivered","reviewed","completed"].includes(w.status)||activityFresh(w.timestamp_utc,now)?w.status:"stale"):"unknown",at:w?.timestamp_utc,url:w?.evidence};});
  const active=workers.filter(w=>w.state==="in_progress").length;
  const phaseIds=Array.isArray(currentMission?.active_phase_ids)?currentMission.active_phase_ids:[];
  const leafIds=currentMission?.active_leaf_ids||[];
@@ -61,7 +62,7 @@ export function renderOwnerInbox(state,now=Date.now()){
 }
 export function renderOwner(s,now=Date.now()){
  const o=ownerModel(s,now),p=o.p,phase=o.phase;
- const fresh=s.liveCentral===true&&isFresh(s.fetchedAt,now)&&now-s.fetchedAt<=30*60000;
+ const fresh=s.liveCentral===true&&Number.isFinite(validTime(s.fetchedAt));
  const progressFresh=fresh&&!o.progressStale;
  const shade=(id,v)=>{const e=document.getElementById(id)?.closest(".owner-stat");if(e)e.dataset.tone=v;};
  shade("owner-phase-pct",progressFresh?(phase?.implemented===phase?.total?"good":"teal"):"warn");shade("owner-project-pct",progressFresh?"blue":"warn");shade("owner-accept-pct",progressFresh?"violet":"warn");
@@ -73,7 +74,7 @@ export function renderOwner(s,now=Date.now()){
  put("owner-accept-pct",pct(p?.accepted,p?.total));put("owner-points",p?p.implemented+" من "+p.total+" نقطة":"البيانات غير متوفرة");
  put("owner-phase-points",phase?phase.implemented+" من "+phase.total+" نقطة":"البيانات غير متوفرة");
  const m=o.mission;
- const current=fresh&&m&&isFresh(m.at,now);
+ const current=fresh&&m&&(m.status==="completed"||activityFresh(m.at,now));
  const blockers=Array.isArray(m?.blockers)?m.blockers:[];
  const blocked=o.workers.filter(w=>w.state==="blocked");
  const done=["completed","delivered","cleared","ready_for_lead_review","awaiting_lead_review","final_delivery","final_delivered"].includes(m?.checkpoint_status);
@@ -82,7 +83,7 @@ export function renderOwner(s,now=Date.now()){
  setTone("owner-blocker-section",!current||blockers.length||blocked.length||o.blockers.length?"warn":"good");
  put("owner-wave-label",m?m.id:"—");
  put("owner-mission-title",m?missionName(m.id):"بانتظار مهمة جديدة");
- put("owner-mission-status",m?(!isFresh(m.at,now)?"آخر تقرير قديم — "+missionStatus(m.checkpoint_status):missionStatus(m.checkpoint_status)):"لا يوجد تكليف مستقل مسجل");
+ put("owner-mission-status",m?(m.status!=="completed"&&!activityFresh(m.at,now)?"آخر تقرير قديم — "+missionStatus(m.checkpoint_status):missionStatus(m.checkpoint_status)):"لا يوجد تكليف مستقل مسجل");
  put("owner-mission-count",m?.registered>0?m.delivered+" / "+m.registered:"—");
  bar("owner-mission-bar",m?.delivered,m?.registered);
  put("owner-mission-note",m?"عدد المهام المسجلة التي سلّمت أو روجعت؛ العدد قد يتغير مع التكليفات الجديدة. آخر تقرير: "+date(m.at):"لا يتغير تقدم المشروع أثناء مراجعة عمل مكتمل.");
