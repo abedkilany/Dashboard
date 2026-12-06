@@ -33,9 +33,22 @@ missing read/update raises `DashboardNotFound`. The service checks returned
 record identity, submitted layout, and expected next revision. Adapters must
 not silently overwrite, change the layout, or return a different resource.
 
-The operations protocol is an engine-neutral persistence boundary. This task
-does not add a database table, migration, HTTP route, authentication provider,
-visualization registry, or production persistence adapter. Persistence,
-authorization, and layout tests use synthetic tenant IDs, KPI references, and
-layouts only. Tests are authored and remain **NOT_RUN** pending owner
-authorization.
+`PostgresDashboardOperations` implements this boundary in the selected
+PostgreSQL **platform metadata** database, which is separate from source
+databases and the still-unselected analytical store. Migration
+`0002_dashboard_layouts` adds tenant-scoped dashboard heads and append-only
+revision rows. Both tables use forced row-level security and transaction-local
+tenant context. The runtime role can update only a head's current revision and
+timestamp; it can insert and read revision rows but cannot update or delete
+history. Create is protected by the tenant/dashboard primary key. Update uses
+one conditional head update (`current_revision = expected_revision`) and
+inserts the next immutable revision in the same transaction, so concurrent
+stale writers conflict without overwriting a saved layout.
+
+The minimal service factory composes the adapter with a caller-supplied current
+authorization policy and async PostgreSQL engine. The application lifespan
+owns engine disposal. This task does not add an HTTP route or authentication
+provider, and it does not introduce a visualization registry. Migration,
+adapter, authorization and layout test specifications use synthetic tenant
+IDs, KPI references and layouts only. Tests are authored and remain
+**NOT_RUN** pending owner authorization.
