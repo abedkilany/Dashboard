@@ -1,10 +1,12 @@
 """Synthetic dashboard layout and persistence contract cases; NOT_RUN."""
 
 import asyncio
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 
 from dashboard_api.dashboard.layout import (
     DashboardLayout,
@@ -12,7 +14,11 @@ from dashboard_api.dashboard.layout import (
     DashboardRecord,
     DashboardTile,
 )
-from dashboard_api.dashboard.postgres import create_postgres_dashboard_service
+from dashboard_api.dashboard.postgres import (
+    PostgresDashboardOperations,
+    _raise_create_integrity_error,
+    create_postgres_dashboard_service,
+)
 from dashboard_api.dashboard.service import (
     DashboardAction,
     DashboardConflict,
@@ -323,3 +329,40 @@ def test_postgres_composition_rejects_a_non_postgresql_metadata_url():
             database_url="sqlite+aiosqlite:///dashboard.db",
             authorization=Authorization(),
         )
+
+
+def test_postgres_record_parser_accepts_jsonb_dict_with_list_arrays():
+    document = layout()
+    jsonb_row = {
+        "revision": 4,
+        "schema_version": 1,
+        "layout": document.model_dump(mode="json"),
+    }
+
+    restored = PostgresDashboardOperations._record(jsonb_row)
+
+    assert isinstance(jsonb_row["layout"]["tiles"], list)
+    assert restored.revision == 4
+    assert restored.layout == document
+    assert isinstance(restored.layout.tiles, tuple)
+
+
+@pytest.mark.parametrize(
+    ("sqlstate", "constraint_name", "expected_exception"),
+    [
+        ("23505", "pk_dashboard_heads", DashboardConflict),
+        ("23505", "dashboard_layout_revisions_pkey", DashboardUnavailable),
+        ("23503", "dashboard_heads_tenant_id_fkey", DashboardUnavailable),
+        ("23514", "dashboard_layout_revisions_check", DashboardUnavailable),
+    ],
+)
+def test_create_integrity_error_mapping_only_reports_head_duplicate(
+    sqlstate, constraint_name, expected_exception
+):
+    driver_error = RuntimeError("synthetic database constraint result")
+    driver_error.sqlstate = sqlstate
+    driver_error.diag = SimpleNamespace(constraint_name=constraint_name)
+    error = IntegrityError("synthetic insert", {}, driver_error)
+
+    with pytest.raises(expected_exception):
+        _raise_create_integrity_error(error)

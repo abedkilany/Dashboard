@@ -43,7 +43,10 @@ timestamp; it can insert and read revision rows but cannot update or delete
 history. Create is protected by the tenant/dashboard primary key. Update uses
 one conditional head update (`current_revision = expected_revision`) and
 inserts the next immutable revision in the same transaction, so concurrent
-stale writers conflict without overwriting a saved layout.
+stale writers conflict without overwriting a saved layout. Only the named head
+primary-key violation is translated to a duplicate-create conflict; unrelated
+database constraint failures remain safe unavailable errors. JSONB reads pass
+through strict JSON parsing so wire arrays reconstitute tuple-valued contracts.
 
 The minimal service factory composes the adapter with a caller-supplied current
 authorization policy and async PostgreSQL engine. The application lifespan
