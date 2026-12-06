@@ -65,8 +65,13 @@ def test_csv_value_kind_disambiguates_scalar_values(value, expected_kind):
     assert _scalar_kind(value) == expected_kind
 
 
-def test_json_export_cell_remains_a_nested_tagged_cell():
-    cell = AnalyticsCell(state=AnalyticsValueState.VALUE, value=Decimal("12.50"))
-    encoded = _cell_value(cell)
-    assert encoded["state"] == "value"
-    assert encoded["value"] == "12.50"
+def test_json_export_cells_remain_nested_and_scalar_typed():
+    decimal_cell = AnalyticsCell(
+        state=AnalyticsValueState.VALUE, value=Decimal("12.50")
+    )
+    text_cell = AnalyticsCell(state=AnalyticsValueState.VALUE, value="12.50")
+    decimal_encoded = _cell_value(decimal_cell)
+    text_encoded = _cell_value(text_cell)
+    assert decimal_encoded["state"] == text_encoded["state"] == "value"
+    assert decimal_encoded["value"] == {"$scalar": "decimal", "value": "12.50"}
+    assert text_encoded["value"] == {"$scalar": "text", "value": "12.50"}
