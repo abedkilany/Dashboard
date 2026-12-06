@@ -1,9 +1,11 @@
 # W07 Security Closure, Integration & Deployment Readiness — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T11:51:36Z`.
-- Reviewed source candidate before this documentation-only checkpoint correction: `b9d0e1529fac41877657df15d51531cc19c1ae8e`.
+Checkpoint timestamp: `2026-12-06T14:15:30Z`.
+- Current integration head: `a268e6b3af1859a3d56e01b55d9de0dec0569aa4`.
 - The exact final integration SHA and its six matching leaf review/delivery records are published in the canonical registry after integration.
-Manager status: W07 corrections integrated and independently source-reviewed; awaiting lead review. Tracking issue [#82](https://github.com/abedkilany/Dashboard/issues/82); stacked integration PR [#83](https://github.com/abedkilany/Dashboard/pull/83) remains open and draft on `integration/w06-dashboard-builder`.
+Manager status: W07 development closed by lead after final source review. Tracking issue #82; stacked PR #83 remains open and unmerged.
+
+Current reviewed W07 progress: 125/125 mission points.
 
 ## Scope and progress accounting
 
@@ -27,14 +29,14 @@ All six leaves are independently reviewed at the exact final integration SHA
 recorded by the canonical Issue #10 and Issue #11 events. Their worker cases,
 builds, deployments, and operations remain `NOT_RUN`.
 
-| Phase | Leaf | Points | Manager review | Evidence focus |
-|---|---|---:|---|---|
-| P08 | P08-T01-L01 | 25 | PASS | Integrated UI/API/service contracts, strict HTTP JSON decoding, saved dimension bindings, trusted tenant scope, exact revision, lineage, fail-closed production boundaries, English and Arabic RTL. |
-| P08 | P08-T02-L01 | 20 | PASS | Reproducible package definitions, dependency/license inventory, Windows runner source and toolchain prerequisite matrix; legal and toolchain release decisions remain open. |
-| P07 | P07-T05-L01 | 15 | PASS | Security/quality closure review; W02-DEBT-01–04 individually remain OPEN and P07-T01–T04 receive no re-credit. |
-| P08 | P08-T03-L01 | 25 | PASS | On-premises, cloud and hybrid architecture boundaries and explicit external dependencies; production support remains unverified. |
-| P08 | P08-T04-L01 | 20 | PASS | Backup/restore, upgrade/rollback, monitoring and incident response procedures are proposals; execution remains NOT_RUN. |
-| P08 | P08-T05-L01 | 20 | PASS | Final integration specification inventory and evidence review plan; every authored test and execution remains NOT_RUN. |
+| Leaf | Points | Manager review | Evidence focus |
+|---|---:|---|---|
+| P08-T01-L01 | 25 | manager-reviewed implemented | Integrated UI/API/service contracts, strict HTTP JSON decoding, saved dimension bindings, trusted tenant scope, exact revision, lineage, fail-closed production boundaries, English and Arabic RTL. |
+| P08-T02-L01 | 20 | manager-reviewed implemented | Reproducible package definitions, dependency/license inventory, Windows runner source and toolchain prerequisite matrix; legal and toolchain release decisions remain open. |
+| P07-T05-L01 | 15 | manager-reviewed implemented | Security/quality closure review; W02-DEBT-01–04 individually remain OPEN and P07-T01–T04 receive no re-credit. |
+| P08-T03-L01 | 25 | manager-reviewed implemented | On-premises, cloud and hybrid architecture boundaries and explicit external dependencies; production support remains unverified. |
+| P08-T04-L01 | 20 | manager-reviewed implemented | Backup/restore, upgrade/rollback, monitoring and incident response procedures are proposals; execution remains NOT_RUN. |
+| P08-T05-L01 | 20 | manager-reviewed implemented | Final integration specification inventory and evidence review plan; every authored test and execution remains NOT_RUN. |
 
 The exact-SHA review includes manager review of the corrective streams:
 
@@ -59,9 +61,9 @@ The three authorized worker roles and latest status are:
 
 | Role | Corrective delivery | Status |
 |---|---|---|
-| `integration_foundation` | Strict HTTP JSON decoding and positive/negative API specifications. | `delivered` |
-| `progress_dashboard` | Explicit synthetic `sessionPolicy` initialization, constructor review, and Flutter configuration/localization regression specifications. | `delivered` |
-| `acceptance_readiness` | Saved chart/filter/drilldown bindings, exact client interaction/export context, and real-service integration specifications. | `delivered` |
+| `integration_foundation` | P08-T01-L01 reviewed implemented; Strict HTTP JSON decoding and positive/negative API specifications. | delivered |
+| `progress_dashboard` | P08-T01-L01 reviewed implemented; Explicit synthetic `sessionPolicy` initialization, constructor review, and Flutter configuration/localization regression specifications. | delivered |
+| `acceptance_readiness` | P08-T01-L01 reviewed implemented; Saved chart/filter/drilldown bindings, exact client interaction/export context, and real-service integration specifications. | delivered |
 
 The requested model is `gpt-6-luna` for the manager and workers, as directed in
 the W07 operating request. Prior launch requests were accepted. The runtime
@@ -145,3 +147,7 @@ and draft against `integration/w06-dashboard-builder`; it is not merged to
 progress must reconcile from the canonical structured records to 900/1,000
 implementation and 25/1,000 acceptance without warnings; the final Issue #82
 delivery note records that verification result.
+
+## Final lead development closure
+
+Reviewed product head `a268e6b3af1859a3d56e01b55d9de0dec0569aa4`. Lead corrected strict integer token normalization, saved per-table initial projection, distinct effective table selection for export, single-query cursor scope and filter cursor reset, invalid KPI regression fixture, additional HTTP and service/client specifications, and canonical checkpoint structure. No new scope or points. All execution remains NOT_RUN. W07 development CLOSED; implementation 900/1000, final acceptance 25/1000. Windows source runner exists; actual approved Windows Flutter archive hash, VS/CMake/SDK pins, synthetic/production composition decisions and separate owner authorization remain gates before first build. Installer/signing/legal distribution and production identity/provider dependencies remain separate; W02-DEBT-01–04 OPEN. No engine selected, no live data or main merge. PR #83 remains open/unmerged; no final-readiness execution authorized.
