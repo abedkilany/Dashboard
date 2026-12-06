@@ -314,3 +314,43 @@ def test_ambiguous_scalar_type_is_rejected_before_provider_calls() -> None:
     assert_validation_error(response)
     assert policy.calls == []
     assert operations.calls == []
+
+
+def test_decimal_json_lexeme_is_preserved_without_binary_float_rounding() -> None:
+    client, _, operations = make_client()
+    payload = kpi_payload()
+    payload["filters"] = [
+        {
+            "dimension_id": "sales.minimumAmount",
+            "value_type": "decimal",
+            "operator": "gte",
+            "value": "EXACT_DECIMAL",
+        }
+    ]
+    raw = json.dumps(payload).replace('"EXACT_DECIMAL"', "1234567890.1234567890123456789")
+    response = client.put(
+        "/api/v1/kpis/sales.revenue/versions/1",
+        content=raw.encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 200
+    saved = operations.calls[-1][1]
+    assert type(saved.filters[0].value) is Decimal
+    assert saved.filters[0].value == Decimal("1234567890.1234567890123456789")
+
+
+def test_date_filter_rejects_timestamp_and_datetime_requires_offset() -> None:
+    for kind, dimension, invalid in (
+        ("date", "sales.businessDate", "2026-01-01T00:00:00Z"),
+        ("datetime", "sales.observedAt", "2026-01-01T00:00:00"),
+        ("decimal", "sales.minimumAmount", True),
+    ):
+        client, policy, operations = make_client()
+        payload = kpi_payload()
+        payload["filters"] = [
+            {"dimension_id": dimension, "value_type": kind, "operator": "eq", "value": invalid}
+        ]
+        response = client.put("/api/v1/kpis/sales.revenue/versions/1", json=payload)
+        assert_validation_error(response)
+        assert policy.calls == []
+        assert operations.calls == []

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from typing import Annotated, TypeVar
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, status
@@ -82,13 +83,30 @@ async def _parse_json_body(request: Request, model_type: type[_BodyModel]) -> _B
     try:
         # The standard decoder is used only to reject ambiguous JSON syntax;
         # domain coercion and validation remain Pydantic JSON-mode behavior.
-        json.loads(
+        parsed = json.loads(
             raw,
             object_pairs_hook=_unique_json_object,
             parse_constant=_reject_non_json_constant,
+            parse_float=Decimal,
         )
-        return model_type.model_validate_json(raw)
-    except (ValueError, UnicodeDecodeError, ValidationError, RecursionError):
+        # Preserve decimal number lexemes before Pydantic's JSON parser can
+        # round them through binary float. Other fields retain their types;
+        # unexpected fractional numbers outside decimal predicates fail closed.
+        if model_type is KpiDefinition and isinstance(parsed, dict):
+            filters = parsed.get("filters")
+            if isinstance(filters, list):
+                for predicate in filters:
+                    if isinstance(predicate, dict) and predicate.get("value_type") == "decimal":
+                        value = predicate.get("value")
+                        if isinstance(value, Decimal):
+                            predicate["value"] = str(value)
+                        elif isinstance(value, list):
+                            predicate["value"] = [
+                                str(item) if isinstance(item, Decimal) else item for item in value
+                            ]
+        normalized = json.dumps(parsed, allow_nan=False, ensure_ascii=True)
+        return model_type.model_validate_json(normalized)
+    except (ValueError, TypeError, ArithmeticError, UnicodeDecodeError, ValidationError, RecursionError):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY) from None
 
 

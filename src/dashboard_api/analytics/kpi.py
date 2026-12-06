@@ -8,7 +8,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
 
 from dashboard_api.analytics.contracts import AggregateOperation, FilterOperator
 from dashboard_api.analytics.semantic import SemanticScalarType
@@ -70,6 +70,48 @@ class KpiFilter(_FrozenModel):
     value_type: SemanticScalarType
     operator: FilterOperator
     value: _FilterScalar | tuple[_FilterScalar, ...] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def decode_json_scalar(cls, data: object, info: ValidationInfo) -> object:
+        """Resolve JSON wire scalars by the declared type, not union ordering.
+
+        Python-mode domain construction remains strict. Dates and timestamps
+        use ISO wire strings; decimals accept finite JSON numbers or exact
+        decimal strings (including the canonical serialized Decimal form).
+        """
+        if info.mode != "json" or not isinstance(data, dict):
+            return data
+        kind = data.get("value_type")
+        value = data.get("value")
+        if value is None or kind not in ("date", "datetime", "decimal"):
+            return data
+
+        def decode(item: object) -> object:
+            if kind == "date":
+                if type(item) is not str or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", item):
+                    raise ValueError("date filter requires an ISO date string")
+                return date.fromisoformat(item)
+            if kind == "datetime":
+                if type(item) is not str or not re.fullmatch(
+                    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})", item
+                ):
+                    raise ValueError("datetime filter requires an ISO timestamp with offset")
+                return datetime.fromisoformat(item.replace("Z", "+00:00"))
+            if type(item) not in (str, int, float) or not re.fullmatch(
+                r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", str(item)
+            ):
+                raise ValueError("decimal filter requires a finite decimal number")
+            number = Decimal(str(item))
+            if not number.is_finite():
+                raise ValueError("decimal filter requires a finite decimal number")
+            return number
+
+        try:
+            decoded = tuple(decode(item) for item in value) if isinstance(value, (list, tuple)) else decode(value)
+        except (ValueError, ArithmeticError):
+            raise ValueError("invalid typed KPI filter value") from None
+        return {**data, "value": decoded}
 
     @model_validator(mode="after")
     def validate_typed_value(self) -> KpiFilter:

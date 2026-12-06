@@ -41,3 +41,7 @@ and rejection of extra owner/engine payload fields. The compatibility cases in
 `tests/analytics/test_kpi_compatibility.py` cover exact model context, measure,
 aggregation, filter dimensions and scalar types. All tests remain **NOT_RUN**.
 No source/live data was accessed.
+
+### JSON wire scalar handling
+
+KPI predicates decode JSON dates, offset-aware timestamps and decimal values according to the declared semantic type, not union ordering. Text remains text; Python domain construction remains strict. HTTP decimal number lexemes are preserved before JSON-mode validation, and exact decimal strings round-trip. Synthetic cases authored; NOT_RUN.

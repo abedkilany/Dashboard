@@ -1,6 +1,8 @@
 """Synthetic tests for immutable/versioned KPI definitions (not executed)."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
+from decimal import Decimal
+import json
 
 import pytest
 from pydantic import ValidationError
@@ -202,3 +204,32 @@ def test_kpi_models_reject_unmodeled_owner_or_engine_payload_fields() -> None:
             **definition().model_dump(),
             sql_expression="SUM(amount)",
         )
+
+
+@pytest.mark.parametrize(
+    ("kind", "wire", "expected", "expected_type"),
+    [
+        ("date", "2026-01-01", date(2026, 1, 1), date),
+        ("datetime", "2026-01-01T00:00:00Z", datetime(2026, 1, 1, tzinfo=timezone.utc), datetime),
+        ("decimal", "0.1234567890123456789", Decimal("0.1234567890123456789"), Decimal),
+        ("text", "2026-01-01", "2026-01-01", str),
+    ],
+)
+def test_json_filter_uses_declared_scalar_type(kind, wire, expected, expected_type):
+    item = KpiFilter.model_validate_json(json.dumps({
+        "dimension_id": "dimension.key", "value_type": kind, "operator": "eq", "value": wire
+    }))
+    assert type(item.value) is expected_type
+    assert item.value == expected
+    assert KpiFilter.model_validate_json(item.model_dump_json()) == item
+    membership = KpiFilter.model_validate_json(json.dumps({
+        "dimension_id": "dimension.key", "value_type": kind, "operator": "in", "value": [wire, wire]
+    }))
+    assert type(membership.value) is tuple
+    assert all(type(value) is expected_type and value == expected for value in membership.value)
+
+
+def test_python_mode_does_not_coerce_date_strings():
+    with pytest.raises(ValidationError):
+        KpiFilter(dimension_id="dimension.date", value_type=SemanticScalarType.DATE,
+                  operator=FilterOperator.EQ, value="2026-01-01")
