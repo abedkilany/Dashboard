@@ -101,7 +101,7 @@ bool _validCalendarDate(String text) {
   final month = int.parse(match.group(2)!);
   final day = int.parse(match.group(3)!);
   final date = DateTime.utc(year, month, day);
-  return date.year == year && date.month == month && date.day == day;
+  return year > 0 && date.year == year && date.month == month && date.day == day;
 }
 
 /// Decodes the backend's explicitly tagged scalar wire object without
