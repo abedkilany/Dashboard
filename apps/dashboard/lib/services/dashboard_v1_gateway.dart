@@ -93,6 +93,25 @@ class DashboardV1Gateway
       if (record.layout.dashboardId != dashboardId) {
         throw const FormatException('Dashboard response identity mismatch.');
       }
+      final queryTiles = record.layout.tiles.where((tile) =>
+          tile.visualizationKey == 'table' || tile.visualizationKey == 'chart');
+      if (filters.isNotEmpty || drilldown.isNotEmpty) {
+        final filterDimensionIds = filters.map((item) => item.dimensionId).toSet();
+        final filterMismatch = filters.isNotEmpty &&
+            (filters.length != 1 ||
+                filterDimensionIds.length != 1 ||
+                queryTiles.isEmpty ||
+                queryTiles.any((tile) =>
+                    tile.filterDimensionId != filterDimensionIds.single));
+        final drilldownMismatch = drilldown.isNotEmpty &&
+            (queryTiles.isEmpty ||
+                queryTiles.any((tile) => drilldown.any((dimensionId) =>
+                    !tile.drilldownDimensionIds.contains(dimensionId) &&
+                    tile.chartCategoryDimensionId != dimensionId)));
+        if (filterMismatch || drilldownMismatch) {
+          throw const DashboardGatewayException('dashboardInteractionUnavailable');
+        }
+      }
       return await _loadSnapshot(
         record,
         filters: filters,
@@ -189,7 +208,13 @@ class DashboardV1Gateway
     final tableTile = record.layout.tiles.where((tile) =>
         tile.visualizationKey == 'table' && tile.filterDimensionId != null);
     DashboardTableColumn? filterColumn;
-    if (tables.length == 1 && tableTile.length == 1) {
+    final queryTiles = record.layout.tiles.where((tile) =>
+        tile.visualizationKey == 'table' || tile.visualizationKey == 'chart');
+    final filterBindingIsCoherent = tableTile.length == 1 &&
+        queryTiles.isNotEmpty &&
+        queryTiles.every((tile) =>
+            tile.filterDimensionId == tableTile.single.filterDimensionId);
+    if (tables.length == 1 && filterBindingIsCoherent) {
       for (final column in tables.single.columns) {
         if (column.dimensionId == tableTile.single.filterDimensionId) {
           filterColumn = column;

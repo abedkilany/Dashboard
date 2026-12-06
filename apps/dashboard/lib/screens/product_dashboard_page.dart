@@ -897,7 +897,7 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
                   ),
                 ],
           drilldown: current.drilldown,
-          pageSize: 100,
+          pageSize: current.pageSize,
           cursor: current.cursor,
         ),
       );
