@@ -33,8 +33,20 @@ or user ownership must agree with the resolved caller context.
 
 PUT body IDs and versions must exactly match their path values. KPI revisions
 remain immutable: conflicting revisions are reported as conflicts by the
-operation adapter. Execution returns `SemanticResult`, preserving value,
-missing, null, invalid and unavailable states plus freshness and provenance.
+operation adapter. PUT bodies are parsed from raw JSON in Pydantic JSON mode,
+so standard JSON enum strings, arrays for tuple fields, and supported scalar
+representations validate under strict domain models. Duplicate object keys,
+nonstandard constants such as NaN, malformed JSON and ambiguous scalar types
+are rejected with a safe 422 before authorization or provider calls.
+
+Provider responses are revalidated before they leave the service. Model IDs,
+KPI IDs and immutable KPI revisions must match the authorized request. KPI
+definition and execution require the pinned semantic model revision and the
+engine-neutral compatibility validator. Execution returns `SemanticResult`
+bound to the exact KPI ID/version and semantic model ID/revision while
+preserving value, missing, null, invalid and unavailable states plus freshness
+and provenance. Missing compatibility wiring and malformed provider identity
+fail closed with a stable unavailable response.
 The API does not accept SQL, source-column names, engine selectors or a client
 tenant ID.
 
@@ -77,3 +89,8 @@ trusted scope returns 401. This keeps absent infrastructure fail-closed.
 request-ID, tenant-scope, distinct read/define/execute authorization, owner
 metadata, version-path consistency and backend-error privacy behavior. Cases
 are authored only; execution remains **NOT_RUN**.
+`tests/test_semantic_json_contract.py` covers JSON-mode enum/tuple/scalar
+acceptance, malformed and ambiguous payload rejection, safe 422 envelopes and
+zero provider calls on invalid requests. `tests/analytics/test_semantic_api_identity.py`
+covers provider identity, revision and execution provenance mismatches. All
+these regression specifications remain **NOT_RUN**.

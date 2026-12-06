@@ -15,9 +15,13 @@ from dashboard_api.analytics.kpi import (
     KpiUnitKind,
 )
 from dashboard_api.analytics.contracts import AggregateOperation
+from dashboard_api.analytics.kpi_compatibility import validate_kpi_compatibility
 from dashboard_api.analytics.semantic import (
     SemanticEntity,
+    SemanticMeasure,
     SemanticModel,
+    SemanticScalarType,
+    SemanticTypeDefinition,
 )
 from dashboard_api.analytics.semantic_api import (
     SemanticAction,
@@ -44,7 +48,22 @@ def sample_model() -> SemanticModel:
         model_id="orders",
         revision=1,
         label_key="semantic.orders",
-        entities=(SemanticEntity(entity_id="order", label_key="semantic.order"),),
+        entities=(
+            SemanticEntity(
+                entity_id="order",
+                label_key="semantic.order",
+                measures=(
+                    SemanticMeasure(
+                        measure_id="order.count",
+                        label_key="measure.orderCount",
+                        operation=AggregateOperation.COUNT,
+                        result_type=SemanticTypeDefinition(
+                            kind=SemanticScalarType.INTEGER, nullable=False
+                        ),
+                    ),
+                ),
+            ),
+        ),
     )
 
 
@@ -65,6 +84,8 @@ def sample_kpi() -> KpiDefinition:
 
 def sample_result() -> SemanticResult:
     return SemanticResult(
+        kpi_id="order-count",
+        kpi_version=1,
         state=SemanticValueState.VALUE,
         value=0,
         freshness=SemanticFreshness.CURRENT,
@@ -134,7 +155,9 @@ def make_client(
     policy = Policy(allowed)
     operations = Operations(fail=fail)
     app.state.semantic_api_service = SemanticApiService(
-        authorization=policy, operations=operations
+        authorization=policy,
+        operations=operations,
+        compatibility_validator=validate_kpi_compatibility,
     )
 
     @app.middleware("http")
@@ -241,14 +264,24 @@ def test_define_and_execute_require_distinct_explicit_actions() -> None:
 
 
 def test_execution_returns_explicit_state_and_requires_execute_policy() -> None:
-    client, _, operations = make_client(allowed={SemanticAction.EXECUTE})
+    client, policy, operations = make_client(
+        allowed={SemanticAction.EXECUTE, SemanticAction.READ}
+    )
 
     response = client.post("/api/v1/kpis/order-count/versions/1/execute")
 
     assert response.status_code == 200
     assert response.json()["state"] == "value"
     assert response.json()["value"] == 0
-    assert operations.calls == [("execute_kpi", SCOPE)]
+    assert policy.calls == [
+        ("kpi", "order-count", SemanticAction.EXECUTE, SCOPE),
+        ("semantic_model", "orders", SemanticAction.READ, SCOPE),
+    ]
+    assert operations.calls == [
+        ("read_kpi", SCOPE),
+        ("read_model", SCOPE),
+        ("execute_kpi", SCOPE),
+    ]
 
 
 def test_path_body_version_mismatch_has_stable_validation_error() -> None:

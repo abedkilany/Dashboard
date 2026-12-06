@@ -29,6 +29,7 @@ from dashboard_api.analytics.semantic_api import (
     SemanticAction,
     SemanticApiDenied,
     SemanticApiService,
+    SemanticApiUnavailable,
 )
 from dashboard_api.analytics.semantic_result import (
     SemanticFreshness,
@@ -111,6 +112,8 @@ def sample_result(
     invalid_code: str | None = None,
 ) -> SemanticResult:
     return SemanticResult(
+        kpi_id="kpi.revenue",
+        kpi_version=1,
         state=state,
         value=value,
         freshness=freshness,
@@ -154,6 +157,7 @@ class SyntheticOperations:
     def __init__(self, *, result: SemanticResult | None = None) -> None:
         self.calls: list[tuple[str, str]] = []
         self.result = result or sample_result()
+        self.definition = sample_kpi()
 
     async def read_model(self, *, scope: TenantScope, model_id: str) -> SemanticModel:
         self.calls.append(("read_model", model_id))
@@ -169,7 +173,7 @@ class SyntheticOperations:
         self, *, scope: TenantScope, kpi_id: str, version: int
     ) -> KpiDefinition:
         self.calls.append(("read_kpi", kpi_id))
-        return sample_kpi()
+        return self.definition
 
     async def define_kpi(
         self, *, scope: TenantScope, definition: KpiDefinition
@@ -187,7 +191,11 @@ class SyntheticOperations:
 def service(
     *, authorization: SyntheticAuthorization, operations: SyntheticOperations
 ) -> SemanticApiService:
-    return SemanticApiService(authorization=authorization, operations=operations)
+    return SemanticApiService(
+        authorization=authorization,
+        operations=operations,
+        compatibility_validator=validate_kpi_compatibility,
+    )
 
 
 def test_compatible_kpi_versions_remain_bound_to_semantic_measure() -> None:
@@ -267,7 +275,45 @@ def test_kpi_execution_result_preserves_value_state_and_lineage(
     assert observed.provenance.dataset_revision == 5
     assert observed.provenance.source_revision == 2
     assert observed.provenance.lineage_ids == ("lineage.order-total", "lineage.orders-source")
-    assert operations.calls == [("execute_kpi", "kpi.revenue")]
+    assert operations.calls == [
+        ("read_kpi", "kpi.revenue"),
+        ("read_model", "sales-model-v3"),
+        ("execute_kpi", "kpi.revenue"),
+    ]
+
+
+@pytest.mark.parametrize("operation", ["define", "execute"])
+def test_incompatible_kpi_is_rejected_before_persistence_or_execution(
+    operation: str,
+) -> None:
+    authorization = SyntheticAuthorization()
+    operations = SyntheticOperations()
+    incompatible = sample_kpi().model_copy(update={"measure_id": "measure.unknown"})
+    operations.definition = incompatible
+
+    with pytest.raises(SemanticApiUnavailable):
+        if operation == "define":
+            asyncio.run(
+                service(authorization=authorization, operations=operations).define_kpi(
+                    scope=SCOPE, definition=incompatible
+                )
+            )
+        else:
+            asyncio.run(
+                service(authorization=authorization, operations=operations).execute_kpi(
+                    scope=SCOPE, kpi_id="kpi.revenue", version=1
+                )
+            )
+
+    assert operations.calls == (
+        [("read_model", "sales-model-v3")]
+        if operation == "define"
+        else [
+            ("read_kpi", "kpi.revenue"),
+            ("read_model", "sales-model-v3"),
+        ]
+    )
+    assert all(name not in {"define_kpi", "execute_kpi"} for name, _ in operations.calls)
 
 
 @pytest.mark.parametrize(

@@ -5,7 +5,8 @@
 **Execution:** **NOT_RUN**. No engine or source mapping has been selected.
 
 `src/dashboard_api/analytics/semantic.py` defines typed semantic dimensions,
-measures, entities, relationships and a model envelope. It complements the
+measures, entities, relationships and an immutable, positively numbered model
+revision. It complements the
 opaque `field_id` query contract in `analytics/contracts.py`; it does not add a
 query planner, storage adapter, source connector, authorization path or
 source-to-analytics mapping.
@@ -23,6 +24,11 @@ result types and relationship endpoints/key-type compatibility. Relationship
 cardinality is explicit. Measures use the existing allowlisted aggregate
 operations; arbitrary formulas and distinct-count semantics are deferred until
 their requirements and execution semantics are defined.
+
+Every model revision is identified by its stable `model_id` and positive
+`revision`; changing definitions creates a new revision. KPI definitions pin
+both values, so a KPI cannot silently resolve against a different semantic
+context.
 
 `tests/analytics/test_semantic.py` covers synthetic valid definitions,
 relationship endpoints and type compatibility, identifier uniqueness,
