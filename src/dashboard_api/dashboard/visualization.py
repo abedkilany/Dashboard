@@ -29,6 +29,7 @@ from dashboard_api.analytics.contracts import (
 from dashboard_api.analytics.semantic_api import SemanticApiService
 from dashboard_api.analytics.semantic_result import SemanticProvenance
 from dashboard_api.analytics.semantic_result import SemanticResult
+from dashboard_api.analytics.semantic import SemanticScalarType
 from dashboard_api.dashboard.interactions import (
     DashboardInteractionRequest,
     DashboardInteractionService,
@@ -76,7 +77,6 @@ class DashboardVisualizationRequest(_Contract):
     drilldown: tuple[str, ...] = Field(default=(), max_length=5)
     page_size: int = Field(default=100, ge=1, le=_MAX_RENDER_ITEMS)
     cursor: str | None = Field(default=None, max_length=4_096)
-    chart_category_field_id: str | None = Field(default=None, pattern=_OPAQUE_ID)
     chart_style: ChartStyle = ChartStyle.BAR
 
     @model_validator(mode="after")
@@ -113,6 +113,8 @@ class DashboardBoundVisualization:
 class FieldLabel(_Contract):
     field_id: str = Field(min_length=1, max_length=128, pattern=_OPAQUE_ID)
     label_key: str = Field(min_length=1, max_length=128, pattern=_MESSAGE_KEY)
+    dimension_id: str | None = Field(default=None, pattern=_OPAQUE_ID)
+    dimension_type: SemanticScalarType | None = None
 
 
 class KpiRenderRequest(_Contract):
@@ -138,6 +140,7 @@ class ChartRenderRequest(_Contract):
     kpi_version: int = Field(ge=1)
     label_key: str = Field(min_length=1, max_length=128, pattern=_MESSAGE_KEY)
     category_field_id: str = Field(min_length=1, max_length=128, pattern=_OPAQUE_ID)
+    category_dimension_id: str = Field(min_length=1, max_length=128, pattern=_OPAQUE_ID)
     category_label_key: str = Field(min_length=1, max_length=128, pattern=_MESSAGE_KEY)
     value_field_id: str = Field(min_length=1, max_length=128, pattern=_OPAQUE_ID)
     value_label_key: str = Field(min_length=1, max_length=128, pattern=_MESSAGE_KEY)
@@ -189,6 +192,7 @@ class ChartWidgetView(_Contract):
     category_label_key: str = Field(pattern=_MESSAGE_KEY)
     value_label_key: str = Field(pattern=_MESSAGE_KEY)
     category_field_id: str = Field(pattern=_OPAQUE_ID)
+    category_dimension_id: str = Field(pattern=_OPAQUE_ID)
     value_field_id: str = Field(pattern=_OPAQUE_ID)
     style: ChartStyle
     dataset_id: str = Field(pattern=_OPAQUE_ID)
@@ -205,6 +209,8 @@ class ChartWidgetView(_Contract):
 class TableColumn(_Contract):
     field_id: str = Field(pattern=_OPAQUE_ID)
     label_key: str = Field(pattern=_MESSAGE_KEY)
+    dimension_id: str | None = Field(default=None, pattern=_OPAQUE_ID)
+    dimension_type: SemanticScalarType | None = None
 
 
 class TableRow(_Contract):
@@ -341,6 +347,7 @@ class ChartRenderer:
             category_label_key=data.category_label_key,
             value_label_key=data.value_label_key,
             category_field_id=data.category_field_id,
+            category_dimension_id=data.category_dimension_id,
             value_field_id=data.value_field_id,
             style=data.style,
             dataset_id=data.page.dataset.dataset_id,
@@ -368,7 +375,7 @@ class TableRenderer:
         if len(data.page.rows) > data.limits.max_items:
             raise VisualizationLimitExceeded
 
-        labels = {item.field_id: item.label_key for item in data.field_labels}
+        labels = {item.field_id: item for item in data.field_labels}
         if len(labels) != len(data.field_labels) or set(labels) != set(data.page.columns):
             raise VisualizationUnavailable
         rows: list[TableRow] = []
@@ -399,7 +406,12 @@ class TableRenderer:
             as_of=data.page.as_of,
             next_cursor=data.page.next_cursor,
             columns=tuple(
-                TableColumn(field_id=field_id, label_key=labels[field_id])
+                TableColumn(
+                    field_id=field_id,
+                    label_key=labels[field_id].label_key,
+                    dimension_id=labels[field_id].dimension_id,
+                    dimension_type=labels[field_id].dimension_type,
+                )
                 for field_id in data.page.columns
             ),
             rows=tuple(rows),
@@ -534,20 +546,23 @@ class DashboardVisualizationService:
             render_request = KpiRenderRequest(widget_id=tile.tile_id, kpi_id=tile.kpi_id, kpi_version=tile.kpi_version, label_key=definition.label_key, result=result)
         elif tile.visualization_key in (TABLE_VISUALIZATION, CHART_VISUALIZATION):
             dimensions = {d.dimension_id: d for entity in model.entities for d in entity.dimensions}
+            requested_dimension_ids = list(request.drilldown)
+            if tile.visualization_key == CHART_VISUALIZATION:
+                category_dimension_id = tile.chart_category_dimension_id
+                if category_dimension_id is None:
+                    raise DashboardDenied
+                if category_dimension_id not in requested_dimension_ids:
+                    requested_dimension_ids.append(category_dimension_id)
             selected_dimensions = []
-            for dim_id in request.drilldown:
+            for dim_id in requested_dimension_ids:
                 dimension = dimensions.get(dim_id)
                 if dimension is None:
                     raise DashboardDenied
                 selected_dimensions.append(dimension)
-            if tile.visualization_key == CHART_VISUALIZATION and not any(
-                item.field_id == request.chart_category_field_id for item in selected_dimensions
-            ):
-                raise DashboardDenied
             interaction_request = DashboardInteractionRequest(
                 widget_id=tile.tile_id, kpi_id=tile.kpi_id, kpi_version=tile.kpi_version,
                 semantic_model_id=model.model_id, semantic_model_revision=model.revision,
-                filters=request.filters, drilldown=request.drilldown, page_size=request.page_size, cursor=request.cursor,
+                filters=request.filters, drilldown=tuple(requested_dimension_ids), page_size=request.page_size, cursor=request.cursor,
             )
             interaction = await self._interactions.execute(
                 scope=scope,
@@ -561,7 +576,12 @@ class DashboardVisualizationService:
             page = interaction.page
             fields = []
             for dimension in selected_dimensions:
-                fields.append(FieldLabel(field_id=dimension.field_id, label_key=dimension.label_key))
+                fields.append(FieldLabel(
+                    field_id=dimension.field_id,
+                    label_key=dimension.label_key,
+                    dimension_id=dimension.dimension_id,
+                    dimension_type=dimension.data_type.kind,
+                ))
             fields.append(FieldLabel(field_id="dashboard_value", label_key=measure.label_key))
             expected_fields = tuple(item.field_id for item in fields)
             if tuple(page.columns) != expected_fields:
@@ -573,8 +593,13 @@ class DashboardVisualizationService:
             if tile.visualization_key == TABLE_VISUALIZATION:
                 render_request = TableRenderRequest(widget_id=tile.tile_id, kpi_id=tile.kpi_id, kpi_version=tile.kpi_version, label_key=definition.label_key, field_labels=tuple(fields), page=page)
             else:
-                category = next(item for item in fields if item.field_id == request.chart_category_field_id)
-                render_request = ChartRenderRequest(widget_id=tile.tile_id, kpi_id=tile.kpi_id, kpi_version=tile.kpi_version, label_key=definition.label_key, category_field_id=category.field_id, category_label_key=category.label_key, value_field_id="dashboard_value", value_label_key=measure.label_key, style=request.chart_style, page=page)
+                category = next(
+                    (item for item in fields if item.dimension_id == tile.chart_category_dimension_id),
+                    None,
+                )
+                if category is None or category.dimension_id is None:
+                    raise DashboardDenied
+                render_request = ChartRenderRequest(widget_id=tile.tile_id, kpi_id=tile.kpi_id, kpi_version=tile.kpi_version, label_key=definition.label_key, category_field_id=category.field_id, category_dimension_id=category.dimension_id, category_label_key=category.label_key, value_field_id="dashboard_value", value_label_key=measure.label_key, style=request.chart_style, page=page)
         else:
             raise VisualizationUnavailable
         rendered = self._registry.render(visualization_key=tile.visualization_key, request=render_request, cancellation=cancellation)

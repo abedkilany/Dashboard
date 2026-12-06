@@ -40,11 +40,9 @@ def test_export_request_cannot_supply_table_rows_or_lineage():
         )
 
 
-def test_chart_selection_uses_field_selector_not_page_identity():
-    request = DashboardVisualizationRequest(
-        widget_id="tile-a", chart_category_field_id="region-code"
-    )
-    assert request.chart_category_field_id == "region-code"
+def test_chart_selection_is_not_caller_supplied_field_identity():
+    request = DashboardVisualizationRequest(widget_id="tile-a")
+    assert not hasattr(request, "chart_category_field_id")
     assert not hasattr(request, "page")
 
 

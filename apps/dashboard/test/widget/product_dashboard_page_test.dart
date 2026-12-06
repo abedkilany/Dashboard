@@ -16,8 +16,19 @@ class RecordingDashboardGateway extends SyntheticDashboardScreenGateway
   bool get supportsRegionFilter => true;
 
   @override
-  Future<DashboardScreenSnapshot> loadDashboard({required String dashboardId}) =>
-      _fixture.loadDashboard(dashboardId: dashboardId);
+  Future<DashboardScreenSnapshot> loadDashboard({
+    required String dashboardId,
+    List<DashboardFilterSelection> filters = const [],
+    List<String> drilldown = const [],
+    int pageSize = 100,
+    String? cursor,
+  }) => _fixture.loadDashboard(
+        dashboardId: dashboardId,
+        filters: filters,
+        drilldown: drilldown,
+        pageSize: pageSize,
+        cursor: cursor,
+      );
 
   @override
   Future<DashboardScreenSnapshot> applyRegionFilter({required DashboardInteractionCommand command}) {
@@ -53,6 +64,11 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byType(DropdownButtonFormField<String?>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('North').last);
+    await tester.pumpAndSettle();
+
     await tester.tap(find.text('Apply filter'));
     await tester.pumpAndSettle();
     expect(gateway.interaction, isNotNull);
@@ -61,6 +77,10 @@ void main() {
     expect(gateway.interaction!.widgetId, 'tile.orders-table');
     expect(gateway.interaction!.kpiVersion, 3);
     expect(gateway.interaction!.pageSize, lessThanOrEqualTo(1000));
+    expect(gateway.interaction!.filters.single.dimensionId, 'dimension.region');
+    expect(gateway.interaction!.filters.single.valueType, 'text');
+    expect(gateway.interaction!.filters.single.value, 'region.north');
+    expect(gateway.interaction!.drilldown, isEmpty);
     expect(gateway.interaction!.toString(), isNot(contains('tenant')));
 
     await tester.tap(find.text('Request current page export'));
@@ -68,6 +88,9 @@ void main() {
     expect(gateway.export, isNotNull);
     expect(gateway.export!.expectedDashboardRevision, 1);
     expect(gateway.export!.widgetId, 'tile.orders-table');
+    expect(gateway.export!.filters.single.dimensionId, gateway.interaction!.filters.single.dimensionId);
+    expect(gateway.export!.filters.single.value, gateway.interaction!.filters.single.value);
+    expect(gateway.export!.pageSize, gateway.interaction!.pageSize);
   });
 
   testWidgets('screen supports Arabic RTL direction and keyboard traversal', (tester) async {

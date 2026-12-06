@@ -14,6 +14,10 @@ import '../widgets/dashboard_visualizations.dart';
 abstract interface class DashboardScreenGateway {
   Future<DashboardScreenSnapshot> loadDashboard({
     required String dashboardId,
+    List<DashboardFilterSelection> filters = const [],
+    List<String> drilldown = const [],
+    int pageSize = 100,
+    String? cursor,
   });
 
   Future<DashboardScreenSnapshot> applyRegionFilter({
@@ -31,7 +35,13 @@ class UnconfiguredDashboardScreenGateway implements DashboardScreenGateway {
   const UnconfiguredDashboardScreenGateway();
 
   @override
-  Future<DashboardScreenSnapshot> loadDashboard({required String dashboardId}) =>
+  Future<DashboardScreenSnapshot> loadDashboard({
+    required String dashboardId,
+    List<DashboardFilterSelection> filters = const [],
+    List<String> drilldown = const [],
+    int pageSize = 100,
+    String? cursor,
+  }) =>
       Future.error(const DashboardGatewayException('dashboardLoadUnavailable'));
 
   @override
@@ -68,7 +78,8 @@ class DashboardInteractionCommand {
     required this.kpiVersion,
     required this.semanticModelId,
     required this.semanticModelRevision,
-    required this.region,
+    this.filters = const [],
+    this.drilldown = const [],
     this.pageSize = 100,
     this.cursor,
   }) {
@@ -89,7 +100,8 @@ class DashboardInteractionCommand {
   final int kpiVersion;
   final String semanticModelId;
   final int semanticModelRevision;
-  final String? region;
+  final List<DashboardFilterSelection> filters;
+  final List<String> drilldown;
   final int pageSize;
   final String? cursor;
 }
@@ -101,6 +113,10 @@ class DashboardExportCommand {
     required this.widgetId,
     required this.kpiId,
     required this.kpiVersion,
+    this.filters = const [],
+    this.drilldown = const [],
+    this.pageSize = 100,
+    this.cursor,
   });
 
   final String dashboardId;
@@ -108,6 +124,33 @@ class DashboardExportCommand {
   final String widgetId;
   final String kpiId;
   final int kpiVersion;
+  final List<DashboardFilterSelection> filters;
+  final List<String> drilldown;
+  final int pageSize;
+  final String? cursor;
+}
+
+/// A typed, caller-selected filter. Dimension identifiers and scalar types
+/// come from the server's semantic projection; tenant identity stays server-side.
+class DashboardFilterSelection {
+  const DashboardFilterSelection({
+    required this.dimensionId,
+    required this.valueType,
+    required this.operator,
+    required this.value,
+  });
+
+  final String dimensionId;
+  final String valueType;
+  final String operator;
+  final Object? value;
+
+  Map<String, Object?> toJson() => {
+        'dimension_id': dimensionId,
+        'value_type': valueType,
+        'operator': operator,
+        'value': value,
+      };
 }
 
 class DashboardScreenTile {
@@ -116,6 +159,9 @@ class DashboardScreenTile {
     required this.visualizationKey,
     this.kpiId,
     this.kpiVersion,
+    this.chartCategoryDimensionId,
+    this.filterDimensionId,
+    this.drilldownDimensionIds = const [],
     required this.column,
     required this.row,
     required this.columnSpan,
@@ -126,6 +172,9 @@ class DashboardScreenTile {
   final String visualizationKey;
   final String? kpiId;
   final int? kpiVersion;
+  final String? chartCategoryDimensionId;
+  final String? filterDimensionId;
+  final List<String> drilldownDimensionIds;
   final int column;
   final int row;
   final int columnSpan;
@@ -152,6 +201,7 @@ class DashboardScreenLayout {
           (tile.kpiId == null) != (tile.kpiVersion == null) ||
           (tile.kpiId != null && tile.kpiId!.isEmpty) ||
           (tile.kpiVersion != null && tile.kpiVersion! < 1) ||
+          (tile.visualizationKey != 'chart' && tile.chartCategoryDimensionId != null) ||
           tile.column < 0 ||
           tile.row < 0 ||
           tile.columnSpan < 1 ||
@@ -222,10 +272,19 @@ class DashboardScreenSnapshot {
     List<DashboardChartWidgetData> charts = const [],
     List<DashboardTableWidgetData> tables = const [],
     required this.exportProvenance,
+    this.filters = const [],
+    this.drilldown = const [],
+    this.pageSize = 100,
+    this.cursor,
+    this.filterDimensionId,
+    this.filterValueType,
+    this.filterLabelKey,
     List<DashboardScreenProvenance> sourceProvenance = const [],
   })  : kpis = List.unmodifiable(kpis),
         charts = List.unmodifiable(charts),
         tables = List.unmodifiable(tables),
+        filters = List.unmodifiable(filters),
+        drilldown = List.unmodifiable(drilldown),
         sourceProvenance = List.unmodifiable(sourceProvenance) {
     final views = <String, String>{
       for (final kpi in kpis) kpi.widgetId: 'kpi',
@@ -269,6 +328,13 @@ class DashboardScreenSnapshot {
   final List<DashboardChartWidgetData> charts;
   final List<DashboardTableWidgetData> tables;
   final DashboardExportProvenance? exportProvenance;
+  final List<DashboardFilterSelection> filters;
+  final List<String> drilldown;
+  final int pageSize;
+  final String? cursor;
+  final String? filterDimensionId;
+  final String? filterValueType;
+  final String? filterLabelKey;
   final List<DashboardScreenProvenance> sourceProvenance;
 }
 
@@ -304,11 +370,17 @@ class SyntheticDashboardScreenGateway
   bool get supportsRegionFilter => true;
 
   @override
-  Future<DashboardScreenSnapshot> loadDashboard({required String dashboardId}) async {
+  Future<DashboardScreenSnapshot> loadDashboard({
+    required String dashboardId,
+    List<DashboardFilterSelection> filters = const [],
+    List<String> drilldown = const [],
+    int pageSize = 100,
+    String? cursor,
+  }) async {
     if (dashboardId != SyntheticDashboardScreenGateway.dashboardId) {
       throw StateError('Dashboard unavailable.');
     }
-    return _snapshot(region: null);
+    return _snapshot(region: null, filters: filters);
   }
 
   @override
@@ -322,10 +394,18 @@ class SyntheticDashboardScreenGateway
         command.widgetId != 'tile.orders-table' ||
         command.kpiId != 'kpi.orders' ||
         command.kpiVersion != 3 ||
-        (command.region != null && !_regions.contains(command.region))) {
+        command.filters.length > 1 ||
+        command.filters.any((filter) =>
+            filter.dimensionId != 'dimension.region' ||
+            filter.valueType != 'text' ||
+            filter.operator != 'eq' ||
+            !_regions.contains(filter.value))) {
       throw StateError('Dashboard interaction unavailable.');
     }
-    return _snapshot(region: command.region);
+    return _snapshot(
+      region: command.filters.isEmpty ? null : command.filters.single.value as String,
+      filters: command.filters,
+    );
   }
 
   @override
@@ -341,7 +421,10 @@ class SyntheticDashboardScreenGateway
     }
   }
 
-  static DashboardScreenSnapshot _snapshot({required String? region}) {
+  static DashboardScreenSnapshot _snapshot({
+    required String? region,
+    List<DashboardFilterSelection> filters = const [],
+  }) {
     final now = DateTime.utc(2026, 12, 6, 12);
     final visibleRegions = region == null ? _regions : <String>[region];
     final count = region == null
@@ -403,6 +486,7 @@ class SyntheticDashboardScreenGateway
       kpiVersion: 3,
       labelKey: 'dashboard.ordersTrend',
       categoryLabelKey: 'dashboard.month',
+      categoryDimensionId: 'dimension.month',
       valueLabelKey: 'dashboard.orders',
       style: DashboardChartStyle.bar,
       status: VisualizationResultStatus.partial,
@@ -452,7 +536,7 @@ class SyntheticDashboardScreenGateway
       issues: const ['source.incomplete'],
       provenance: provenance,
       columns: const [
-        DashboardTableColumn(fieldId: 'field.region', labelKey: 'dashboard.region'),
+        DashboardTableColumn(fieldId: 'field.region', labelKey: 'dashboard.region', dimensionId: 'dimension.region', dimensionType: 'text'),
         DashboardTableColumn(fieldId: 'field.orders', labelKey: 'dashboard.orders'),
       ],
       rows: [
@@ -488,8 +572,8 @@ class SyntheticDashboardScreenGateway
         tiles: const [
           DashboardScreenTile(tileId: 'tile.orders-kpi', visualizationKey: 'kpi', column: 0, row: 0, columnSpan: 1, rowSpan: 1),
           DashboardScreenTile(tileId: 'tile.average-kpi', visualizationKey: 'kpi', column: 1, row: 0, columnSpan: 1, rowSpan: 1),
-          DashboardScreenTile(tileId: 'tile.orders-chart', visualizationKey: 'chart', column: 0, row: 1, columnSpan: 2, rowSpan: 1),
-          DashboardScreenTile(tileId: 'tile.orders-table', visualizationKey: 'table', column: 0, row: 2, columnSpan: 2, rowSpan: 1),
+          DashboardScreenTile(tileId: 'tile.orders-chart', visualizationKey: 'chart', chartCategoryDimensionId: 'dimension.month', column: 0, row: 1, columnSpan: 2, rowSpan: 1),
+          DashboardScreenTile(tileId: 'tile.orders-table', visualizationKey: 'table', filterDimensionId: 'dimension.region', drilldownDimensionIds: const ['dimension.region'], column: 0, row: 2, columnSpan: 2, rowSpan: 1),
         ],
       ),
       semanticModelId: _modelId,
@@ -499,6 +583,10 @@ class SyntheticDashboardScreenGateway
       charts: [chart],
       tables: [table],
       exportProvenance: tableProvenance,
+      filters: filters,
+      filterDimensionId: 'dimension.region',
+      filterValueType: 'text',
+      filterLabelKey: 'dashboard.region',
     );
   }
 }
@@ -521,6 +609,7 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
   late Future<DashboardScreenSnapshot> _snapshotFuture;
   DashboardScreenSnapshot? _snapshot;
   String? _selectedRegion;
+  List<String>? _availableRegions;
   String? _messageKey;
   bool _busy = false;
 
@@ -537,6 +626,8 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.gateway != widget.gateway || oldWidget.dashboardId != widget.dashboardId) {
       _snapshot = null;
+      _availableRegions = null;
+      _selectedRegion = null;
       _snapshotFuture = widget.gateway.loadDashboard(
         dashboardId: widget.dashboardId,
       );
@@ -576,12 +667,14 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
               return const Center(child: CircularProgressIndicator());
             }
             _snapshot ??= state.data;
+            _availableRegions ??= state.data!.regions;
             return _buildDashboard(
               context,
               strings,
               resolver,
               formatters,
               _snapshot!,
+              _availableRegions ?? _snapshot!.regions,
             );
           },
         ),
@@ -595,6 +688,7 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
     VisualizationMessageResolver resolveMessage,
     DashboardLocaleFormatters formatters,
     DashboardScreenSnapshot snapshot,
+    List<String> availableRegions,
   ) {
     return FocusTraversalGroup(
       child: LayoutBuilder(
@@ -619,7 +713,7 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
                   if (widget.gateway is SyntheticDashboardScreenGateway)
                     Text(strings.dashboardSampleNotice),
                   const SizedBox(height: 20),
-                  _buildFilters(strings, snapshot),
+                  _buildFilters(strings, snapshot, availableRegions, resolveMessage),
                   const SizedBox(height: 20),
                   Wrap(
                     spacing: 12,
@@ -683,11 +777,15 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
         _ => const SizedBox.shrink(),
       };
 
-  Widget _buildFilters(AppLocalizations strings, DashboardScreenSnapshot snapshot) {
-    final gateway = widget.gateway;
-    final canFilter = gateway is DashboardRegionFilterCapability &&
-        gateway.supportsRegionFilter &&
-        snapshot.tables.length == 1 &&
+  Widget _buildFilters(
+    AppLocalizations strings,
+    DashboardScreenSnapshot snapshot,
+    List<String> availableRegions,
+    VisualizationMessageResolver resolveMessage,
+  ) {
+    final canFilter = snapshot.filterDimensionId != null &&
+        snapshot.filterValueType != null &&
+        availableRegions.isNotEmpty &&
         snapshot.semanticModelId != null &&
         snapshot.semanticModelRevision != null;
     final canExport = snapshot.tables.length == 1;
@@ -697,17 +795,34 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(strings.dashboardFilterHeading, style: Theme.of(context).textTheme.titleMedium),
+            Text(
+              snapshot.filterLabelKey == null
+                  ? strings.dashboardFilterHeading
+                  : resolveMessage(snapshot.filterLabelKey!),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             const SizedBox(height: 8),
             DropdownButtonFormField<String?>(
               value: _selectedRegion,
-              decoration: InputDecoration(labelText: strings.dashboardRegion),
+              decoration: InputDecoration(
+                labelText: snapshot.filterLabelKey == null
+                    ? strings.dashboardRegion
+                    : resolveMessage(snapshot.filterLabelKey!),
+              ),
               items: [
                 DropdownMenuItem<String?>(value: null, child: Text(strings.dashboardAllRegions)),
-                for (final region in snapshot.regions)
+                for (final region in availableRegions)
                   DropdownMenuItem<String?>(
                     value: region,
-                    child: Text(region == 'region.north' ? strings.dashboardNorth : strings.dashboardSouth),
+                    child: Text(
+                      widget.gateway is SyntheticDashboardScreenGateway
+                          ? switch (region) {
+                              'region.north' => strings.dashboardNorth,
+                              'region.south' => strings.dashboardSouth,
+                              _ => region,
+                            }
+                          : region,
+                    ),
                   ),
               ],
               onChanged: _busy || !canFilter
@@ -771,8 +886,19 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
           kpiVersion: currentTable.kpiVersion,
           semanticModelId: modelId,
           semanticModelRevision: modelRevision,
-          region: _selectedRegion,
+          filters: _selectedRegion == null
+              ? const []
+              : [
+                  DashboardFilterSelection(
+                    dimensionId: current.filterDimensionId!,
+                    valueType: current.filterValueType!,
+                    operator: 'eq',
+                    value: _selectedRegion!,
+                  ),
+                ],
+          drilldown: current.drilldown,
           pageSize: 100,
+          cursor: current.cursor,
         ),
       );
       if (!mounted) return;
@@ -805,6 +931,10 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
           widgetId: currentTable.widgetId,
           kpiId: currentTable.kpiId,
           kpiVersion: currentTable.kpiVersion,
+          filters: current.filters,
+          drilldown: current.drilldown,
+          pageSize: current.pageSize,
+          cursor: current.cursor,
         ),
       );
       if (!mounted) return;

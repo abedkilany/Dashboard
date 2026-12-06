@@ -215,6 +215,7 @@ class DashboardChartWidgetData {
     required this.kpiVersion,
     required this.labelKey,
     required this.categoryLabelKey,
+    this.categoryDimensionId,
     required this.valueLabelKey,
     required this.style,
     required this.status,
@@ -234,6 +235,7 @@ class DashboardChartWidgetData {
   final int kpiVersion;
   final String labelKey;
   final String categoryLabelKey;
+  final String? categoryDimensionId;
   final String valueLabelKey;
   final DashboardChartStyle style;
   final VisualizationResultStatus status;
@@ -244,10 +246,17 @@ class DashboardChartWidgetData {
 }
 
 class DashboardTableColumn {
-  const DashboardTableColumn({required this.fieldId, required this.labelKey});
+  const DashboardTableColumn({
+    required this.fieldId,
+    required this.labelKey,
+    this.dimensionId,
+    this.dimensionType,
+  });
 
   final String fieldId;
   final String labelKey;
+  final String? dimensionId;
+  final String? dimensionType;
 }
 
 class DashboardTableRow {

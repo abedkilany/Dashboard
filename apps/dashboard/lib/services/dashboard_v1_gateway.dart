@@ -79,6 +79,10 @@ class DashboardV1Gateway
   @override
   Future<DashboardScreenSnapshot> loadDashboard({
     required String dashboardId,
+    List<DashboardFilterSelection> filters = const [],
+    List<String> drilldown = const [],
+    int pageSize = 100,
+    String? cursor,
   }) async {
     try {
       await sessionPolicy.requireAuthenticatedSession();
@@ -89,7 +93,13 @@ class DashboardV1Gateway
       if (record.layout.dashboardId != dashboardId) {
         throw const FormatException('Dashboard response identity mismatch.');
       }
-      return await _loadSnapshot(record);
+      return await _loadSnapshot(
+        record,
+        filters: filters,
+        drilldown: drilldown,
+        pageSize: pageSize,
+        cursor: cursor,
+      );
     } on DashboardGatewayException {
       rethrow;
     } catch (_) {
@@ -98,8 +108,12 @@ class DashboardV1Gateway
   }
 
   Future<DashboardScreenSnapshot> _loadSnapshot(
-    DashboardV1LayoutRecord record,
-  ) async {
+    DashboardV1LayoutRecord record, {
+    List<DashboardFilterSelection> filters = const [],
+    List<String> drilldown = const [],
+    int pageSize = 100,
+    String? cursor,
+  }) async {
     final kpis = <DashboardKpiWidgetData>[];
     final charts = <DashboardChartWidgetData>[];
     final tables = <DashboardTableWidgetData>[];
@@ -108,10 +122,18 @@ class DashboardV1Gateway
     int? semanticModelRevision;
 
     for (final tile in record.layout.tiles) {
+      if (tile.visualizationKey == 'chart' && tile.chartCategoryDimensionId == null) {
+        charts.add(_unavailableChart(tile));
+        continue;
+      }
       final request = DashboardV1VisualizationRequest(
         dashboardId: record.layout.dashboardId,
         widgetId: tile.tileId,
         expectedDashboardRevision: record.revision,
+        filters: filters,
+        drilldown: drilldown,
+        pageSize: pageSize,
+        cursor: cursor,
       );
       await sessionPolicy.requireAuthenticatedSession();
       final response = await _transport.postJson(
@@ -129,6 +151,11 @@ class DashboardV1Gateway
           visualization.kpiId != tile.kpiId ||
           visualization.kpiVersion != tile.kpiVersion) {
         throw const FormatException('Visualization revision or widget binding mismatch.');
+      }
+      if (tile.visualizationKey == 'chart' &&
+          tile.chartCategoryDimensionId != null &&
+          visualization.view['category_dimension_id'] != tile.chartCategoryDimensionId) {
+        throw const FormatException('Chart category does not match the saved dimension binding.');
       }
       if (semanticModelId != null &&
           (semanticModelId != visualization.semanticModelId ||
@@ -159,16 +186,44 @@ class DashboardV1Gateway
     final exportProvenance = tables.length == 1 && modelId != null && modelRevision != null
         ? _exportProvenance(record, tables.single, modelId, modelRevision)
         : null;
+    final tableTile = record.layout.tiles.where((tile) =>
+        tile.visualizationKey == 'table' && tile.filterDimensionId != null);
+    DashboardTableColumn? filterColumn;
+    if (tables.length == 1 && tableTile.length == 1) {
+      for (final column in tables.single.columns) {
+        if (column.dimensionId == tableTile.single.filterDimensionId) {
+          filterColumn = column;
+          break;
+        }
+      }
+    }
+    final filterRegions = <String>{};
+    if (filterColumn != null) {
+      final index = tables.single.columns.indexOf(filterColumn);
+      for (final row in tables.single.rows) {
+        final cell = row.cells[index];
+        if (cell.state == VisualizationValueState.value && cell.value is String) {
+          filterRegions.add(cell.value! as String);
+        }
+      }
+    }
     return DashboardScreenSnapshot(
       layout: record.layout,
       semanticModelId: modelId,
       semanticModelRevision: modelRevision,
-      regions: const [],
+      regions: List.unmodifiable(filterRegions),
       kpis: List.unmodifiable(kpis),
       charts: List.unmodifiable(charts),
       tables: List.unmodifiable(tables),
       exportProvenance: exportProvenance,
       sourceProvenance: sourceProvenance,
+      filters: filters,
+      drilldown: drilldown,
+      pageSize: pageSize,
+      cursor: cursor,
+      filterDimensionId: filterColumn?.dimensionId,
+      filterValueType: filterColumn?.dimensionType,
+      filterLabelKey: filterColumn?.labelKey,
     );
   }
 
@@ -176,9 +231,6 @@ class DashboardV1Gateway
   Future<DashboardScreenSnapshot> applyRegionFilter({
     required DashboardInteractionCommand command,
   }) async {
-    if (command.region != null) {
-      throw const DashboardGatewayException('dashboardInteractionUnavailable');
-    }
     try {
       final request = DashboardV1InteractionRequest.fromCommand(command);
       await sessionPolicy.requireAuthenticatedSession();
@@ -192,7 +244,13 @@ class DashboardV1Gateway
           result['semantic_model_revision'] != command.semanticModelRevision) {
         throw const FormatException('Interaction result binding mismatch.');
       }
-      final updated = await loadDashboard(dashboardId: command.dashboardId);
+      final updated = await loadDashboard(
+        dashboardId: command.dashboardId,
+        filters: command.filters,
+        drilldown: command.drilldown,
+        pageSize: command.pageSize,
+        cursor: command.cursor,
+      );
       if (updated.dashboardRevision != command.expectedDashboardRevision) {
         throw const DashboardGatewayException('dashboardInteractionUnavailable', statusCode: 409);
       }
@@ -231,6 +289,28 @@ class DashboardV1Gateway
       throw const DashboardGatewayException('dashboardExportUnavailable');
     }
   }
+}
+
+DashboardChartWidgetData _unavailableChart(DashboardScreenTile tile) {
+  final kpiId = tile.kpiId;
+  final kpiVersion = tile.kpiVersion;
+  if (kpiId == null || kpiVersion == null) {
+    throw const FormatException('Chart tile has no saved KPI binding.');
+  }
+  return DashboardChartWidgetData(
+    widgetId: tile.tileId,
+    kpiId: kpiId,
+    kpiVersion: kpiVersion,
+    labelKey: 'dashboardInteractionUnavailable',
+    categoryLabelKey: 'dashboardInteractionUnavailable',
+    valueLabelKey: 'dashboardInteractionUnavailable',
+    categoryDimensionId: null,
+    style: DashboardChartStyle.bar,
+    status: VisualizationResultStatus.unavailable,
+    points: const [],
+    issues: const ['dashboardInteractionUnavailable'],
+    provenance: const DashboardVisualizationProvenance(),
+  );
 }
 
 DashboardKpiWidgetData _mapKpi(DashboardV1VisualizationResponse response) {
@@ -288,6 +368,7 @@ DashboardChartWidgetData _mapChart(DashboardV1VisualizationResponse response) {
     kpiVersion: response.kpiVersion,
     labelKey: _string(view, 'label_key'),
     categoryLabelKey: _string(view, 'category_label_key'),
+    categoryDimensionId: _string(view, 'category_dimension_id'),
     valueLabelKey: _string(view, 'value_label_key'),
     style: switch (_string(view, 'style')) {
       'bar' => DashboardChartStyle.bar,
@@ -309,6 +390,8 @@ DashboardTableWidgetData _mapTable(DashboardV1VisualizationResponse response) {
     return DashboardTableColumn(
       fieldId: _string(column, 'field_id'),
       labelKey: _string(column, 'label_key'),
+      dimensionId: _nullableString(column['dimension_id']),
+      dimensionType: _nullableString(column['dimension_type']),
     );
   }).toList(growable: false);
   final rows = _list(view, 'rows').map((item) {

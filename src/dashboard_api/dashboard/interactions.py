@@ -535,6 +535,11 @@ class DashboardInteractionService:
 
         filters: list[FieldComparison] = []
         used_dimensions: set[str] = set()
+        if any(
+            item.dimension_id != tile.filter_dimension_id
+            for item in request.filters
+        ):
+            raise DashboardInteractionDenied
         for source in (*definition.filters, *request.filters):
             dimension_entry = dimensions.get(source.dimension_id)
             if dimension_entry is None:
@@ -557,6 +562,11 @@ class DashboardInteractionService:
             )
 
         group_by: list[str] = []
+        allowed_drilldown = set(tile.drilldown_dimension_ids)
+        if tile.chart_category_dimension_id is not None:
+            allowed_drilldown.add(tile.chart_category_dimension_id)
+        if any(item not in allowed_drilldown for item in request.drilldown):
+            raise DashboardInteractionDenied
         for dimension_id in request.drilldown:
             dimension_entry = dimensions.get(dimension_id)
             if dimension_entry is None or dimension_entry[1] not in connected_entities:

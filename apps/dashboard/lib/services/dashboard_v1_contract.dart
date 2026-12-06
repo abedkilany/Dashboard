@@ -11,7 +11,8 @@ class DashboardV1InteractionRequest {
     required this.kpiVersion,
     required this.semanticModelId,
     required this.semanticModelRevision,
-    required this.region,
+    required this.filters,
+    required this.drilldown,
     required this.pageSize,
     required this.cursor,
   });
@@ -19,11 +20,6 @@ class DashboardV1InteractionRequest {
   factory DashboardV1InteractionRequest.fromCommand(
     DashboardInteractionCommand command,
   ) {
-    if (command.region != null) {
-      throw StateError(
-        'A region filter requires an explicit semantic dimension mapping.',
-      );
-    }
     return DashboardV1InteractionRequest(
         dashboardId: command.dashboardId,
         expectedDashboardRevision: command.expectedDashboardRevision,
@@ -32,7 +28,8 @@ class DashboardV1InteractionRequest {
         kpiVersion: command.kpiVersion,
         semanticModelId: command.semanticModelId,
         semanticModelRevision: command.semanticModelRevision,
-        region: command.region,
+        filters: command.filters,
+        drilldown: command.drilldown,
         pageSize: command.pageSize,
         cursor: command.cursor,
       );
@@ -45,7 +42,8 @@ class DashboardV1InteractionRequest {
   final int kpiVersion;
   final String semanticModelId;
   final int semanticModelRevision;
-  final String? region;
+  final List<DashboardFilterSelection> filters;
+  final List<String> drilldown;
   final int pageSize;
   final String? cursor;
 
@@ -60,8 +58,8 @@ class DashboardV1InteractionRequest {
           'kpi_version': kpiVersion,
           'semantic_model_id': semanticModelId,
           'semantic_model_revision': semanticModelRevision,
-          'filters': const <Object?>[],
-          'drilldown': const <String>[],
+          'filters': filters.map((item) => item.toJson()).toList(growable: false),
+          'drilldown': drilldown,
           'page_size': pageSize,
           'cursor': cursor,
         },
@@ -75,6 +73,10 @@ class DashboardV1ExportRequest {
     required this.widgetId,
     required this.kpiId,
     required this.kpiVersion,
+    required this.filters,
+    required this.drilldown,
+    required this.pageSize,
+    required this.cursor,
   });
 
   factory DashboardV1ExportRequest.fromCommand(DashboardExportCommand command) =>
@@ -84,6 +86,10 @@ class DashboardV1ExportRequest {
         widgetId: command.widgetId,
         kpiId: command.kpiId,
         kpiVersion: command.kpiVersion,
+        filters: command.filters,
+        drilldown: command.drilldown,
+        pageSize: command.pageSize,
+        cursor: command.cursor,
       );
 
   final String dashboardId;
@@ -91,6 +97,10 @@ class DashboardV1ExportRequest {
   final String widgetId;
   final String kpiId;
   final int kpiVersion;
+  final List<DashboardFilterSelection> filters;
+  final List<String> drilldown;
+  final int pageSize;
+  final String? cursor;
 
   String get endpoint =>
       '/api/v1/dashboards/${Uri.encodeComponent(dashboardId)}/exports';
@@ -101,10 +111,10 @@ class DashboardV1ExportRequest {
         'expected_revision': expectedDashboardRevision,
         'request': {
           'widget_id': widgetId,
-          'filters': const <Object?>[],
-          'drilldown': const <String>[],
-          'page_size': 100,
-          'cursor': null,
+          'filters': filters.map((item) => item.toJson()).toList(growable: false),
+          'drilldown': drilldown,
+          'page_size': pageSize,
+          'cursor': cursor,
         },
       };
 }
@@ -114,11 +124,19 @@ class DashboardV1VisualizationRequest {
     required this.dashboardId,
     required this.widgetId,
     required this.expectedDashboardRevision,
+    this.filters = const [],
+    this.drilldown = const [],
+    this.pageSize = 100,
+    this.cursor,
   });
 
   final String dashboardId;
   final String widgetId;
   final int expectedDashboardRevision;
+  final List<DashboardFilterSelection> filters;
+  final List<String> drilldown;
+  final int pageSize;
+  final String? cursor;
 
   String get endpoint =>
       '/api/v1/dashboards/${Uri.encodeComponent(dashboardId)}/visualizations';
@@ -129,10 +147,10 @@ class DashboardV1VisualizationRequest {
 
   Map<String, Object?> toJson() => {
         'widget_id': widgetId,
-        'filters': const <Object?>[],
-        'drilldown': const <String>[],
-        'page_size': 100,
-        'cursor': null,
+        'filters': filters.map((item) => item.toJson()).toList(growable: false),
+        'drilldown': drilldown,
+        'page_size': pageSize,
+        'cursor': cursor,
       };
 }
 
@@ -303,6 +321,14 @@ class DashboardV1LayoutRecord {
           rawTile['kpi_id'] is! String ||
           rawTile['kpi_version'] is! int ||
           rawTile['visualization_key'] is! String ||
+          (rawTile.containsKey('chart_category_dimension_id') &&
+              rawTile['chart_category_dimension_id'] != null &&
+              rawTile['chart_category_dimension_id'] is! String) ||
+          (rawTile.containsKey('filter_dimension_id') &&
+              rawTile['filter_dimension_id'] != null &&
+              rawTile['filter_dimension_id'] is! String) ||
+          (rawTile.containsKey('drilldown_dimension_ids') &&
+              rawTile['drilldown_dimension_ids'] is! List<Object?>) ||
           rawTile['placement'] is! Map<String, Object?>) {
         throw const FormatException('Invalid dashboard tile.');
       }
@@ -317,6 +343,16 @@ class DashboardV1LayoutRecord {
       tiles.add(DashboardScreenTile(
         tileId: rawTile['tile_id'] as String,
         visualizationKey: rawTile['visualization_key'] as String,
+        chartCategoryDimensionId: rawTile['chart_category_dimension_id'] as String?,
+        filterDimensionId: rawTile['filter_dimension_id'] as String?,
+        drilldownDimensionIds: rawTile['drilldown_dimension_ids'] is List<Object?>
+            ? List<String>.unmodifiable(
+                (rawTile['drilldown_dimension_ids'] as List<Object?>).map((item) {
+                  if (item is! String) throw const FormatException('Invalid drilldown binding.');
+                  return item;
+                }),
+              )
+            : const [],
         kpiId: rawTile['kpi_id'] as String,
         kpiVersion: rawTile['kpi_version'] as int,
         column: column,

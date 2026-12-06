@@ -157,7 +157,17 @@ void main() {
       kpiVersion: 3,
       semanticModelId: 'model.sales',
       semanticModelRevision: 4,
-      region: null,
+      filters: const [
+        DashboardFilterSelection(
+          dimensionId: 'dimension.region',
+          valueType: 'text',
+          operator: 'eq',
+          value: 'synthetic-west',
+        ),
+      ],
+      drilldown: const ['dimension.region'],
+      pageSize: 25,
+      cursor: 'cursor.synthetic',
     );
     final mapped = DashboardV1InteractionRequest.fromCommand(command).toJson();
     final interactionRequest = DashboardV1InteractionRequest.fromCommand(command);
@@ -179,17 +189,35 @@ void main() {
         widgetId: 'tile.orders-table',
         kpiId: 'kpi.orders',
         kpiVersion: 3,
+        filters: [
+          DashboardFilterSelection(
+            dimensionId: 'dimension.region',
+            valueType: 'text',
+            operator: 'eq',
+            value: 'synthetic-west',
+          ),
+        ],
+        drilldown: ['dimension.region'],
+        pageSize: 25,
+        cursor: 'cursor.synthetic',
       ),
     );
     final export = exportRequest.toJson();
     expect(exportRequest.endpoint, '/api/v1/dashboards/dashboard.orders/exports');
     expect(exportRequest.format, 'json');
     expect(export['expected_revision'], 7);
+    final exportContext = export['request'] as Map<String, Object?>;
+    expect(exportContext['filters'], [
+      {'dimension_id': 'dimension.region', 'value_type': 'text', 'operator': 'eq', 'value': 'synthetic-west'},
+    ]);
+    expect(exportContext['drilldown'], ['dimension.region']);
+    expect(exportContext['page_size'], 25);
+    expect(exportContext['cursor'], 'cursor.synthetic');
     expect(export.keys, isNot(contains('tenant_id')));
     expect(export.keys, isNot(contains('secret')));
   });
 
-  test('region mapping fails closed without a semantic dimension binding', () {
+  test('typed filter mapping preserves server dimension and paging context', () {
     final command = DashboardInteractionCommand(
       dashboardId: 'dashboard.orders',
       expectedDashboardRevision: 7,
@@ -198,12 +226,25 @@ void main() {
       kpiVersion: 3,
       semanticModelId: 'model.sales',
       semanticModelRevision: 4,
-      region: 'region.north',
+      filters: const [
+        DashboardFilterSelection(
+          dimensionId: 'dimension.region',
+          valueType: 'text',
+          operator: 'eq',
+          value: 'region.north',
+        ),
+      ],
+      drilldown: const ['dimension.region'],
+      pageSize: 25,
+      cursor: 'cursor.synthetic',
     );
-    expect(
-      () => DashboardV1InteractionRequest.fromCommand(command),
-      throwsA(isA<StateError>()),
-    );
+    final request = DashboardV1InteractionRequest.fromCommand(command).toJson()['request'] as Map<String, Object?>;
+    expect(request['filters'], [
+      {'dimension_id': 'dimension.region', 'value_type': 'text', 'operator': 'eq', 'value': 'region.north'},
+    ]);
+    expect(request['drilldown'], ['dimension.region']);
+    expect(request['page_size'], 25);
+    expect(request['cursor'], 'cursor.synthetic');
   });
 
   testWidgets('application keeps generated Arabic localization and RTL direction', (tester) async {
@@ -243,6 +284,60 @@ void main() {
     expect(transport.visualizationRequests.every((item) =>
         !item.body.containsKey('tenant_id') && !item.body.containsKey('secret')), isTrue);
     expect(policy.calls, 4);
+    expect(snapshot.charts.single.categoryDimensionId, 'dimension.month');
+    expect(snapshot.filterDimensionId, 'dimension.region');
+  });
+
+  test('server gateway preserves exact filter, drilldown, revision and page cursor context', () async {
+    final transport = _DashboardTransport();
+    final gateway = DashboardV1Gateway(
+      transport: transport,
+      sessionPolicy: _DashboardSession(),
+      exportSink: _DashboardSink(),
+    );
+    const filters = [
+      DashboardFilterSelection(
+        dimensionId: 'dimension.region',
+        valueType: 'text',
+        operator: 'eq',
+        value: 'synthetic-west',
+      ),
+    ];
+    final snapshot = await gateway.loadDashboard(
+      dashboardId: 'dashboard.orders',
+      filters: filters,
+      drilldown: const ['dimension.region'],
+      pageSize: 23,
+      cursor: 'cursor.page.synthetic',
+    );
+    expect(snapshot.dashboardRevision, 7);
+    for (final request in transport.visualizationRequests) {
+      expect(request.queryParameters['expected_revision'], '7');
+      expect(request.body['filters'], [
+        {'dimension_id': 'dimension.region', 'value_type': 'text', 'operator': 'eq', 'value': 'synthetic-west'},
+      ]);
+      expect(request.body['drilldown'], ['dimension.region']);
+      expect(request.body['page_size'], 23);
+      expect(request.body['cursor'], 'cursor.page.synthetic');
+    }
+    await gateway.requestCurrentPageExport(
+      command: DashboardExportCommand(
+        dashboardId: snapshot.dashboardId,
+        expectedDashboardRevision: snapshot.dashboardRevision,
+        widgetId: snapshot.tables.single.widgetId,
+        kpiId: snapshot.tables.single.kpiId,
+        kpiVersion: snapshot.tables.single.kpiVersion,
+        filters: snapshot.filters,
+        drilldown: snapshot.drilldown,
+        pageSize: snapshot.pageSize,
+        cursor: snapshot.cursor,
+      ),
+    );
+    final exportRequest = transport.binaryRequests.single.body['request'] as Map<String, Object?>;
+    expect(exportRequest['filters'], filters.map((item) => item.toJson()).toList());
+    expect(exportRequest['drilldown'], ['dimension.region']);
+    expect(exportRequest['page_size'], 23);
+    expect(exportRequest['cursor'], 'cursor.page.synthetic');
   });
 
   test('server gateway accepts an API-valid empty layout', () async {
@@ -282,6 +377,25 @@ void main() {
     expect(snapshot.charts, isEmpty);
     expect(snapshot.tables, isEmpty);
     expect(snapshot.exportProvenance, isNull);
+  });
+
+  test('legacy unbound chart remains readable as unavailable while other tiles load', () async {
+    final legacyChart = Map<String, Object?>.from(
+      _tile('tile.legacy-chart', 'chart', 0),
+    )..remove('chart_category_dimension_id');
+    final gateway = DashboardV1Gateway(
+      transport: _DashboardTransport(
+        layoutRecord: _layoutFor([legacyChart]),
+        visualizationRecords: const <String, Map<String, Object?>>{},
+      ),
+      sessionPolicy: _DashboardSession(),
+      exportSink: _DashboardSink(),
+    );
+
+    final snapshot = await gateway.loadDashboard(dashboardId: 'dashboard.orders');
+
+    expect(snapshot.charts.single.status, VisualizationResultStatus.unavailable);
+    expect(snapshot.charts.single.categoryDimensionId, isNull);
   });
 
   test('server gateway preserves multiple chart and table tiles in a mixed layout', () async {
@@ -485,6 +599,7 @@ class _DashboardTransport implements DashboardV1Transport {
   final Map<String, Object?> layoutRecord;
   final Map<String, Map<String, Object?>> visualizationRecords;
   final visualizationRequests = <({String path, Map<String, Object?> body, Map<String, String> queryParameters})>[];
+  final binaryRequests = <({String path, Map<String, Object?> body, Map<String, String> queryParameters})>[];
 
   @override
   Future<DashboardJsonResponse> getJson(String path) async => DashboardJsonResponse(
@@ -524,8 +639,9 @@ class _DashboardTransport implements DashboardV1Transport {
     String path, {
     required Map<String, Object?> body,
     Map<String, String> queryParameters = const {},
-  }) async =>
-      DashboardBinaryResponse(
+  }) async {
+    binaryRequests.add((path: path, body: body, queryParameters: queryParameters));
+    return DashboardBinaryResponse(
         statusCode: binaryStatus,
         bytes: Uint8List.fromList([65, 44, 66]),
         headers: const {
@@ -533,6 +649,7 @@ class _DashboardTransport implements DashboardV1Transport {
           'content-type': 'text/csv',
         },
       );
+  }
 }
 
 Map<String, Object?> _tile(String tileId, String visualizationKey, int column) => {
@@ -540,6 +657,10 @@ Map<String, Object?> _tile(String tileId, String visualizationKey, int column) =
       'kpi_id': 'kpi.orders',
       'kpi_version': 3,
       'visualization_key': visualizationKey,
+      if (visualizationKey == 'chart') 'chart_category_dimension_id': 'dimension.month',
+      if (visualizationKey == 'chart' || visualizationKey == 'table') 'filter_dimension_id': 'dimension.region',
+      if (visualizationKey == 'chart') 'drilldown_dimension_ids': ['dimension.region', 'dimension.month'],
+      if (visualizationKey == 'table') 'drilldown_dimension_ids': ['dimension.region'],
       'placement': {
         'column': column,
         'row': 0,
@@ -594,6 +715,9 @@ const _layoutRecord = <String, Object?>{
         'kpi_id': 'kpi.orders',
         'kpi_version': 3,
         'visualization_key': 'chart',
+        'chart_category_dimension_id': 'dimension.month',
+        'filter_dimension_id': 'dimension.region',
+        'drilldown_dimension_ids': ['dimension.region', 'dimension.month'],
         'placement': {'column': 1, 'row': 0, 'column_span': 1, 'row_span': 1},
       },
       {
@@ -601,6 +725,8 @@ const _layoutRecord = <String, Object?>{
         'kpi_id': 'kpi.orders',
         'kpi_version': 3,
         'visualization_key': 'table',
+        'filter_dimension_id': 'dimension.region',
+        'drilldown_dimension_ids': ['dimension.region'],
         'placement': {'column': 2, 'row': 0, 'column_span': 1, 'row_span': 1},
       },
     ],
@@ -651,6 +777,7 @@ final _visualizations = <String, Map<String, Object?>>{
       'category_label_key': 'dashboard.month',
       'value_label_key': 'dashboard.orders',
       'category_field_id': 'field.month',
+      'category_dimension_id': 'dimension.month',
       'value_field_id': 'field.orders',
       'style': 'bar',
       'dataset_id': 'dataset.sales',
@@ -693,11 +820,15 @@ final _visualizations = <String, Map<String, Object?>>{
       'issues': <Object?>[],
       'as_of': '2026-12-06T12:00:00Z',
       'next_cursor': null,
-      'columns': [{'field_id': 'field.orders', 'label_key': 'dashboard.orders'}],
+      'columns': [
+        {'field_id': 'field.region', 'label_key': 'dashboard.region', 'dimension_id': 'dimension.region', 'dimension_type': 'text'},
+        {'field_id': 'field.orders', 'label_key': 'dashboard.orders', 'dimension_id': null, 'dimension_type': null},
+      ],
       'rows': [
         {
           'row_id': 'row.1',
           'cells': [
+            {'state': 'value', 'value': {r'$scalar': 'text', 'value': 'synthetic-west'}, 'issue': null, 'observed_at': null},
             {'state': 'value', 'value': {r'$scalar': 'integer', 'value': 4}, 'issue': null, 'observed_at': null},
           ],
         },
