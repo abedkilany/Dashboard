@@ -1,11 +1,13 @@
 # W06 Dashboard Builder — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T01:06:11Z`.
+Checkpoint timestamp: `2026-12-06T01:12:21Z`.
+Manager status: W06 active; P07-T03-L01 reviewed/integrated; P06-T01-L01 returned for a bounded persistence completion; remaining leaves wait on dependencies.
 
 ## Mission and baseline
 
 - Mission: W06 — Dashboard Builder, tracking issue [#70](https://github.com/abedkilany/Dashboard/issues/70).
-- Stacked integration PR: to be opened against `integration/w05-semantic-kpis`; do not merge to `main`.
+- Stacked integration PR: [#71](https://github.com/abedkilany/Dashboard/pull/71), targeting `integration/w05-semantic-kpis`; do not merge to `main`.
+- Current integrated code head: `679ad4a5acdbb1831e4150a432fc314db52c1280` (P07-T03-L01 source delivery; checkpoint docs may advance the branch independently).
 - Scope: approved `DASHBOARD-DEV-v1`, seven authorized leaves, 145 total points; criteria and weights are frozen.
 - Frozen base: `integration/w05-semantic-kpis` at `dd1b8ac3306a3ed6baff39a1d29827ea0954d9aa`.
 - Integration branch: `integration/w06-dashboard-builder`, created at the exact frozen base.
@@ -16,31 +18,31 @@ Checkpoint timestamp: `2026-12-06T01:06:11Z`.
 
 | Leaf | Points | Deliverable | Dependency / initial state |
 |---|---:|---|---|
-| P07-T03-L01 | 20 | Secret references, auditability, safe logs/errors and threat review | P01 security/authorization and P02 secret-reference foundations reviewed; assigned to `integration_foundation` |
-| P06-T01-L01 | 20 | Reusable dashboard composition, persistence and versioned layout contract | Reviewed P05 semantic/KPI APIs and P01-T03 frontend foundation; assigned to `progress_dashboard` |
+| P07-T03-L01 | 20 | Secret references, auditability, safe logs/errors and threat review | Reviewed and integrated at `679ad4a5acdbb1831e4150a432fc314db52c1280` (`integration_foundation`) |
+| P06-T01-L01 | 20 | Reusable dashboard composition, persistence and versioned layout contract | Initial delivery `6b50646c6bdb4951b8bdcf2e04d0f9c68268bbf3` returned: storage port/fake only, no concrete metadata persistence model/adapter; follow-up underway |
 | P06-T02-L01 | 25 | Extensible visualization registry and chart/KPI/table rendering | Wait for manager review of P06-T01-L01 |
 | P06-T03-L01 | 20 | Bounded filters, drill-down and interactions | Wait for P06-T02-L01 contract review |
 | P06-T04-L01 | 20 | Accessibility, English-first localization, RTL/LTR and locale formatting | Wait for reviewed dashboard/widget contracts |
 | P06-T05-L01 | 20 | Safe exports, metadata and provenance display | Wait for reviewed dashboard/query result contracts |
 | P06-T06-L01 | 20 | Synthetic UI/API and accessibility test specifications | Wait for reviewed P06-T01-L01 through P06-T05-L01 |
 
-P07-T03-L01 and P06-T01-L01 began in parallel after source prerequisite review. Later tasks will be scheduled only when their respective hard dependencies have been reviewed. No task gets duplicate credit; P07-T03 is new credit, and W05 credit is frozen.
+P07-T03-L01 and P06-T01-L01 began in parallel after source prerequisite review. P07-T03-L01 is independently reviewed and integrated for 20/145 W06 points; expected project candidate is 650/1,000 after central reconciliation. P06-T01-L01 remains delivered-unreviewed pending the bounded persistence follow-up. Later tasks will be scheduled only when their respective hard dependencies have been reviewed. No task gets duplicate credit; P07-T03 is new credit, and W05 credit is frozen.
 
 ## Worker and model ledger
 
 | Worker role | Assignment/status | Worktree and branch | Model/runtime evidence |
 |---|---|---|---|
-| `integration_foundation` | P07-T03-L01 assigned; fresh launch requested | `/workspace/Dashboard-W06-P07-T03`, `task/w06-p07-t03-secret-audit` | `gpt-6-luna` explicitly requested in spawn call; launch created; model identity/acceptance evidence not exposed; `RUNTIME_UNVERIFIED` |
-| `progress_dashboard` | P06-T01-L01 assigned; fresh launch requested | `/workspace/Dashboard-W06-P06-T01`, `task/w06-p06-t01-layout` | `gpt-6-luna` explicitly requested in spawn call; launch created; model identity/acceptance evidence not exposed; `RUNTIME_UNVERIFIED` |
+| `integration_foundation` | P07-T03-L01 delivered, manager-reviewed PASS and integrated; available for next ready leaf | `/workspace/Dashboard-W06-P07-T03`, `task/w06-p07-t03-secret-audit`; delivery PR #72 | `gpt-6-luna` explicitly requested in spawn call; launch created; model/runtime identity not exposed; `RUNTIME_UNVERIFIED` |
+| `progress_dashboard` | P06-T01-L01 initial delivery reviewed and returned for concrete persistence path; follow-up in progress | `/workspace/Dashboard-W06-P06-T01`, `task/w06-p06-t01-layout`; initial delivery PR #73 | `gpt-6-luna` explicitly requested in spawn call; launch created; model/runtime identity not exposed; `RUNTIME_UNVERIFIED` |
 | `acceptance_readiness` | Third fresh slot; waiting on dependency-ready implementation assignment | `/workspace/Dashboard-W06-ACCEPTANCE`, `task/w06-acceptance-readiness` | `gpt-6-luna` explicitly requested in spawn call; launch created; model identity/acceptance evidence not exposed; `RUNTIME_UNVERIFIED` |
 
 Manager model selection/runtime telemetry is unavailable in this session. The lead-requested model is recorded as `gpt-6-luna`; no separate model-selection evidence is exposed, and manager runtime remains `RUNTIME_UNVERIFIED`. No different model is inferred or claimed.
 
 ## Review, integration and test evidence
 
-No W06 leaf has yet been delivered, reviewed or integrated. The manager will independently review every worker diff and return defects to the owner. Task branches/worktrees are based on the exact W05 SHA. W06 checkpoint ownership belongs to the manager.
+P07-T03-L01 passed independent manager source review and is integrated at the product-code head `679ad4a5acdbb1831e4150a432fc314db52c1280`; review evidence is [Issue #70 comment #7448952992](https://github.com/abedkilany/Dashboard/issues/70#issuecomment-7448952992). Delivery PR #72 and integration PR #71 remain open/unmerged. P06-T01-L01 initial source review was returned with one completeness defect: the service has a storage protocol and fake only, but no concrete metadata persistence model/adapter for the frozen persistence deliverable. The worker is addressing it in the same task branch; dependent visualization work has not started.
 
-Authored test inventory: none delivered yet. Expected tests are synthetic and behavior-linked for each behavior leaf, with integrated keyboard/accessibility/UI/API specifications in P06-T06-L01. Execution status for every authored test will remain `NOT_RUN` absent the owner's personal scoped authorization.
+Authored test inventory: P07-T03 adds two synthetic lifecycle disclosure regressions in `tests/connectors/test_source_lifecycle.py`. P06-T01 initial revision authored `tests/dashboard/test_layout_contract.py`; its complete coverage and persistence additions remain under review. Tests are NOT_RUN. Each behavior leaf continues to require its own synthetic tests; P06-T06 adds integrated UI/API/keyboard/accessibility specifications and does not replace those tests.
 
 ## Risks and preserved decisions
 
