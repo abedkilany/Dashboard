@@ -1,6 +1,6 @@
 # W06 Dashboard Builder — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T07:46:14Z`.
+Checkpoint timestamp: `2026-12-06T07:51:42Z`.
 Manager status: W06 focused corrective hold is complete; awaiting lead review. All four corrective workstreams passed independent source review and are integrated. Corrections add zero points.
 
 ## Focused corrective mission
@@ -33,7 +33,7 @@ No new points were credited: W06 remains 145/145, overall implementation 775/1,0
 
 - Mission: W06 — Dashboard Builder, tracking issue [#70](https://github.com/abedkilany/Dashboard/issues/70).
 - Stacked integration PR: [#71](https://github.com/abedkilany/Dashboard/pull/71), targeting `integration/w05-semantic-kpis`; do not merge to `main`.
-- Corrective product-code integration head before this checkpoint update: `8548cf66ae8adf23055aedd8da775ebbca0c864e`; the canonical report records the exact branch head after this checkpoint-only update.
+- Current integration head: `5f8bce5bdaa95a4c60d3e77451f1f0511da2f148` (the canonical report records the exact branch head after this checkpoint-only update).
 - Scope: approved `DASHBOARD-DEV-v1`, seven authorized leaves, 145 total points; criteria and weights are frozen.
 - Frozen base: `integration/w05-semantic-kpis` at `dd1b8ac3306a3ed6baff39a1d29827ea0954d9aa`.
 - Integration branch: `integration/w06-dashboard-builder`, created at the exact frozen base.
