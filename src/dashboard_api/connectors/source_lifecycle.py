@@ -129,8 +129,10 @@ class SourceLifecycle:
             created = await self._repository.create_with_audit(
                 configuration=configuration, event=event
             )
-        except Exception as exc:
-            raise SourceLifecycleError("source mutation failed") from exc
+        except Exception:
+            # Suppress the driver/repository exception chain: its message and
+            # traceback may contain connection details or credential material.
+            raise SourceLifecycleError("source mutation failed") from None
         if not created:
             # Tenant-qualified uniqueness means this cannot reveal another
             # tenant's source identifier.
@@ -218,8 +220,9 @@ class SourceLifecycle:
     ) -> SourceConfiguration:
         try:
             current = await self._repository.get(tenant_id=scope.tenant_id, source_id=source_id)
-        except Exception as exc:
-            raise SourceLifecycleError("source lookup failed") from exc
+        except Exception:
+            # Do not let a storage diagnostic escape through a traceback.
+            raise SourceLifecycleError("source lookup failed") from None
         if current is None:
             raise SourceNotFound("source not found")
         try:
@@ -264,8 +267,10 @@ class SourceLifecycle:
                 replacement=replacement,
                 event=event,
             )
-        except Exception as exc:
-            raise SourceLifecycleError("source mutation failed") from exc
+        except Exception:
+            # Suppress the driver/repository exception chain: its message and
+            # traceback may contain connection details or credential material.
+            raise SourceLifecycleError("source mutation failed") from None
         if not committed:
             raise SourceRevisionConflict("source revision changed")
 
