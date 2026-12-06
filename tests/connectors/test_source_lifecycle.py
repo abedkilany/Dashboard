@@ -40,8 +40,12 @@ class MemorySourceStore:
         self.events: list[SourceAuditEvent] = []
         self.mutations: list[str] = []
         self.fail_mutation = False
+        self.mutation_failure: Exception | None = None
+        self.lookup_failure: Exception | None = None
 
     async def get(self, *, tenant_id: UUID, source_id: str) -> SourceConfiguration | None:
+        if self.lookup_failure is not None:
+            raise self.lookup_failure
         return self.configurations.get((tenant_id, source_id))
 
     async def create_with_audit(
@@ -50,6 +54,8 @@ class MemorySourceStore:
         key = (configuration.tenant_id, configuration.identity.source_id)
         if key in self.configurations:
             return False
+        if self.mutation_failure is not None:
+            raise self.mutation_failure
         if self.fail_mutation:
             raise RuntimeError("synthetic repository failure")
         self.configurations[key] = configuration
@@ -70,6 +76,8 @@ class MemorySourceStore:
         current = self.configurations.get(key)
         if current is None or current.revision != expected_revision:
             return False
+        if self.mutation_failure is not None:
+            raise self.mutation_failure
         if self.fail_mutation:
             raise RuntimeError("synthetic repository failure")
         if replacement is None:
@@ -272,6 +280,39 @@ def test_repository_failure_keeps_audit_and_configuration_unchanged() -> None:
         run(lifecycle.create(scope=scope(), identity=identity()))
 
     assert store.configurations == {}
+    assert store.events == []
+
+
+def test_repository_diagnostic_is_not_exposed_through_lifecycle_error_chain() -> None:
+    store = MemorySourceStore()
+    diagnostic = "synthetic-password=do-not-log"
+    store.mutation_failure = RuntimeError(diagnostic)
+    _, _, lifecycle = make_lifecycle(store)
+
+    with pytest.raises(SourceLifecycleError) as failure:
+        run(lifecycle.create(scope=scope(), identity=identity()))
+
+    assert str(failure.value) == "source mutation failed"
+    assert failure.value.__cause__ is None
+    assert failure.value.__suppress_context__ is True
+    assert diagnostic not in repr(failure.value)
+    assert store.configurations == {}
+    assert store.events == []
+
+
+def test_lookup_diagnostic_is_not_exposed_through_lifecycle_error_chain() -> None:
+    store = MemorySourceStore()
+    diagnostic = "synthetic://user:password@private-host"
+    store.lookup_failure = RuntimeError(diagnostic)
+    _, _, lifecycle = make_lifecycle(store)
+
+    with pytest.raises(SourceLifecycleError) as failure:
+        run(lifecycle.delete(scope=scope(), source_id="synthetic-source"))
+
+    assert str(failure.value) == "source lookup failed"
+    assert failure.value.__cause__ is None
+    assert failure.value.__suppress_context__ is True
+    assert diagnostic not in repr(failure.value)
     assert store.events == []
 
 
