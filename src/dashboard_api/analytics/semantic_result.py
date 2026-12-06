@@ -77,6 +77,8 @@ class SemanticProvenance(_Contract):
 class SemanticResult(_Contract):
     """One semantic value without collapsing non-values into numeric zero."""
 
+    kpi_id: str | None = Field(default=None, min_length=1, max_length=128, pattern=_OPAQUE_ID)
+    kpi_version: int | None = Field(default=None, ge=1)
     state: SemanticValueState
     value: AnalyticsScalar | None = None
     freshness: SemanticFreshness
@@ -94,6 +96,8 @@ class SemanticResult(_Contract):
 
     @model_validator(mode="after")
     def validate_state(self) -> SemanticResult:
+        if (self.kpi_id is None) != (self.kpi_version is None):
+            raise ValueError("KPI result identity requires both ID and version")
         if self.state is SemanticValueState.VALUE:
             if self.value is None:
                 raise ValueError("value state requires a scalar, including zero when applicable")

@@ -61,6 +61,18 @@ class SemanticApiOperations(Protocol):
     ) -> SemanticResult: ...
 
 
+class KpiCompatibilityValidator(Protocol):
+    """Validate a KPI against its pinned, tenant-scoped semantic model."""
+
+    def __call__(
+        self,
+        *,
+        definition: KpiDefinition,
+        model: SemanticModel,
+        model_revision: int,
+    ) -> None: ...
+
+
 class SemanticApiDenied(Exception):
     """Safe authorization denial without resource or policy diagnostics."""
 
@@ -85,23 +97,50 @@ class SemanticApiService:
         *,
         authorization: SemanticApiAuthorization,
         operations: SemanticApiOperations,
+        compatibility_validator: KpiCompatibilityValidator | None = None,
     ) -> None:
         self._authorization = authorization
         self._operations = operations
+        self._compatibility_validator = compatibility_validator
 
     async def read_model(self, *, scope: TenantScope, model_id: str) -> SemanticModel:
         await self._authorize(scope, "semantic_model", model_id, SemanticAction.READ)
-        return await self._invoke(self._operations.read_model, scope=scope, model_id=model_id)
+        model = await self._invoke(self._operations.read_model, scope=scope, model_id=model_id)
+        if (
+            not isinstance(model, SemanticModel)
+            or model.model_id != model_id
+            or type(getattr(model, "model_revision", None)) is not int
+            or model.model_revision < 1
+        ):
+            raise SemanticApiUnavailable
+        return model
 
     async def define_model(self, *, scope: TenantScope, model: SemanticModel) -> SemanticModel:
         await self._authorize(scope, "semantic_model", model.model_id, SemanticAction.DEFINE)
-        return await self._invoke(self._operations.define_model, scope=scope, model=model)
+        result = await self._invoke(self._operations.define_model, scope=scope, model=model)
+        if (
+            not isinstance(result, SemanticModel)
+            or result.model_id != model.model_id
+            or type(getattr(model, "model_revision", None)) is not int
+            or model.model_revision < 1
+            or type(getattr(result, "model_revision", None)) is not int
+            or result.model_revision != model.model_revision
+        ):
+            raise SemanticApiUnavailable
+        return result
 
     async def read_kpi(self, *, scope: TenantScope, kpi_id: str, version: int) -> KpiDefinition:
         await self._authorize(scope, "kpi", kpi_id, SemanticAction.READ)
-        return await self._invoke(
+        result = await self._invoke(
             self._operations.read_kpi, scope=scope, kpi_id=kpi_id, version=version
         )
+        if (
+            not isinstance(result, KpiDefinition)
+            or result.kpi_id != kpi_id
+            or result.version != version
+        ):
+            raise SemanticApiUnavailable
+        return result
 
     async def define_kpi(
         self, *, scope: TenantScope, definition: KpiDefinition
@@ -111,15 +150,80 @@ class SemanticApiService:
             raise SemanticApiDenied
         if definition.owner.kind.value == "user" and definition.owner.owner_id != scope.subject:
             raise SemanticApiDenied
-        return await self._invoke(self._operations.define_kpi, scope=scope, definition=definition)
+        await self._validate_kpi_model_context(scope=scope, definition=definition)
+        result = await self._invoke(self._operations.define_kpi, scope=scope, definition=definition)
+        if (
+            not isinstance(result, KpiDefinition)
+            or result.kpi_id != definition.kpi_id
+            or result.version != definition.version
+        ):
+            raise SemanticApiUnavailable
+        return result
 
     async def execute_kpi(
         self, *, scope: TenantScope, kpi_id: str, version: int
     ) -> SemanticResult:
         await self._authorize(scope, "kpi", kpi_id, SemanticAction.EXECUTE)
-        return await self._invoke(
+        if self._compatibility_validator is None:
+            raise SemanticApiUnavailable
+        definition = await self._invoke(
+            self._operations.read_kpi, scope=scope, kpi_id=kpi_id, version=version
+        )
+        if (
+            not isinstance(definition, KpiDefinition)
+            or definition.kpi_id != kpi_id
+            or definition.version != version
+        ):
+            raise SemanticApiUnavailable
+        model_id, model_revision = await self._validate_kpi_model_context(
+            scope=scope, definition=definition
+        )
+        result = await self._invoke(
             self._operations.execute_kpi, scope=scope, kpi_id=kpi_id, version=version
         )
+        if (
+            not isinstance(result, SemanticResult)
+            or result.kpi_id != kpi_id
+            or result.kpi_version != version
+            or result.provenance.model_id != model_id
+            or result.provenance.model_revision != model_revision
+        ):
+            raise SemanticApiUnavailable
+        return result
+
+    async def _validate_kpi_model_context(
+        self, *, scope: TenantScope, definition: KpiDefinition
+    ) -> tuple[str, int]:
+        validator = self._compatibility_validator
+        model_id = getattr(definition, "semantic_model_id", None)
+        model_revision = getattr(definition, "semantic_model_revision", None)
+        if (
+            validator is None
+            or not isinstance(model_id, str)
+            or not model_id
+            or type(model_revision) is not int
+            or model_revision < 1
+        ):
+            raise SemanticApiUnavailable
+
+        await self._authorize(scope, "semantic_model", model_id, SemanticAction.READ)
+        model = await self._invoke(self._operations.read_model, scope=scope, model_id=model_id)
+        if (
+            not isinstance(model, SemanticModel)
+            or model.model_id != model_id
+            or type(getattr(model, "model_revision", None)) is not int
+            or model.model_revision != model_revision
+        ):
+            raise SemanticApiUnavailable
+        try:
+            validator(
+                definition=definition,
+                model=model,
+                model_revision=model_revision,
+            )
+        except Exception:
+            raise SemanticApiUnavailable from None
+        return model_id, model_revision
 
     async def _authorize(
         self, scope: TenantScope, resource_type: str, resource_id: str, action: SemanticAction
