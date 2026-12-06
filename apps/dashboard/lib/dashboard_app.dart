@@ -5,11 +5,14 @@ import 'l10n/generated/app_localizations.dart';
 import 'screens/dashboard_home_page.dart';
 
 class DashboardApp extends StatelessWidget {
-  const DashboardApp({super.key});
+  const DashboardApp({this.locale, super.key});
+
+  final Locale? locale;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      locale: locale,
       onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
       localizationsDelegates: const [
         AppLocalizations.delegate,

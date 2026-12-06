@@ -1,0 +1,22 @@
+{
+  "@@locale": "ar",
+  "appTitle": "لوحة المعلومات",
+  "welcomeHeading": "مساحة التحليلات الخاصة بك",
+  "welcomeBody": "اربط مصدر بيانات لبدء استكشاف مقاييس مؤسستك.",
+  "sampleCardLabel": "سجلات تجريبية",
+  "visualizationTypeKpi": "مؤشر الأداء الرئيسي",
+  "visualizationTypeChart": "مخطط",
+  "visualizationTypeTable": "جدول",
+  "visualizationStatusComplete": "مكتمل",
+  "visualizationStatusPartial": "نتائج جزئية",
+  "visualizationStatusUnavailable": "البيانات غير متاحة",
+  "visualizationStateValue": "متاح",
+  "visualizationStateMissing": "مفقود",
+  "visualizationStateNull": "لا توجد قيمة",
+  "visualizationStateInvalid": "قيمة غير صالحة",
+  "visualizationStateStale": "قديم",
+  "visualizationStateUnavailable": "غير متاح",
+  "visualizationStateUnsupported": "غير مدعوم",
+  "dashboardAccessibilityFocusHint": "اضغط على مفتاح Tab للتركيز على هذا العرض. يظل محتواه متاحًا لقارئ الشاشة.",
+  "dashboardUnknownLabel": "عرض لوحة المعلومات"
+}
