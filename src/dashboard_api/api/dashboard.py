@@ -148,11 +148,21 @@ def _raise_http(error: Exception) -> None:
         code = status.HTTP_403_FORBIDDEN
     elif isinstance(error, (DashboardNotFound, DashboardInteractionNotFound)):
         code = status.HTTP_404_NOT_FOUND
-    elif isinstance(error, (DashboardConflict, DashboardInteractionConflict, DashboardExportConflict)):
+    elif isinstance(
+        error,
+        (
+            DashboardConflict,
+            DashboardInteractionConflict,
+            DashboardExportConflict,
+            DashboardInteractionCancelled,
+            VisualizationCancelled,
+        ),
+    ):
+        # Stale bindings and canceled incomplete work share the stable conflict envelope.
         code = status.HTTP_409_CONFLICT
-    elif isinstance(error, DashboardInteractionLimitExceeded):
+    elif isinstance(error, (DashboardInteractionLimitExceeded, VisualizationLimitExceeded)):
         code = status.HTTP_422_UNPROCESSABLE_ENTITY
-    elif isinstance(error, (DashboardUnavailable, DashboardInteractionUnavailable, DashboardInteractionCancelled, DashboardExportUnavailable, VisualizationUnavailable, VisualizationCancelled, VisualizationLimitExceeded)):
+    elif isinstance(error, (DashboardUnavailable, DashboardInteractionUnavailable, DashboardExportUnavailable, VisualizationUnavailable)):
         code = status.HTTP_503_SERVICE_UNAVAILABLE
     else:
         code = status.HTTP_503_SERVICE_UNAVAILABLE
@@ -218,7 +228,7 @@ async def render_dashboard_visualization(
     payload: DashboardVisualizationRequest,
     scope: ScopeDep,
     services: ServicesDep,
-    expected_revision: Annotated[int | None, Query(ge=1)] = None,
+    expected_revision: Annotated[int, Query(ge=1)],
 ) -> DashboardVisualizationResponse:
     try:
         bound: DashboardBoundVisualization = await services.visualizations.render(

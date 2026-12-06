@@ -192,3 +192,52 @@ def test_export_requires_and_forwards_exact_dashboard_revision():
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "VERSION_CONFLICT"
     assert "detail" not in response.json()
+
+
+def test_visualization_requires_expected_revision():
+    response = _client(with_scope=True).post(
+        "/api/v1/dashboards/dashboard.synthetic/visualizations",
+        json={"widget_id": "tile.synthetic"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_FAILED"
+    assert "detail" not in response.json()
+
+
+def test_visualization_limit_and_cancellation_have_stable_public_outcomes():
+    from dashboard_api.dashboard.visualization import (
+        VisualizationCancelled,
+        VisualizationLimitExceeded,
+    )
+
+    class _LimitedVisualizations:
+        async def render(self, **kwargs):
+            raise VisualizationLimitExceeded
+
+    services = DashboardServices(
+        dashboards=object(), interactions=object(),
+        visualizations=_LimitedVisualizations(), exports=object(),
+    )
+    response = _client(with_scope=True, services=services).post(
+        "/api/v1/dashboards/dashboard.synthetic/visualizations?expected_revision=8",
+        json={"widget_id": "tile.synthetic"},
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_FAILED"
+
+    class _CancelledVisualizations:
+        async def render(self, **kwargs):
+            raise VisualizationCancelled
+
+    cancelled_services = DashboardServices(
+        dashboards=object(), interactions=object(),
+        visualizations=_CancelledVisualizations(), exports=object(),
+    )
+    cancelled = _client(with_scope=True, services=cancelled_services).post(
+        "/api/v1/dashboards/dashboard.synthetic/visualizations?expected_revision=8",
+        json={"widget_id": "tile.synthetic"},
+    )
+    assert cancelled.status_code == 409
+    assert cancelled.json()["error"]["code"] == "VERSION_CONFLICT"
+    assert "detail" not in cancelled.json()
