@@ -19,20 +19,30 @@ metadata access. It then reads the exact KPI and semantic model through
 `SemanticApiService`, preserving that service's current policy checks and
 tenant-scoped operations. Only after those checks does it map semantic
 dimension IDs to opaque analytical field IDs and call the interaction
-dispatcher with a structured `DashboardInteractionPlan`. Unknown dimensions,
-dimensions outside the measure's declared relationship graph, wrong semantic
-scalar types, duplicate filter dimensions, duplicate drill dimensions, or KPI
-defaults conflicting with a user filter are rejected before dispatch. Tenant
-scope is supplied by the trusted server; the request has no tenant selector.
+dispatcher with a structured `DashboardInteractionPlan`. It then asks a
+trusted query-authorization port to resolve dataset/source revisions for the
+exact semantic model revision and mint a current QUERY grant. Unknown
+dimensions, dimensions outside the measure's declared relationship graph,
+wrong semantic scalar types, duplicate filter dimensions, duplicate drill
+dimensions, or KPI defaults conflicting with a user filter are rejected
+before dispatch. Tenant scope is supplied by the trusted server; the request
+has no tenant selector.
 
 The dispatcher is an adapter boundary to the bounded analytics query service.
 It receives no SQL, engine syntax, source credential or provider text. It is
-responsible for resolving an authorized dataset from server-side semantic
-context and applying current query authorization and inherited execution
-limits. The opaque cursor is passed through with the exact structured plan;
-the bounded query service remains responsible for signing and binding the
-cursor to tenant, subject, dataset/source revision, authorization revision,
-query shape and page size. No raw cursor internals are exposed here.
+responsible for applying current query authorization and inherited execution
+limits. It receives the grant resolved for the interaction and returns the
+exact executed `AnalyticsQuery` plus its page. The service compares every
+query field to the interaction plan and requires the query dataset to match
+the grant's full dataset/source identity and revisions. The response page must
+match that dataset and the ordered projected columns; each row ID must be
+unique and each row must contain exactly those projected fields in order.
+Unexpected projections, row shape, query rewrites or dataset/source revision
+substitutions fail closed. The opaque cursor is passed through with the exact
+structured plan; the bounded query service remains responsible for signing
+and binding the cursor to tenant, subject, dataset/source revision,
+authorization revision, query shape and page size. No raw cursor internals are
+exposed here.
 
 The contract limits one interaction to 20 filters, 50 values in a membership
 filter, 5 ordered drill dimensions, a page of at most 1,000 rows, a 4,096
@@ -40,7 +50,8 @@ character cursor and a 64 KiB canonical request. A server may lower each
 ceiling. Returned pages must preserve the typed query status, issue codes,
 dataset/source revisions, snapshot timestamp, row/cell state and continuation
 cursor; the service revalidates canonical byte accounting, enforces page size
-and caps responses at 10 MiB. It never trims results or maps missing,
+and caps responses at 10 MiB. It checks returned cursors are nonempty, new,
+and supported by deterministic order. It never trims results or maps missing,
 invalid, stale or unavailable values to zero. Cancellation is checked before
 authorization/dispatch and before returning a page; implementations must
 propagate it to the bounded query service and settle or fence native work per
@@ -56,7 +67,9 @@ The authored synthetic cases cover typed filter and drill mapping, tenant
 scope propagation, exact KPI/model revision binding, authorization-before-
 dispatch, unknown dimension denial, SQL-like identifier rejection, filter
 membership/depth/page bounds, opaque cursor forwarding, pre-dispatch
-cancellation, server-lowered limits, and preservation/byte-bounding of
-unavailable result state and provenance. Cases are authored and remain
+cancellation, server-lowered limits, authorized query/grant binding, exact
+dataset/source revisions, exact ordered projections and row structure,
+duplicate row IDs, safe continuation cursors, and preservation/byte-bounding
+of result state and provenance. Cases are authored and remain
 **NOT_RUN** pending owner authorization. No database, live source, query
 engine, validation command, or performance measurement was used.
