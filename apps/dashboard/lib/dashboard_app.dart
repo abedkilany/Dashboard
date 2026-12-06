@@ -5,10 +5,16 @@ import 'l10n/generated/app_localizations.dart';
 import 'screens/product_dashboard_page.dart';
 
 class DashboardApp extends StatelessWidget {
-  const DashboardApp({this.locale, this.dashboardGateway, super.key});
+  const DashboardApp({
+    this.locale,
+    this.dashboardGateway,
+    this.dashboardId = SyntheticDashboardScreenGateway.dashboardId,
+    super.key,
+  });
 
   final Locale? locale;
   final DashboardScreenGateway? dashboardGateway;
+  final String dashboardId;
 
   @override
   Widget build(BuildContext context) {
@@ -25,6 +31,7 @@ class DashboardApp extends StatelessWidget {
       theme: ThemeData(colorSchemeSeed: const Color(0xFF315C9B)),
       home: ProductDashboardPage(
         gateway: dashboardGateway ?? SyntheticDashboardScreenGateway(),
+        dashboardId: dashboardId,
       ),
     );
   }
