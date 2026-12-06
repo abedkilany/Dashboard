@@ -1,7 +1,7 @@
 # W06 Dashboard Builder — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T07:51:42Z`.
-Manager status: W06 focused corrective hold is complete; awaiting lead review. All four corrective workstreams passed independent source review and are integrated. Corrections add zero points.
+Checkpoint timestamp: `2026-12-06T08:39:13Z`.
+Manager status: W06 development closed by lead after final source review. All corrective workstreams complete.
 
 ## Focused corrective mission
 
@@ -33,7 +33,7 @@ No new points were credited: W06 remains 145/145, overall implementation 775/1,0
 
 - Mission: W06 — Dashboard Builder, tracking issue [#70](https://github.com/abedkilany/Dashboard/issues/70).
 - Stacked integration PR: [#71](https://github.com/abedkilany/Dashboard/pull/71), targeting `integration/w05-semantic-kpis`; do not merge to `main`.
-- Current integration head: `5f8bce5bdaa95a4c60d3e77451f1f0511da2f148` (the canonical report records the exact branch head after this checkpoint-only update).
+- Current integration head: `603657f6cbd9055f1dafd4e6bd827055641b7f15`.
 - Scope: approved `DASHBOARD-DEV-v1`, seven authorized leaves, 145 total points; criteria and weights are frozen.
 - Frozen base: `integration/w05-semantic-kpis` at `dd1b8ac3306a3ed6baff39a1d29827ea0954d9aa`.
 - Integration branch: `integration/w06-dashboard-builder`, created at the exact frozen base.
@@ -85,3 +85,7 @@ Historical central reporting snapshot before this corrective mission: generated 
 ## Delivery gate
 
 Close W06 only after all seven leaves are independently source-reviewed and integrated, authored-test inventory is recorded with `NOT_RUN`, exact integration SHA/file inventory/review evidence are recorded, central reporting reconciles to 775/1,000 implementation and 25/1,000 acceptance, and there are no unresolved W06 reporting discrepancies. The stacked PR remains unmerged pending lead review.
+
+## Final lead development closure
+
+Exact reviewed product head: `603657f6cbd9055f1dafd4e6bd827055641b7f15`. Lead corrected table aggregate labels, removed invalid flat page-dataset access and synthetic lineage construction, validated authoritative per-field lineage in query adapter receipts against exact projection/model/dataset/source revisions and snapshot time, required separate KPI EXECUTE authorization before analytical dispatch, preserved public v1 semantic scalar HTTP response while retaining lossless tagged internal DTOs, and reconciled the integrated specifications. Synthetic regression cases for read-without-execute denial and aggregate-only table composition are authored, NOT_RUN. Missing authoritative aggregate lineage fails export closed. Production query adapter must supply real lineage; application gateway is synthetic only until integration/deployment. All seven leaves source-reviewed, W06 145/145 points, cumulative implementation 775/1000; accepted 25/1000. W02-DEBT-01–04 remain OPEN. No product tests, discovery, build, lint, type check, CI, engine selection, live data, or main merge. W06 development CLOSED; stacked PR remains open/unmerged. W07 requires separate launch directive.
