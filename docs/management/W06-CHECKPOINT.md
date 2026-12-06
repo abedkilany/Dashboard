@@ -1,13 +1,39 @@
 # W06 Dashboard Builder — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T02:33:33Z`.
-Manager status: W06 delivery gate complete; awaiting lead review. All seven W06 leaves have passed independent source review and are integrated.
+Checkpoint timestamp: `2026-12-06T07:44:55Z`.
+Manager status: W06 focused corrective hold is complete; awaiting lead review. All four corrective workstreams passed independent source review and are integrated. Corrections add zero points.
+
+## Focused corrective mission
+
+- Lead directive: corrective hold against baseline `20efdff9e725c1e88cf05a58edfe0699cb2e7698`, tracking issue #70 / stacked PR #71. The three worker deliveries are PRs [#79](https://github.com/abedkilany/Dashboard/pull/79), [#80](https://github.com/abedkilany/Dashboard/pull/80), and [#81](https://github.com/abedkilany/Dashboard/pull/81); all remain open and unmerged into `main`.
+- Reviewed product integration head: `8548cf66ae8adf23055aedd8da775ebbca0c864e`. The branch is clean and pushed. This checkpoint commit is a documentation-only descendant; the canonical manager-review and delivery records pin all seven leaves to the final branch SHA.
+- W1 `integration_foundation`: trusted result, tenant, dashboard/widget/KPI/semantic revision and export binding; server-derived provenance; typed CSV scalar-kind metadata. Delivery PR #81, final worker head `e6d8053f6543305a297cb708de35f23868130764`.
+- W2 `progress_dashboard`: current QUERY grant and exact executed query/page receipt validation, including dataset/source revisions, projections, row shape, cursor, byte and page bounds. Delivery PR #79, final worker head `5b8ec970bcc703d5e9c8fb2f051c526c1e6ce854`.
+- W3 `acceptance_readiness`: tagged lossless scalar encoding/revalidation for Decimal/date/datetime/bool/int/float/text and value state, plus integrated W2/W1 fixture updates. Delivery PR #80, final worker head `406d3f98f0306135b4871ccba1758175d645217f`.
+- Manager: connected `DashboardApp` to a configurable `ProductDashboardPage` that binds versioned layout tile IDs to reusable KPI/chart/table widgets. Added a synthetic-only gateway, localized filter/export intents, provenance presentation, `$scalar` decoding, exact Decimal display text and finite chart-coordinate projection. No engine or live source was introduced.
+- Independent source review passed for all four workstreams. Regression authoring and adjacent test specifications were source-reviewed; every execution status remains `NOT_RUN`. No test discovery, tests, build, lint, type check, benchmark or product CI ran. `git diff --check` reported no whitespace issues in the integrated diff.
+- Central reporting reconciliation at the final branch SHA is pending publication; expected totals are unchanged at implementation 775/1,000 and acceptance 25/1,000.
+- Requested model: `gpt-6-luna`. Actual manager/worker model selection and runtime telemetry are not exposed, so all runtime claims remain `RUNTIME_UNVERIFIED`.
+
+Corrective integration changed-file inventory (28 files, including this checkpoint):
+
+`apps/dashboard/lib/dashboard_app.dart`; `apps/dashboard/lib/l10n/app_ar.arb`; `apps/dashboard/lib/l10n/app_en.arb`; `apps/dashboard/lib/l10n/generated/app_localizations.dart`; `apps/dashboard/lib/l10n/generated/app_localizations_ar.dart`; `apps/dashboard/lib/l10n/generated/app_localizations_en.dart`; `apps/dashboard/lib/screens/product_dashboard_page.dart`; `apps/dashboard/lib/widgets/dashboard_visualizations.dart`; `apps/dashboard/test/widget/dashboard_home_page_test.dart`; `apps/dashboard/test/widget/dashboard_scalar_wire_test.dart`; `apps/dashboard/test/widget/product_dashboard_page_test.dart`; `docs/architecture/DASHBOARD-APPLICATION-COMPOSITION.md`; `docs/architecture/DASHBOARD-INTERACTIONS.md`; `docs/architecture/DASHBOARD-RESULT-AUTHORIZATION.md`; `docs/management/W06-CHECKPOINT.md`; `src/dashboard_api/analytics/contracts.py`; `src/dashboard_api/analytics/scalar_serialization.py`; `src/dashboard_api/analytics/semantic_result.py`; `src/dashboard_api/dashboard/exports.py`; `src/dashboard_api/dashboard/interactions.py`; `src/dashboard_api/dashboard/visualization.py`; `tests/dashboard/test_exports.py`; `tests/dashboard/test_interaction_result_validation.py`; `tests/dashboard/test_interactions.py`; `tests/dashboard/test_result_authorization_binding.py`; `tests/dashboard/test_scalar_precision.py`; `tests/dashboard/test_visualization.py`; `tests/dashboard/test_w06_integration_specification.py`.
+
+Authored corrective regression inventory:
+
+- `tests/dashboard/test_result_authorization_binding.py`: rejects caller-asserted result/provenance identities; checks trusted field selectors, JSON scalar tags and CSV value kinds.
+- `tests/dashboard/test_interaction_result_validation.py`: query/grant/page binding, tenant/action denial, exact source revisions/projections, row IDs/shape, cursor validity, page/byte limits, and preservation of partial/stale state.
+- `tests/dashboard/test_scalar_precision.py`: Decimal/date/datetime/bool/int/float/text and state preservation across DTO/JSON revalidation, query operands/pages, visualization and export.
+- Existing `tests/dashboard/test_interactions.py`, `tests/dashboard/test_visualization.py`, `tests/dashboard/test_exports.py`, and `tests/dashboard/test_w06_integration_specification.py` fixtures now follow trusted service contracts.
+- Flutter specs in `apps/dashboard/test/widget/product_dashboard_page_test.dart` and `apps/dashboard/test/widget/dashboard_scalar_wire_test.dart`, plus the updated app-shell spec, cover composition, filter/export intent, locale/RTL, keyboard traversal, typed scalar decoding and safe chart projection.
+
+No new points were credited: W06 remains 145/145, overall implementation 775/1,000 (77.5%), and final acceptance 25/1,000. W02-DEBT-01–04 remain OPEN, and no analytical engine was selected.
 
 ## Mission and baseline
 
 - Mission: W06 — Dashboard Builder, tracking issue [#70](https://github.com/abedkilany/Dashboard/issues/70).
 - Stacked integration PR: [#71](https://github.com/abedkilany/Dashboard/pull/71), targeting `integration/w05-semantic-kpis`; do not merge to `main`.
-- Current integration head: `197e76fff472a6c5a5277be9fa5da09262294faf` (current exact branch head before this checkpoint update; latest product-code pin: `37161f6a4bbb59af433e2596fc7e0f9488225b8d`; later commits are checkpoint-only).
+- Corrective product-code integration head before this checkpoint update: `8548cf66ae8adf23055aedd8da775ebbca0c864e`; the canonical report records the exact branch head after this checkpoint-only update.
 - Scope: approved `DASHBOARD-DEV-v1`, seven authorized leaves, 145 total points; criteria and weights are frozen.
 - Frozen base: `integration/w05-semantic-kpis` at `dd1b8ac3306a3ed6baff39a1d29827ea0954d9aa`.
 - Integration branch: `integration/w06-dashboard-builder`, created at the exact frozen base.
