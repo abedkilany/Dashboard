@@ -1,0 +1,65 @@
+# W07 Security Closure, Integration & Deployment Readiness — manager checkpoint
+
+Checkpoint timestamp: `2026-12-06T09:10:00Z` (UTC; initial registration).
+
+## Mission and baseline
+
+- Mission tracking issue: [#82](https://github.com/abedkilany/Dashboard/issues/82).
+- Canonical report registry: Issue [#10](https://github.com/abedkilany/Dashboard/issues/10).
+- Frozen base: `integration/w06-dashboard-builder` at `a3423b1b5271589f174711d3942bf992a01329d2`.
+- Integration branch: `integration/w07-integration-deployment`, created from that exact SHA.
+- Stacked integration PR: pending; it will target `integration/w06-dashboard-builder`, never `main`.
+- Scope version: `DASHBOARD-DEV-v1`; authorized leaf weights total 125 points.
+- Start: implementation 775/1,000; final acceptance 25/1,000. Target implementation after all six independently reviewed leaves: 900/1,000.
+- W06 is closed. P07-T01–P07-T04 are already complete and receive no new credit. W08/final-readiness execution is out of scope.
+
+## Authorized task ledger and frozen dependency graph
+
+| Leaf | Points | Status | Dependencies | Gate |
+|---|---:|---|---|---|
+| P08-T01-L01 | 25 | In progress | P02–P06 and P07-T01–T04 reviewed in prior phases | First; three bounded implementation subcontracts converge here |
+| P08-T02-L01 | 20 | Planned | P08-T01-L01, P01-T06-L01 | Start after T01 review |
+| P07-T05-L01 | 15 | Planned | P07-T01–T04, P08-T01-L01 | Start in parallel with T02 after T01 review |
+| P08-T03-L01 | 25 | Planned | P08-T01-L01, P08-T02-L01, P07-T05-L01 | Start after both prerequisite leaves reviewed |
+| P08-T04-L01 | 20 | Planned | P08-T03-L01, P07-T05-L01 | Start after T03 review |
+| P08-T05-L01 | 20 | Planned | P08-T01–T04-L01 | Start after all four preceding P08 leaves reviewed |
+
+Leaf Definition of Done is frozen: required artifact(s) exist at an exact integration SHA; behavior-linked synthetic tests/specifications are authored as applicable; manager source review covers the frozen acceptance criteria, security, interfaces, localization, dependencies and maintainability; residual risks and evidence gaps are explicit; execution remains `NOT_RUN`. Implementation and acceptance are separate. Only an exact-SHA reviewed delivery record can add implementation weight.
+
+## P08-T01-L01 bounded assignments
+
+All three assignments contribute to the same 25-point leaf. File boundaries are disjoint, and no worker may edit outside the listed ownership without manager coordination.
+
+| Worker | Branch / worktree | File ownership | Contract and Definition of Done |
+|---|---|---|---|
+| `integration_foundation` | `task/w07-p08-t01-api` / `/workspace/w07-workers/integration_foundation` | `src/dashboard_api/main.py`; new `src/dashboard_api/api/dashboard.py`; corresponding focused API specification file(s) only | Compose the dashboard route with existing semantic API; resolve trusted `TenantScope`; call the existing dashboard/interaction/visualization/export services through explicit injectable ports; return stable error codes; absent production dependencies fail closed (503/401), synthetic mode stays explicit and separate. Author denied-tenant, unavailable-dependency, revision/lineage binding and safe-error cases; do not execute. |
+| `progress_dashboard` | `task/w07-p08-t01-client` / `/workspace/w07-workers/progress_dashboard` | `apps/dashboard/lib/dashboard_app.dart`; new client/service file(s) under `apps/dashboard/lib/`; corresponding focused Dart specification file(s) only | Add explicit application configuration selecting synthetic mode or an injected server-backed `DashboardScreenGateway`; define typed v1 request/response mapping for load/filter/export; preserve existing semantic wire contract and exact revision/provenance bindings; never send tenant identity or secrets from UI; missing production config fails closed. Preserve English-first generated localization/RTL behavior. Author mapping, fail-closed configuration, contract/error and RTL regression cases; do not execute. |
+| `acceptance_readiness` | `task/w07-p08-t01-contracts` / `/workspace/w07-workers/acceptance_readiness` | New `docs/architecture/W07-INTEGRATION-CONTRACTS.md`; new `docs/connectors/W07-INTEGRATION-REPORTING.md` | Document exact service composition and connector/reporting handoffs, trusted revision/lineage propagation, fail-closed production dependency boundaries, explicit synthetic-only mode, unchanged semantic API contract, unsupported capabilities and unresolved external prerequisites. Do not select an analytical engine or claim production connectivity. Include reviewable interface tables and traceability to existing contracts. |
+
+Required evidence for each subcontract: branch and exact head SHA, changed-file list, behavior-to-test mapping, authored-test inventory, `NOT_RUN`, blockers, and model selection/runtime status. Manager will review the complete aggregate against P08-T01-L01 before integration credit. No task is marked complete before that review.
+
+## W07 worker and model ledger
+
+Three fresh workers were launched for this mission with explicit `gpt-6-luna` model requests. The launch requests were accepted; actual worker runtime identity is not exposed and remains `RUNTIME_UNVERIFIED`. The manager request is `gpt-6-luna` per the lead directive; this session exposes no separate manager model selector or runtime identity, so manager runtime is also `RUNTIME_UNVERIFIED`. No different model is inferred.
+
+| Worker role | Current assignment/status | Model/runtime evidence |
+|---|---|---|
+| `integration_foundation` | P08-T01-L01 API composition subcontract; in progress | Explicit `gpt-6-luna` launch request accepted; `RUNTIME_UNVERIFIED` |
+| `progress_dashboard` | P08-T01-L01 Flutter gateway subcontract; in progress | Explicit `gpt-6-luna` launch request accepted; `RUNTIME_UNVERIFIED` |
+| `acceptance_readiness` | P08-T01-L01 connector/reporting contract subcontract; in progress | Explicit `gpt-6-luna` launch request accepted; `RUNTIME_UNVERIFIED` |
+
+## Debt, decisions, and execution boundary
+
+- Review W02-DEBT-01, -02, -03, and -04 individually after P08-T01 review. Close only with traceable evidence; otherwise preserve each debt with owner, impact, and resolution condition. No debt has been closed by this checkpoint.
+- Analytical engine selection remains deferred; no approval to select one is present.
+- The initial local integration tree is exactly the frozen base; initial exact candidate SHA is `a3423b1b5271589f174711d3942bf992a01329d2`.
+- Tests and test discovery, builds, lint/type checks, benchmarks, product CI, deployments, live databases/source connections, real customer data, and engine selection remain prohibited. Synthetic authoring is allowed. Every execution status remains `NOT_RUN`.
+- No new performance target is inferred or approved. Existing bounded-query, pagination, cancellation and resource-limit contracts remain in force; any performance-sensitive change must document its synthetic workload and budget without measuring it.
+- No central publisher, workflow or displayed progress percentage changes are authorized.
+
+## Next actions
+
+1. Workers deliver their owned P08-T01 files and exact branch SHAs.
+2. Manager reviews each subcontract, integrates accepted changes, then reviews the complete leaf and renews exact-SHA cumulative evidence.
+3. Only after P08-T01-L01 review, assign P08-T02-L01 and P07-T05-L01 in parallel.
+4. Follow the dependency graph above, keep all execution states `NOT_RUN`, and stop at the W07 delivery gate for lead review.
