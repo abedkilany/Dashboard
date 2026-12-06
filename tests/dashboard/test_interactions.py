@@ -7,15 +7,20 @@ import pytest
 from pydantic import ValidationError
 
 from dashboard_api.analytics.contracts import (
+    AccessAction,
+    AccessGrant,
     AggregateOperation,
     AnalyticsCell,
     AnalyticsDataset,
     AnalyticsFieldValue,
+    AnalyticsQuery,
     AnalyticsQueryPage,
     AnalyticsQueryStatus,
     AnalyticsValueState,
     FilterOperator,
+    OrderDirection,
     QueryIssue,
+    SortField,
     StoredAnalyticsRow,
 )
 from dashboard_api.analytics.kpi import (
@@ -43,6 +48,7 @@ from dashboard_api.dashboard.interactions import (
     DashboardInteractionLimits,
     DashboardInteractionRequest,
     DashboardInteractionService,
+    DashboardQueryDispatchResult,
 )
 from dashboard_api.dashboard.layout import (
     DashboardLayout,
@@ -173,7 +179,7 @@ def page(*, status=AnalyticsQueryStatus.COMPLETE, issues=(), rows=()):
             source_revision=4,
             dataset_revision=11,
         ),
-        columns=("dashboard_value",),
+        columns=("field.region", "dashboard_value"),
         status=status,
         issues=issues,
         rows=rows,
@@ -239,9 +245,38 @@ class Dispatcher:
         self.calls = []
         self.result = result or page()
 
-    async def dispatch(self, *, scope, plan, cancellation):
-        self.calls.append((scope, plan, cancellation))
-        return self.result
+    async def dispatch(self, *, scope, plan, grant, cancellation):
+        self.calls.append((scope, plan, grant, cancellation))
+        query = AnalyticsQuery(
+            dataset=grant.dataset,
+            field_ids=plan.group_by,
+            group_by=plan.group_by,
+            aggregates=(plan.aggregate,),
+            filters=plan.filters,
+            order_by=tuple(
+                SortField(field_id=field_id, direction=OrderDirection.ASC)
+                for field_id in plan.group_by
+            ),
+            page_size=plan.page_size,
+            cursor=plan.cursor,
+        )
+        return DashboardQueryDispatchResult(query=query, page=self.result)
+
+
+class InteractionQueryAuthorization:
+    async def authorize_interaction(self, *, scope, plan, cancellation):
+        return AccessGrant(
+            scope=scope,
+            dataset=AnalyticsDataset(
+                dataset_id="dataset.synthetic",
+                source_id="source.synthetic",
+                source_revision=4,
+                dataset_revision=11,
+            ),
+            actions=frozenset({AccessAction.QUERY}),
+            grant_id="grant.synthetic",
+            authorization_revision=2,
+        )
 
 
 def service(*, dashboard_allowed=True, model_revision=7, result=None, limits=None):
@@ -259,6 +294,7 @@ def service(*, dashboard_allowed=True, model_revision=7, result=None, limits=Non
         dashboards=dashboard_service,
         semantics=semantic_service,
         dispatcher=dispatcher,
+        query_authorization=InteractionQueryAuthorization(),
         limits=limits or DashboardInteractionLimits(),
     )
     return interaction_service, dashboard_authorization, semantic_operations, dispatcher
@@ -280,8 +316,9 @@ async def test_interaction_maps_typed_filters_drilldown_and_keeps_revision_page_
     )
 
     assert len(dispatcher.calls) == 1
-    dispatched_scope, plan, _ = dispatcher.calls[0]
+    dispatched_scope, plan, grant, _ = dispatcher.calls[0]
     assert dispatched_scope == SCOPE
+    assert grant.dataset.dataset_id == "dataset.synthetic"
     assert plan.dashboard_revision == 9
     assert plan.kpi_id == "kpi.orders" and plan.kpi_version == 3
     assert plan.semantic_model_id == "model.sales" and plan.semantic_model_revision == 7
@@ -411,6 +448,10 @@ async def test_server_limits_and_cancellation_stop_dispatch_and_oversized_result
     row = StoredAnalyticsRow(
         row_id="row.synthetic",
         fields=(
+            AnalyticsFieldValue(
+                field_id="field.region",
+                cell=AnalyticsCell(state=AnalyticsValueState.VALUE, value="synthetic-west"),
+            ),
             AnalyticsFieldValue(
                 field_id="dashboard_value",
                 cell=AnalyticsCell(state=AnalyticsValueState.VALUE, value=1),
