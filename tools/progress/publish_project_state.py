@@ -201,7 +201,9 @@ def resolve_mission_routes(config, rows, issues, scope, get, now):
                 or len(set(leaves)) != len(leaves)
                 or not isinstance(phases, list) or not phases
                 or sorted(set(x[:3] for x in leaves)) != sorted(phases)
-                or phases[0] != "P" + ident[1:]):
+                or (phases[0] != "P" + ident[1:]
+                    and not (ident == "W08" and phases == ["P09"]
+                             and set(leaves) == {x for x in valid_leaves if x.startswith("P09-")}))):
             warnings.append("Rejected mission route: " + ident)
             continue
         candidate = {k: route[k] for k in ("id", "parent_issue", "active_phase_ids",
