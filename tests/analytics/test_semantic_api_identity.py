@@ -36,18 +36,20 @@ CHECKED = datetime(2026, 12, 5, 11, tzinfo=timezone.utc)
 
 
 def model(*, model_id: str = "model.sales", revision: int = 4) -> SemanticModel:
-    base = SemanticModel(
+    return SemanticModel(
         model_id=model_id,
         label_key="model.sales",
         entities=(SemanticEntity(entity_id="sales", label_key="entity.sales"),),
+        revision=revision,
     )
-    return base.model_copy(update={"model_revision": revision})
 
 
 def kpi(*, kpi_id: str = "kpi.revenue", version: int = 3) -> KpiDefinition:
-    base = KpiDefinition(
+    return KpiDefinition(
         kpi_id=kpi_id,
         version=version,
+        semantic_model_id="model.sales",
+        semantic_model_revision=4,
         label_key="kpi.revenue",
         owner=KpiOwner(kind=KpiOwnerKind.TENANT, owner_id=str(SCOPE.tenant_id)),
         measure_id="measure.revenue",
@@ -58,9 +60,6 @@ def kpi(*, kpi_id: str = "kpi.revenue", version: int = 3) -> KpiDefinition:
             if version == 1
             else KpiCompatibilityPolicy.BREAKING
         ),
-    )
-    return base.model_copy(
-        update={"semantic_model_id": "model.sales", "semantic_model_revision": 4}
     )
 
 
@@ -150,7 +149,9 @@ def service(operations: Operations, *, validator=None) -> tuple[SemanticApiServi
     )
 
 
-@pytest.mark.parametrize("provider_value", [model("model.other"), object()])
+@pytest.mark.parametrize(
+    "provider_value", [model("model.other"), model().model_copy(update={"revision": True}), object()]
+)
 def test_model_read_rejects_wrong_or_malformed_provider_identity(provider_value) -> None:
     operations = Operations()
     operations.read_model_value = provider_value
@@ -163,7 +164,10 @@ def test_model_read_rejects_wrong_or_malformed_provider_identity(provider_value)
     assert operations.calls == [("read_model", "model.sales", None)]
 
 
-@pytest.mark.parametrize("provider_value", [kpi("kpi.other", 3), kpi("kpi.revenue", 2), object()])
+@pytest.mark.parametrize(
+    "provider_value",
+    [kpi("kpi.other", 3), kpi("kpi.revenue", 2), kpi().model_copy(update={"version": True}), object()],
+)
 def test_kpi_read_rejects_wrong_id_version_or_malformed_provider(provider_value) -> None:
     operations = Operations()
     operations.read_kpi_value = provider_value
@@ -173,9 +177,35 @@ def test_kpi_read_rejects_wrong_id_version_or_malformed_provider(provider_value)
         asyncio.run(api.read_kpi(scope=SCOPE, kpi_id="kpi.revenue", version=3))
 
 
-def test_model_definition_response_must_match_requested_id_and_revision() -> None:
+@pytest.mark.parametrize("version", [True, False, 0])
+@pytest.mark.parametrize("method", ["read", "execute"])
+def test_invalid_requested_kpi_version_fails_before_authorization_or_provider(
+    version, method: str
+) -> None:
     operations = Operations()
-    operations.define_model_value = model("model.other", 4)
+    api, authorization = service(operations, validator=validator_calls([]))
+
+    with pytest.raises(SemanticApiUnavailable):
+        if method == "read":
+            asyncio.run(api.read_kpi(scope=SCOPE, kpi_id="kpi.revenue", version=version))
+        else:
+            asyncio.run(api.execute_kpi(scope=SCOPE, kpi_id="kpi.revenue", version=version))
+
+    assert authorization.calls == []
+    assert operations.calls == []
+
+
+@pytest.mark.parametrize(
+    "provider_value",
+    [
+        model("model.other", 4),
+        model(revision=5),
+        model().model_copy(update={"revision": True}),
+    ],
+)
+def test_model_definition_response_must_match_requested_id_and_revision(provider_value) -> None:
+    operations = Operations()
+    operations.define_model_value = provider_value
     api, _ = service(operations)
 
     with pytest.raises(SemanticApiUnavailable):
@@ -201,7 +231,10 @@ def test_kpi_definition_requires_pinned_model_context_and_exact_saved_identity()
     ]
 
 
-@pytest.mark.parametrize("provider_value", [kpi("kpi.other", 3), kpi("kpi.revenue", 2), object()])
+@pytest.mark.parametrize(
+    "provider_value",
+    [kpi("kpi.other", 3), kpi("kpi.revenue", 2), kpi().model_copy(update={"version": True}), object()],
+)
 def test_kpi_definition_rejects_provider_response_for_another_revision(provider_value) -> None:
     operations = Operations()
     operations.define_kpi_value = provider_value
@@ -216,8 +249,16 @@ def test_kpi_definition_rejects_provider_response_for_another_revision(provider_
     [
         result(kpi_id="kpi.other"),
         result(kpi_version=2),
+        result().model_copy(update={"kpi_version": True}),
         result(model_id="model.other"),
         result(model_revision=5),
+        result().model_copy(
+            update={
+                "provenance": result().provenance.model_copy(
+                    update={"model_revision": True}
+                )
+            }
+        ),
         object(),
     ],
 )

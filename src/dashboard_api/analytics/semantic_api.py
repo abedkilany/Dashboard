@@ -12,12 +12,15 @@ from collections.abc import Awaitable, Callable
 from enum import StrEnum
 from typing import Protocol, TypeVar
 
+from pydantic import BaseModel
+
 from dashboard_api.analytics.kpi import KpiDefinition
 from dashboard_api.analytics.semantic import SemanticModel
 from dashboard_api.analytics.semantic_result import SemanticResult
 from dashboard_api.security.tenant_authorization import TenantScope
 
 _Result = TypeVar("_Result")
+_ContractModel = TypeVar("_ContractModel", bound=BaseModel)
 
 
 class SemanticAction(StrEnum):
@@ -81,6 +84,17 @@ class SemanticApiUnavailable(Exception):
     """Safe unavailable-operation failure without backend prose."""
 
 
+def _revalidate_provider(value: object, model_type: type[_ContractModel]) -> _ContractModel:
+    """Re-parse provider models so unchecked model_construct/copy data fails closed."""
+
+    if not isinstance(value, model_type):
+        raise SemanticApiUnavailable
+    try:
+        return model_type.model_validate(value.model_dump(mode="python"))
+    except Exception:
+        raise SemanticApiUnavailable from None
+
+
 class SemanticApiNotFound(Exception):
     """Safe resource-not-found signal from the operation port."""
 
@@ -105,38 +119,47 @@ class SemanticApiService:
 
     async def read_model(self, *, scope: TenantScope, model_id: str) -> SemanticModel:
         await self._authorize(scope, "semantic_model", model_id, SemanticAction.READ)
-        model = await self._invoke(self._operations.read_model, scope=scope, model_id=model_id)
+        model = _revalidate_provider(
+            await self._invoke(self._operations.read_model, scope=scope, model_id=model_id),
+            SemanticModel,
+        )
         if (
-            not isinstance(model, SemanticModel)
-            or model.model_id != model_id
-            or type(getattr(model, "model_revision", None)) is not int
-            or model.model_revision < 1
+            model.model_id != model_id
+            or type(getattr(model, "revision", None)) is not int
+            or model.revision < 1
         ):
             raise SemanticApiUnavailable
         return model
 
     async def define_model(self, *, scope: TenantScope, model: SemanticModel) -> SemanticModel:
         await self._authorize(scope, "semantic_model", model.model_id, SemanticAction.DEFINE)
-        result = await self._invoke(self._operations.define_model, scope=scope, model=model)
+        result = _revalidate_provider(
+            await self._invoke(self._operations.define_model, scope=scope, model=model),
+            SemanticModel,
+        )
         if (
-            not isinstance(result, SemanticModel)
-            or result.model_id != model.model_id
-            or type(getattr(model, "model_revision", None)) is not int
-            or model.model_revision < 1
-            or type(getattr(result, "model_revision", None)) is not int
-            or result.model_revision != model.model_revision
+            result.model_id != model.model_id
+            or type(getattr(model, "revision", None)) is not int
+            or model.revision < 1
+            or type(getattr(result, "revision", None)) is not int
+            or result.revision != model.revision
         ):
             raise SemanticApiUnavailable
         return result
 
     async def read_kpi(self, *, scope: TenantScope, kpi_id: str, version: int) -> KpiDefinition:
+        if type(version) is not int or version < 1:
+            raise SemanticApiUnavailable
         await self._authorize(scope, "kpi", kpi_id, SemanticAction.READ)
-        result = await self._invoke(
-            self._operations.read_kpi, scope=scope, kpi_id=kpi_id, version=version
+        result = _revalidate_provider(
+            await self._invoke(
+                self._operations.read_kpi, scope=scope, kpi_id=kpi_id, version=version
+            ),
+            KpiDefinition,
         )
         if (
-            not isinstance(result, KpiDefinition)
-            or result.kpi_id != kpi_id
+            result.kpi_id != kpi_id
+            or type(result.version) is not int
             or result.version != version
         ):
             raise SemanticApiUnavailable
@@ -151,10 +174,15 @@ class SemanticApiService:
         if definition.owner.kind.value == "user" and definition.owner.owner_id != scope.subject:
             raise SemanticApiDenied
         await self._validate_kpi_model_context(scope=scope, definition=definition)
-        result = await self._invoke(self._operations.define_kpi, scope=scope, definition=definition)
+        result = _revalidate_provider(
+            await self._invoke(
+                self._operations.define_kpi, scope=scope, definition=definition
+            ),
+            KpiDefinition,
+        )
         if (
-            not isinstance(result, KpiDefinition)
-            or result.kpi_id != definition.kpi_id
+            result.kpi_id != definition.kpi_id
+            or type(result.version) is not int
             or result.version != definition.version
         ):
             raise SemanticApiUnavailable
@@ -163,29 +191,38 @@ class SemanticApiService:
     async def execute_kpi(
         self, *, scope: TenantScope, kpi_id: str, version: int
     ) -> SemanticResult:
+        if type(version) is not int or version < 1:
+            raise SemanticApiUnavailable
         await self._authorize(scope, "kpi", kpi_id, SemanticAction.EXECUTE)
         if self._compatibility_validator is None:
             raise SemanticApiUnavailable
-        definition = await self._invoke(
-            self._operations.read_kpi, scope=scope, kpi_id=kpi_id, version=version
+        definition = _revalidate_provider(
+            await self._invoke(
+                self._operations.read_kpi, scope=scope, kpi_id=kpi_id, version=version
+            ),
+            KpiDefinition,
         )
         if (
-            not isinstance(definition, KpiDefinition)
-            or definition.kpi_id != kpi_id
+            definition.kpi_id != kpi_id
+            or type(definition.version) is not int
             or definition.version != version
         ):
             raise SemanticApiUnavailable
         model_id, model_revision = await self._validate_kpi_model_context(
             scope=scope, definition=definition
         )
-        result = await self._invoke(
-            self._operations.execute_kpi, scope=scope, kpi_id=kpi_id, version=version
+        result = _revalidate_provider(
+            await self._invoke(
+                self._operations.execute_kpi, scope=scope, kpi_id=kpi_id, version=version
+            ),
+            SemanticResult,
         )
         if (
-            not isinstance(result, SemanticResult)
-            or result.kpi_id != kpi_id
+            result.kpi_id != kpi_id
+            or type(result.kpi_version) is not int
             or result.kpi_version != version
             or result.provenance.model_id != model_id
+            or type(result.provenance.model_revision) is not int
             or result.provenance.model_revision != model_revision
         ):
             raise SemanticApiUnavailable
@@ -207,12 +244,14 @@ class SemanticApiService:
             raise SemanticApiUnavailable
 
         await self._authorize(scope, "semantic_model", model_id, SemanticAction.READ)
-        model = await self._invoke(self._operations.read_model, scope=scope, model_id=model_id)
+        model = _revalidate_provider(
+            await self._invoke(self._operations.read_model, scope=scope, model_id=model_id),
+            SemanticModel,
+        )
         if (
-            not isinstance(model, SemanticModel)
-            or model.model_id != model_id
-            or type(getattr(model, "model_revision", None)) is not int
-            or model.model_revision != model_revision
+            model.model_id != model_id
+            or type(getattr(model, "revision", None)) is not int
+            or model.revision != model_revision
         ):
             raise SemanticApiUnavailable
         try:
