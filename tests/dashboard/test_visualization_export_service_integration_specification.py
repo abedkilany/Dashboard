@@ -158,3 +158,27 @@ def test_interaction_service_denies_unbound_filter_before_query_dispatch():
         )
 
     assert dispatcher.calls == []
+
+
+def test_kpi_visualization_rejects_dashboard_filter_instead_of_silently_dropping_it():
+    _, _, dispatcher, _, visualizations, _ = build_services()
+    selected_filter = interaction_request().filters
+
+    with pytest.raises(DashboardDenied):
+        run(
+            visualizations.render(
+                scope=SCOPE,
+                dashboard_id="dashboard.sales",
+                request=DashboardVisualizationRequest(
+                    widget_id="tile.total",
+                    filters=selected_filter,
+                    drilldown=(),
+                    page_size=10,
+                    cursor=None,
+                ),
+                cancellation=NeverCancelled(),
+                expected_dashboard_revision=5,
+            )
+        )
+
+    assert dispatcher.calls == []

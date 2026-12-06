@@ -784,7 +784,7 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
     VisualizationMessageResolver resolveMessage,
   ) {
     final canFilter = snapshot.filterDimensionId != null &&
-        snapshot.filterValueType != null &&
+        snapshot.filterValueType == 'text' &&
         availableRegions.isNotEmpty &&
         snapshot.semanticModelId != null &&
         snapshot.semanticModelRevision != null;

@@ -539,6 +539,10 @@ class DashboardVisualizationService:
             raise DashboardDenied
         provenance: list[tuple[str, SemanticProvenance]] = []
         if tile.visualization_key == KPI_VISUALIZATION:
+            if request.filters or request.drilldown:
+                # Dashboard-wide interaction context cannot be silently dropped
+                # on a KPI tile whose semantic service accepts no such inputs.
+                raise DashboardDenied
             result = await self._semantics.execute_kpi(scope=scope, kpi_id=tile.kpi_id, version=tile.kpi_version)
             if result.provenance.model_id != model.model_id or result.provenance.model_revision != model.revision:
                 raise DashboardDenied

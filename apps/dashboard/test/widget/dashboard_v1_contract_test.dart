@@ -382,6 +382,48 @@ void main() {
     expect(transport.visualizationRequests, hasLength(requestsBeforeFilter));
   });
 
+  test('global filter is rejected before posts when an unbound KPI shares matching table and chart bindings', () async {
+    final tiles = [
+      _tile('tile.orders-kpi', 'kpi', 0),
+      _tile('tile.orders-chart', 'chart', 1),
+      _tile('tile.orders-table', 'table', 2),
+    ];
+    final transport = _DashboardTransport(
+      layoutRecord: _layoutFor(tiles),
+      visualizationRecords: {
+        'tile.orders-kpi': _visualizationFor('tile.orders-kpi', 'kpi'),
+        'tile.orders-chart': _visualizationFor('tile.orders-chart', 'chart'),
+        'tile.orders-table': _visualizationFor('tile.orders-table', 'table'),
+      },
+    );
+    final gateway = DashboardV1Gateway(
+      transport: transport,
+      sessionPolicy: _DashboardSession(),
+      exportSink: _DashboardSink(),
+    );
+    final snapshot = await gateway.loadDashboard(dashboardId: 'dashboard.orders');
+
+    expect(snapshot.charts, hasLength(1));
+    expect(snapshot.tables, hasLength(1));
+    expect(snapshot.filterDimensionId, isNull);
+    final requestsBeforeFilter = transport.visualizationRequests.length;
+    await expectLater(
+      gateway.loadDashboard(
+        dashboardId: 'dashboard.orders',
+        filters: const [
+          DashboardFilterSelection(
+            dimensionId: 'dimension.region',
+            valueType: 'text',
+            operator: 'eq',
+            value: 'synthetic-west',
+          ),
+        ],
+      ),
+      throwsA(isA<DashboardGatewayException>()),
+    );
+    expect(transport.visualizationRequests, hasLength(requestsBeforeFilter));
+  });
+
   test('server gateway accepts an API-valid empty layout', () async {
     final gateway = DashboardV1Gateway(
       transport: _DashboardTransport(
