@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from decimal import Decimal
 from datetime import date, datetime
 from typing import Annotated, TypeVar
@@ -73,8 +74,61 @@ def _reject_non_json_constant(value: str) -> None:
     raise ValueError(f"invalid JSON constant: {value}")
 
 
+def _preserve_typed_decimal_values(value: object) -> object:
+    """Move typed decimal lexemes through JSON mode without binary float."""
+    if isinstance(value, list):
+        return [_preserve_typed_decimal_values(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+
+    if isinstance(value.get("schema_version"), Decimal):
+        raise ValueError("schema version must be an integer token")
+    copied = {key: _preserve_typed_decimal_values(item) for key, item in value.items()}
+    if copied.get("value_type") == "decimal":
+        decimal_value = copied.get("value")
+        if isinstance(decimal_value, Decimal):
+            copied["value"] = str(decimal_value)
+        elif isinstance(decimal_value, list):
+            copied["value"] = [
+                str(item) if isinstance(item, Decimal) else item
+                for item in decimal_value
+            ]
+    return copied
+
+
+def _json_text_with_decimal(value: object) -> str:
+    """Serialize parsed JSON while keeping Decimal values as JSON numbers."""
+    if value is None:
+        return "null"
+    if type(value) is bool:
+        return "true" if value else "false"
+    if type(value) is int:
+        return str(value)
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError("non-finite JSON number")
+        number = str(value)
+        # A Decimal here represents a fractional/exponent JSON token, not
+        # an integer token. Preserve that distinction for strict integer fields.
+        if re.fullmatch(r"-?(?:0|[1-9][0-9]*)", number):
+            number += ".0"
+        if re.fullmatch(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", number) is None:
+            raise ValueError("invalid JSON number")
+        return number
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=True)
+    if isinstance(value, list):
+        return "[" + ",".join(_json_text_with_decimal(item) for item in value) + "]"
+    if isinstance(value, dict) and all(type(key) is str for key in value):
+        return "{" + ",".join(
+            json.dumps(key, ensure_ascii=True) + ":" + _json_text_with_decimal(item)
+            for key, item in value.items()
+        ) + "}"
+    raise ValueError("unsupported JSON value")
+
+
 async def _parse_json_body(request: Request, model_type: type[_BodyModel]) -> _BodyModel:
-    """Validate raw JSON in Pydantic JSON mode while preserving strict models."""
+    """Reject ambiguous JSON syntax, then validate contracts in JSON mode."""
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if content_type != "application/json" and not (
         content_type.startswith("application/") and content_type.endswith("+json")
@@ -82,30 +136,17 @@ async def _parse_json_body(request: Request, model_type: type[_BodyModel]) -> _B
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY)
     raw = await request.body()
     try:
-        # The standard decoder is used only to reject ambiguous JSON syntax;
-        # domain coercion and validation remain Pydantic JSON-mode behavior.
+        # Decode with Decimal for exact numeric lexemes and reject duplicate
+        # keys before normalizing back to JSON. Pydantic remains in JSON mode,
+        # so arrays, enum strings, dates, and strict JSON scalar semantics are
+        # handled by the declared contract instead of Python-mode coercion.
         parsed = json.loads(
             raw,
             object_pairs_hook=_unique_json_object,
             parse_constant=_reject_non_json_constant,
             parse_float=Decimal,
         )
-        # Preserve decimal number lexemes before Pydantic's JSON parser can
-        # round them through binary float. Other fields retain their types;
-        # unexpected fractional numbers outside decimal predicates fail closed.
-        if model_type is KpiDefinition and isinstance(parsed, dict):
-            filters = parsed.get("filters")
-            if isinstance(filters, list):
-                for predicate in filters:
-                    if isinstance(predicate, dict) and predicate.get("value_type") == "decimal":
-                        value = predicate.get("value")
-                        if isinstance(value, Decimal):
-                            predicate["value"] = str(value)
-                        elif isinstance(value, list):
-                            predicate["value"] = [
-                                str(item) if isinstance(item, Decimal) else item for item in value
-                            ]
-        normalized = json.dumps(parsed, allow_nan=False, ensure_ascii=True)
+        normalized = _json_text_with_decimal(_preserve_typed_decimal_values(parsed))
         return model_type.model_validate_json(normalized)
     except (ValueError, TypeError, ArithmeticError, UnicodeDecodeError, ValidationError, RecursionError):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY) from None

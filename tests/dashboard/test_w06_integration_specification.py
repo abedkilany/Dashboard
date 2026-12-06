@@ -109,6 +109,8 @@ def layout() -> DashboardLayout:
                 kpi_id="kpi.orders",
                 kpi_version=3,
                 visualization_key="table",
+                filter_dimension_id="dimension.region",
+                drilldown_dimension_ids=("dimension.region",),
                 placement=DashboardPlacement(
                     column=0, row=0, column_span=12, row_span=4
                 ),
@@ -127,6 +129,9 @@ def layout() -> DashboardLayout:
                 kpi_id="kpi.orders",
                 kpi_version=3,
                 visualization_key="chart",
+                chart_category_dimension_id="dimension.region",
+                filter_dimension_id="dimension.region",
+                drilldown_dimension_ids=("dimension.region",),
                 placement=DashboardPlacement(
                     column=6, row=4, column_span=6, row_span=3
                 ),
@@ -287,10 +292,13 @@ class DashboardAuthorization:
 
 
 class DashboardOperations:
+    def __init__(self, dashboard_record=None):
+        self.dashboard_record = dashboard_record
+
     async def read_dashboard(self, *, scope, dashboard_id):
         assert scope == SCOPE
         assert dashboard_id == "dashboard.sales"
-        return record()
+        return self.dashboard_record or record()
 
     async def create_dashboard(self, **kwargs):
         raise AssertionError("W06 read flows must not create dashboards")
@@ -422,11 +430,12 @@ def build_services(
     dispatcher=None,
     interaction_limits=None,
     kpi_result=None,
+    dashboard_record=None,
 ):
     dashboard_authorization = DashboardAuthorization(dashboard_allowed)
     dashboard_service = DashboardService(
         authorization=dashboard_authorization,
-        operations=DashboardOperations(),
+        operations=DashboardOperations(dashboard_record),
     )
     semantic_operations = SemanticOperations(
         model_revision=model_revision, kpi_result=kpi_result
@@ -546,7 +555,6 @@ def test_interaction_render_export_preserves_revision_scope_states_and_allowlist
                 drilldown=("dimension.region",),
                 page_size=10,
                 cursor=None,
-                chart_category_field_id="field.region",
                 chart_style=ChartStyle.BAR,
             ),
             cancellation=NeverCancelled(),

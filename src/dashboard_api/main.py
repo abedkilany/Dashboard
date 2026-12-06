@@ -10,15 +10,25 @@ from starlette.responses import Response
 from starlette.types import RequestResponseEndpoint
 
 from dashboard_api.api.semantic import router as semantic_router
+from dashboard_api.api.dashboard import DashboardApiServices, router as dashboard_router
 from dashboard_api.config import Settings
 from dashboard_api.errors import ERRORS, error_envelope
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    dashboard_services: DashboardApiServices | None = None,
+) -> FastAPI:
     """Create an API instance with validated settings and safe errors."""
     application_settings = settings or Settings()
     application = FastAPI(title=application_settings.service_name, version="1.0.0")
     application.include_router(semantic_router)
+    application.include_router(dashboard_router)
+    if dashboard_services is not None:
+        # Explicitly supplied adapters only; no synthetic or production backend
+        # is inferred from environment settings.
+        application.state.dashboard_api_services = dashboard_services
 
     @application.middleware("http")
     async def add_request_id(

@@ -342,6 +342,7 @@ class _DashboardReader:
                         tile_id="tile.orders",
                         kpi_id="kpi.orders",
                         kpi_version=3,
+                        drilldown_dimension_ids=("dimension.region",),
                         placement=DashboardPlacement(
                             column=0,
                             row=0,

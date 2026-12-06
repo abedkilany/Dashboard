@@ -4,16 +4,55 @@ import 'package:dashboard/dashboard_app.dart';
 import 'package:dashboard/screens/product_dashboard_page.dart';
 import 'package:dashboard/widgets/dashboard_visualizations.dart';
 
-class RecordingDashboardGateway implements DashboardScreenGateway {
-  RecordingDashboardGateway() : _fixture = SyntheticDashboardScreenGateway();
+class RecordingDashboardGateway extends SyntheticDashboardScreenGateway
+    implements DashboardRegionFilterCapability {
+  RecordingDashboardGateway({this.filterValueTypeOverride})
+      : _fixture = SyntheticDashboardScreenGateway();
 
   final SyntheticDashboardScreenGateway _fixture;
   DashboardInteractionCommand? interaction;
   DashboardExportCommand? export;
+  final String? filterValueTypeOverride;
 
   @override
-  Future<DashboardScreenSnapshot> loadDashboard({required String dashboardId}) =>
-      _fixture.loadDashboard(dashboardId: dashboardId);
+  bool get supportsRegionFilter => true;
+
+  @override
+  Future<DashboardScreenSnapshot> loadDashboard({
+    required String dashboardId,
+    List<DashboardFilterSelection> filters = const [],
+    List<String> drilldown = const [],
+    int pageSize = 100,
+    String? cursor,
+  }) async {
+    final snapshot = await _fixture.loadDashboard(
+      dashboardId: dashboardId,
+      filters: filters,
+      drilldown: drilldown,
+      pageSize: pageSize,
+      cursor: cursor,
+    );
+    final typeOverride = filterValueTypeOverride;
+    if (typeOverride == null) return snapshot;
+    return DashboardScreenSnapshot(
+      layout: snapshot.layout,
+      semanticModelId: snapshot.semanticModelId,
+      semanticModelRevision: snapshot.semanticModelRevision,
+      regions: snapshot.regions,
+      kpis: snapshot.kpis,
+      charts: snapshot.charts,
+      tables: snapshot.tables,
+      exportProvenance: snapshot.exportProvenance,
+      filters: snapshot.filters,
+      drilldown: snapshot.drilldown,
+      pageSize: snapshot.pageSize,
+      cursor: snapshot.cursor,
+      filterDimensionId: snapshot.filterDimensionId,
+      filterValueType: typeOverride,
+      filterLabelKey: snapshot.filterLabelKey,
+      sourceProvenance: snapshot.sourceProvenance,
+    );
+  }
 
   @override
   Future<DashboardScreenSnapshot> applyRegionFilter({required DashboardInteractionCommand command}) {
@@ -30,7 +69,7 @@ class RecordingDashboardGateway implements DashboardScreenGateway {
 
 void main() {
   testWidgets('application composes versioned layout with KPI, chart, table and provenance', (tester) async {
-    await tester.pumpWidget(const DashboardApp());
+    await tester.pumpWidget(const DashboardApp.synthetic());
     await tester.pumpAndSettle();
 
     expect(find.byType(DashboardKpiWidget), findsNWidgets(2));
@@ -43,7 +82,15 @@ void main() {
 
   testWidgets('filter and export submit bounded selectors through the gateway', (tester) async {
     final gateway = RecordingDashboardGateway();
-    await tester.pumpWidget(DashboardApp(dashboardGateway: gateway));
+    await tester.pumpWidget(DashboardApp(
+      gatewayConfiguration: DashboardGatewayConfiguration.synthetic(gateway: gateway),
+      dashboardId: SyntheticDashboardScreenGateway.dashboardId,
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(DropdownButtonFormField<String?>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('North').last);
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Apply filter'));
@@ -54,6 +101,10 @@ void main() {
     expect(gateway.interaction!.widgetId, 'tile.orders-table');
     expect(gateway.interaction!.kpiVersion, 3);
     expect(gateway.interaction!.pageSize, lessThanOrEqualTo(1000));
+    expect(gateway.interaction!.filters.single.dimensionId, 'dimension.region');
+    expect(gateway.interaction!.filters.single.valueType, 'text');
+    expect(gateway.interaction!.filters.single.value, 'region.north');
+    expect(gateway.interaction!.drilldown, isEmpty);
     expect(gateway.interaction!.toString(), isNot(contains('tenant')));
 
     await tester.tap(find.text('Request current page export'));
@@ -61,10 +112,27 @@ void main() {
     expect(gateway.export, isNotNull);
     expect(gateway.export!.expectedDashboardRevision, 1);
     expect(gateway.export!.widgetId, 'tile.orders-table');
+    expect(gateway.export!.filters.single.dimensionId, gateway.interaction!.filters.single.dimensionId);
+    expect(gateway.export!.filters.single.value, gateway.interaction!.filters.single.value);
+    expect(gateway.export!.pageSize, gateway.interaction!.pageSize);
+  });
+
+  testWidgets('string region dropdown stays unavailable for a non-text saved dimension', (tester) async {
+    final gateway = RecordingDashboardGateway(filterValueTypeOverride: 'integer');
+    await tester.pumpWidget(DashboardApp(
+      gatewayConfiguration: DashboardGatewayConfiguration.synthetic(gateway: gateway),
+      dashboardId: SyntheticDashboardScreenGateway.dashboardId,
+    ));
+    await tester.pumpAndSettle();
+
+    final dropdown = tester.widget<DropdownButtonFormField<String?>>(
+      find.byType(DropdownButtonFormField<String?>),
+    );
+    expect(dropdown.onChanged, isNull);
   });
 
   testWidgets('screen supports Arabic RTL direction and keyboard traversal', (tester) async {
-    await tester.pumpWidget(const DashboardApp(locale: Locale('ar')));
+    await tester.pumpWidget(const DashboardApp.synthetic(locale: Locale('ar')));
     await tester.pumpAndSettle();
 
     expect(Directionality.of(tester.element(find.byType(ProductDashboardPage))), TextDirection.rtl);

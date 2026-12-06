@@ -3,5 +3,7 @@ import 'package:flutter/material.dart';
 import 'dashboard_app.dart';
 
 void main() {
-  runApp(const DashboardApp());
+  runApp(const DashboardApp(
+    gatewayConfiguration: DashboardGatewayConfiguration.unconfigured(),
+  ));
 }

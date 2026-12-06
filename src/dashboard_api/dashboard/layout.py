@@ -7,6 +7,7 @@ Neither value is a tenant identifier or an authorization grant.
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -36,7 +37,26 @@ class DashboardTile(_Contract):
     kpi_id: str = Field(min_length=1, max_length=128, pattern=_OPAQUE_ID)
     kpi_version: int = Field(ge=1)
     visualization_key: str = Field(default="kpi", pattern=_VISUALIZATION_KEY)
+    # A chart's category is an immutable saved semantic-dimension binding.
+    # It is never inferred from field order or supplied as an arbitrary field.
+    chart_category_dimension_id: str | None = Field(
+        default=None, min_length=1, max_length=128, pattern=_OPAQUE_ID
+    )
+    filter_dimension_id: str | None = Field(
+        default=None, min_length=1, max_length=128, pattern=_OPAQUE_ID
+    )
+    drilldown_dimension_ids: tuple[str, ...] = Field(default=(), max_length=5)
     placement: DashboardPlacement
+
+    @model_validator(mode="after")
+    def validate_chart_binding(self) -> DashboardTile:
+        if self.visualization_key != "chart" and self.chart_category_dimension_id is not None:
+            raise ValueError("only chart tiles may bind a category dimension")
+        if len(self.drilldown_dimension_ids) != len(set(self.drilldown_dimension_ids)):
+            raise ValueError("saved drilldown dimensions must be unique")
+        if any(re.fullmatch(_OPAQUE_ID, item) is None for item in self.drilldown_dimension_ids):
+            raise ValueError("saved drilldown dimension is invalid")
+        return self
 
 
 class DashboardLayout(_Contract):

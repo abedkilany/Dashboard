@@ -1,0 +1,100 @@
+# Proposal only: no packager consumes this file yet.
+schema_version: 1
+status: proposed_owner_gates_open
+
+application:
+  source_manifest: ../../pubspec.yaml
+  source_lock: ../../pubspec.lock
+  source_entrypoint: ../../lib/main.dart
+  version_source: ../../pubspec.yaml
+  version_mapping_to_windows_package: owner_decision_required
+  display_name: null
+  package_identity_name: null
+  package_publisher: null
+  package_family_name: null
+
+sdk:
+  flutter_version: 3.50.2
+  flutter_revision: 7ba05ddf9b7af365a5d690bd7c42718d74a17a75
+  dart_version: 3.14.2
+  repository_manifest: ../../tool/flutter-sdk.json
+  lock_sha256: f089c36d48b748252289c9594e183c826c56592723ec942ca93d3e9a0f0585c4
+  lock_package_entries: 27
+  windows_sdk_archive_sha256: null
+  windows_sdk_archive_status: owner_resolved_prerequisite
+
+runner:
+  proposal: Flutter Windows desktop runner with CMake build files
+  generated_runner_present_in_repository: false
+  source_runner_present_in_repository: true
+  source_runner_flutter_template_revision: 7ba05ddf9b7af365a5d690bd7c42718d74a17a75
+  cmake_minimum_version: 3.14
+  cpp_standard: 17
+  target_architecture: x64
+  build_mode: release
+  build_command: flutter build windows --release --target lib/main.dart
+  proposed_artifact_directory: build/windows/x64/runner/Release
+  host_os: Windows
+  visual_studio_version: null
+  visual_studio_components: [Desktop development with C++]
+  windows_sdk_version: null
+  cmake_version: null
+  toolchain_versions: owner_resolved_prerequisites
+
+installer:
+  candidate_format: MSIX
+  selection_status: owner_decision_required
+  alternative_formats: [ZIP, MSI]
+  package_version: null
+  architecture: x64
+  install_scope: owner_decision_required
+  upgrade_and_uninstall_policy: owner_decision_required
+  include_only_release_runner_output: true
+  include_environment_files_or_credentials: false
+
+signing:
+  release_signature_required: true
+  certificate_subject: null
+  certificate_thumbprint: null
+  certificate_secret_reference: null
+  timestamp_service_url: null
+  values_and_provider: owner_resolved_prerequisites
+
+license_evidence:
+  lockfile: ../../pubspec.lock
+  lockfile_sha256: f089c36d48b748252289c9594e183c826c56592723ec942ca93d3e9a0f0585c4
+  locked_package_entries: 27
+  tracked_license_or_notice_files_found: false
+  dependency_license_inventory: not_available
+  flutter_sdk_notice_bundle_review: not_available
+  distribution_status: blocked_pending_owner_legal_review_and_notices
+
+release_gates:
+  - production_dashboard_composition_and_endpoint_configuration
+  - owner_approved_windows_sdk_and_toolchain_pins
+  - owner_selected_distribution_format_and_package_identity
+  - owner_controlled_signing_certificate_and_timestamp_policy
+  - complete_dependency_and_sdk_license_review_with_required_notices
+  - authorized_windows_release_build_and_packaging_evidence
+  - authorized_install_upgrade_uninstall_and_signature_specifications
+
+verification_specifications:
+  execution_status: NOT_RUN
+  authorization_required_for_execution: true
+  cases:
+    - id: PKG-WIN-RUNNER-00
+      expectation: checked_in_runner_sources_and_cmake_inputs_match_the_pinned_flutter_windows_sdk_contract
+    - id: PKG-WIN-METADATA-01
+      expectation: package_identity_and_version_match_owner_approved_inputs
+    - id: PKG-WIN-INSTALL-02
+      expectation: authorized_install_scope_and_shortcut_behavior_match_decision
+    - id: PKG-WIN-UPGRADE-03
+      expectation: upgrade_and_uninstall_follow_the_approved_data_retention_policy
+    - id: PKG-WIN-SIGNATURE-04
+      expectation: package_signature_and_timestamp_validate_with_approved_identity
+    - id: PKG-WIN-FAIL-CLOSED-05
+      expectation: release_packaging_fails_without_identity_certificate_or_required_notices
+    - id: PKG-WIN-CONTENTS-06
+      expectation: artifact_contains_release_outputs_and_no_secrets_or_environment_files
+    - id: PKG-WIN-INTEGRITY-07
+      expectation: published_artifact_hash_is_recorded_against_the_exact_source_revision

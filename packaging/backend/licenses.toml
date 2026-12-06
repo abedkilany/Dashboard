@@ -1,0 +1,296 @@
+# Exact package versions are from uv.lock. PyPI fields are source metadata,
+# not a legal determination; no package files were downloaded or inspected.
+inventory_version = 1
+retrieved_utc = "2026-12-06T10:02:51Z"
+lockfile = "../../uv.lock"
+lockfile_sha256 = "836495254c84a6241299591ed0cb51e8009603f9b91aa616f6fa9c2ef96c4a1d"
+lock_package_record_count = 31
+source_method = "read-only official PyPI release JSON metadata"
+legal_review_status = "OPEN"
+spdx_status = "not-generated"
+notice_status = "not-audited"
+distribution_license_reviewer = "W01 manager to assign"
+unknown_or_conflicting_rows_require_source_license_review = true
+
+[[package]]
+name = "alembic"
+version = "1.20.1"
+source_url = "https://pypi.org/pypi/alembic/1.20.1/json"
+metadata_field = "license_expression"
+reported_expression = "MIT"
+license_files_reported = ["LICENSE"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "annotated-types"
+version = "0.8.0"
+source_url = "https://pypi.org/pypi/annotated-types/0.8.0/json"
+metadata_field = "license_expression"
+reported_expression = "MIT"
+license_files_reported = ["LICENSE"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "anyio"
+version = "4.16.0"
+source_url = "https://pypi.org/pypi/anyio/4.16.0/json"
+metadata_field = "license_expression"
+reported_expression = "MIT"
+license_files_reported = ["LICENSE"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "certifi"
+version = "2026.11.20"
+source_url = "https://pypi.org/pypi/certifi/2026.11.20/json"
+metadata_field = "license"
+reported_license = "MPL-2.0"
+license_files_reported = ["LICENSE"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "click"
+version = "8.5.1"
+source_url = "https://pypi.org/pypi/click/8.5.1/json"
+metadata_field = "license_expression"
+reported_expression = "BSD-3-Clause"
+license_files_reported = ["LICENSE.txt"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "colorama"
+version = "0.4.6"
+source_url = "https://pypi.org/pypi/colorama/0.4.6/json"
+metadata_field = "missing"
+reported_expression = ""
+reported_license = ""
+license_files_reported = []
+status = "unknown-metadata-absent"
+
+[[package]]
+name = "dashboard-api"
+version = "0.1.0"
+source_url = "repository:pyproject.toml"
+metadata_field = "missing"
+reported_expression = ""
+reported_license = ""
+license_files_reported = []
+status = "unknown-project-license-not-declared"
+
+[[package]]
+name = "fastapi"
+version = "0.115.12"
+source_url = "https://pypi.org/pypi/fastapi/0.115.12/json"
+metadata_field = "missing"
+reported_expression = ""
+reported_license = ""
+license_files_reported = []
+status = "unknown-metadata-absent"
+
+[[package]]
+name = "greenlet"
+version = "3.5.6"
+source_url = "https://pypi.org/pypi/greenlet/3.5.6/json"
+metadata_field = "license_expression"
+reported_expression = "MIT AND PSF-2.0"
+license_files_reported = ["LICENSE", "LICENSE.PSF"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "h11"
+version = "0.16.0"
+source_url = "https://pypi.org/pypi/h11/0.16.0/json"
+metadata_field = "license"
+reported_license = "MIT"
+license_files_reported = ["LICENSE.txt"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "httpcore"
+version = "1.0.9"
+source_url = "https://pypi.org/pypi/httpcore/1.0.9/json"
+metadata_field = "license_expression"
+reported_expression = "BSD-3-Clause"
+license_files_reported = ["LICENSE.md"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "httpx"
+version = "0.28.1"
+source_url = "https://pypi.org/pypi/httpx/0.28.1/json"
+metadata_field = "license"
+reported_license = "BSD-3-Clause"
+license_files_reported = []
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "idna"
+version = "3.21"
+source_url = "https://pypi.org/pypi/idna/3.21/json"
+metadata_field = "license_expression"
+reported_expression = "BSD-3-Clause"
+license_files_reported = ["LICENSE.md"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "iniconfig"
+version = "2.3.1"
+source_url = "https://pypi.org/pypi/iniconfig/2.3.1/json"
+metadata_field = "license_expression"
+reported_expression = "MIT"
+license_files_reported = ["LICENSE"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "mako"
+version = "1.4.3"
+source_url = "https://pypi.org/pypi/mako/1.4.3/json"
+metadata_field = "license_expression"
+reported_expression = "MIT"
+license_files_reported = ["LICENSE"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "markupsafe"
+version = "3.0.4"
+source_url = "https://pypi.org/pypi/markupsafe/3.0.4/json"
+metadata_field = "license_expression"
+reported_expression = "BSD-3-Clause"
+license_files_reported = ["LICENSE.txt"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "packaging"
+version = "26.4"
+source_url = "https://pypi.org/pypi/packaging/26.4/json"
+metadata_field = "license_expression"
+reported_expression = "Apache-2.0 OR BSD-2-Clause"
+license_files_reported = ["LICENSE", "LICENSE.APACHE", "LICENSE.BSD"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "pluggy"
+version = "1.7.0"
+source_url = "https://pypi.org/pypi/pluggy/1.7.0/json"
+metadata_field = "license"
+reported_license = "MIT"
+license_files_reported = ["LICENSE"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "psycopg"
+version = "3.3.9"
+source_url = "https://pypi.org/pypi/psycopg/3.3.9/json"
+metadata_field = "license_expression"
+reported_expression = "LGPL-3.0-only"
+license_files_reported = ["LICENSE.txt"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "psycopg-binary"
+version = "3.3.9"
+source_url = "https://pypi.org/pypi/psycopg-binary/3.3.9/json"
+metadata_field = "license_expression"
+reported_expression = "LGPL-3.0-only"
+license_files_reported = ["LICENSE.txt"]
+status = "ambiguous-conflicts-with-repository-connector-guidance-review-bundled-components"
+notes = "PyPI field differs from docs/connectors/compatibility-matrix.md guidance describing LGPL-3.0-with-PSF-exception terms for bundled native components; inspect exact release license files and bundled components before disposition."
+
+[[package]]
+name = "pydantic"
+version = "2.14.4"
+source_url = "https://pypi.org/pypi/pydantic/2.14.4/json"
+metadata_field = "license_expression"
+reported_expression = "MIT"
+license_files_reported = ["LICENSE"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "pydantic-core"
+version = "2.50.5"
+source_url = "https://pypi.org/pypi/pydantic-core/2.50.5/json"
+metadata_field = "license_expression"
+reported_expression = "MIT"
+license_files_reported = ["LICENSE"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "pydantic-settings"
+version = "2.8.1"
+source_url = "https://pypi.org/pypi/pydantic-settings/2.8.1/json"
+metadata_field = "license_expression"
+reported_expression = "MIT"
+license_files_reported = ["LICENSE"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "pytest"
+version = "8.3.5"
+source_url = "https://pypi.org/pypi/pytest/8.3.5/json"
+metadata_field = "license"
+reported_license = "MIT"
+license_files_reported = []
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "python-dotenv"
+version = "1.2.4"
+source_url = "https://pypi.org/pypi/python-dotenv/1.2.4/json"
+metadata_field = "license"
+reported_license = "BSD-3-Clause"
+license_files_reported = ["LICENSE"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "sqlalchemy"
+version = "2.0.59"
+source_url = "https://pypi.org/pypi/sqlalchemy/2.0.59/json"
+metadata_field = "license"
+reported_license = "MIT"
+license_files_reported = ["LICENSE", "AUTHORS"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "starlette"
+version = "0.46.2"
+source_url = "https://pypi.org/pypi/starlette/0.46.2/json"
+metadata_field = "license_expression"
+reported_expression = "BSD-3-Clause"
+license_files_reported = ["LICENSE.md"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "typing-extensions"
+version = "4.16.0"
+source_url = "https://pypi.org/pypi/typing-extensions/4.16.0/json"
+metadata_field = "license_expression"
+reported_expression = "PSF-2.0"
+license_files_reported = ["LICENSE"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "typing-inspection"
+version = "0.4.5"
+source_url = "https://pypi.org/pypi/typing-inspection/0.4.5/json"
+metadata_field = "license_expression"
+reported_expression = "MIT"
+license_files_reported = ["LICENSE"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "tzdata"
+version = "2026.6"
+source_url = "https://pypi.org/pypi/tzdata/2026.6/json"
+metadata_field = "license"
+reported_license = "Apache-2.0"
+license_files_reported = ["LICENSE", "licenses/LICENSE_APACHE"]
+status = "reported-metadata-not-legal-approval"
+
+[[package]]
+name = "uvicorn"
+version = "0.34.0"
+source_url = "https://pypi.org/pypi/uvicorn/0.34.0/json"
+metadata_field = "license"
+reported_license = "BSD-3-Clause"
+license_files_reported = []
+status = "reported-metadata-not-legal-approval"

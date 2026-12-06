@@ -85,6 +85,7 @@ void main() {
       kpiVersion: 3,
       labelKey: 'chart.revenue',
       categoryLabelKey: 'dimension.month',
+      categoryDimensionId: 'dimension.month',
       valueLabelKey: 'measure.revenue',
       style: DashboardChartStyle.line,
       status: VisualizationResultStatus.partial,

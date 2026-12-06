@@ -78,6 +78,7 @@ void main() {
       kpiVersion: 1,
       labelKey: 'Trend',
       categoryLabelKey: 'Month',
+      categoryDimensionId: 'dimension.month',
       valueLabelKey: 'Count',
       style: DashboardChartStyle.line,
       status: VisualizationResultStatus.partial,

@@ -250,6 +250,7 @@ def test_chart_and_export_dtos_keep_decimal_values_typed_and_exact():
         category_label_key="dimension.category",
         value_label_key="measure.amount",
         category_field_id="field.category",
+        category_dimension_id="dimension.category",
         value_field_id="field.amount",
         style=ChartStyle.BAR,
         dataset_id="dataset.synthetic",
