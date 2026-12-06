@@ -1,6 +1,6 @@
 # W07 Security Closure, Integration & Deployment Readiness — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T09:10:00Z` (UTC; initial registration).
+Checkpoint timestamp: `2026-12-06T09:40:00Z` (UTC; delivery update).
 
 ## Mission and baseline
 
@@ -8,7 +8,7 @@ Checkpoint timestamp: `2026-12-06T09:10:00Z` (UTC; initial registration).
 - Canonical report registry: Issue [#10](https://github.com/abedkilany/Dashboard/issues/10).
 - Frozen base: `integration/w06-dashboard-builder` at `a3423b1b5271589f174711d3942bf992a01329d2`.
 - Integration branch: `integration/w07-integration-deployment`, created from that exact SHA.
-- Stacked integration PR: pending; it will target `integration/w06-dashboard-builder`, never `main`.
+- Stacked integration PR: [#83](https://github.com/abedkilany/Dashboard/pull/83), targeting `integration/w06-dashboard-builder`, never `main`.
 - Scope version: `DASHBOARD-DEV-v1`; authorized leaf weights total 125 points.
 - Start: implementation 775/1,000; final acceptance 25/1,000. Target implementation after all six independently reviewed leaves: 900/1,000.
 - W06 is closed. P07-T01–P07-T04 are already complete and receive no new credit. W08/final-readiness execution is out of scope.
@@ -17,7 +17,7 @@ Checkpoint timestamp: `2026-12-06T09:10:00Z` (UTC; initial registration).
 
 | Leaf | Points | Status | Dependencies | Gate |
 |---|---:|---|---|---|
-| P08-T01-L01 | 25 | In progress | P02–P06 and P07-T01–T04 reviewed in prior phases | First; three bounded implementation subcontracts converge here |
+| P08-T01-L01 | 25 | In progress; partial subcontracts integrated, aggregate review pending | P02–P06 and P07-T01–T04 reviewed in prior phases | First; three bounded implementation subcontracts converge here |
 | P08-T02-L01 | 20 | Planned | P08-T01-L01, P01-T06-L01 | Start after T01 review |
 | P07-T05-L01 | 15 | Planned | P07-T01–T04, P08-T01-L01 | Start in parallel with T02 after T01 review |
 | P08-T03-L01 | 25 | Planned | P08-T01-L01, P08-T02-L01, P07-T05-L01 | Start after both prerequisite leaves reviewed |
@@ -42,13 +42,15 @@ Manager-owned revision-binding subcontract: `src/dashboard_api/dashboard/interac
 
 | Workstream | Exact worker head | Manager status | Notes |
 |---|---|---|---|
-| `acceptance_readiness` — connector/reporting contract docs | `6905fd6bab079ab1b7290c97283ea751e4dd391d` | Source review PASS as a partial P08-T01 subcontract | PR #84 open; two newly owned docs only. No standalone weighted credit. W02 debt audit complete; read-only P08-T02 frontend dependency/license prep is in progress. P07-T05 has not started. |
-| `integration_foundation` — FastAPI dashboard routes | `2098ad709aaa90d43032105d4a3511c3c4163cd6` | Source review PASS for the bounded route surface; aggregate contract integration pending | PR #85 open. Routes require exact expected revision for interaction, visualization and export, trusted tenant scope and injected services; authored specs remain NOT_RUN. Worker is doing read-only P08-T03 deployment-boundary prep; no P08-T03 implementation has started. |
-| `progress_dashboard` — Flutter server-backed gateway | `9be8ffefc2a10b0b4c65d153fa0460ba89b4feae` | Review returned: mapping-only change does not yet implement `DashboardScreenGateway` transport or typed screen composition | Worker follow-up ownership expanded to include `main.dart`, `product_dashboard_page.dart`, a gateway adapter, and known focused app/localization specs. It must remove implicit synthetic startup and fail closed without server configuration. Region binding remains unavailable until a trusted mapping is returned. |
+| `acceptance_readiness` — connector/reporting contract docs | `6905fd6bab079ab1b7290c97283ea751e4dd391d` | Source review PASS as a partial P08-T01 subcontract | PR #84 merged into W07 integration as `f819884abc0686b70bc53d86c74d12c7edceec36`. Two docs only; no standalone credit. W02 debt audit complete; read-only P08-T02 Windows packaging/license evidence prep continues. P07-T05 implementation has not started. |
+| `integration_foundation` — FastAPI dashboard routes | `2098ad709aaa90d43032105d4a3511c3c4163cd6` | Source review PASS for the bounded route surface; aggregate contract integration pending | PR #85 merged into W07 integration as `a3ec0e78a76ccd010a58f90cded9cfdcd8ee4a3b`. Routes require exact expected revision for interaction, visualization and export, trusted tenant scope and injected services; authored specs remain NOT_RUN. Read-only deployment and operations evidence prep is complete; P08-T03/T04 implementation has not started. |
+| `progress_dashboard` — Flutter server-backed gateway | `9be8ffefc2a10b0b4c65d153fa0460ba89b4feae` | Review returned: mapping-only change did not implement `DashboardScreenGateway` transport or typed screen composition | Worker follow-up ownership includes `main.dart`, `product_dashboard_page.dart`, a gateway adapter and known focused app/localization specs. It must remove implicit synthetic startup and fail closed without server configuration. Region binding remains unavailable until a trusted mapping is returned. |
 
 Independent W02 debt audit confirms the role owners and OPEN status above. Evidence already present includes source-level tenant/credential ports and synthetic lifecycle specs for DEBT-01; an injected SQL Server DB-API boundary, TLS/read-only checks and candidate dependency documentation for DEBT-02; inherited connector ceilings and best-effort cancellation/cleanup logic for DEBT-03; and normalized metadata/explicit approval/value-state contracts for DEBT-04. Evidence is insufficient to close any: production membership/secret manager/durable transaction composition is unproven; no SQL Server driver/license/target compatibility evidence exists; a never-returning native call can retain a slot and selected-driver cancellation is unverified; dynamic metadata grant revocation and row-policy enforcement are not uniform. Synthetic execution remains `NOT_RUN`.
 
-Read-only P08-T02 preparation found locked versions but no reviewed license/SBOM inventory, Windows desktop runner/installer definition, Windows SDK/toolchain pin, or backend Windows service package. Flutter `intl:any` resolves to 0.20.3 in the committed lock; 23 hosted Dart packages have locked versions and hashes but no repository license/notice mapping. Backend `uv.lock` records 31 package versions/hashes; exact license/notice inventory remains outstanding. Container images are pinned by digest and compose targets linux/amd64; this does not define Windows app or backend distribution. These are preparation findings only: P08-T02 implementation has not started.
+Read-only P08-T02 preparation found locked versions but no reviewed license/SBOM inventory, Windows desktop runner/installer definition, or backend Windows service package. The app has a machine-readable Flutter pin for Linux x64 (Flutter 3.50.2 / Dart 3.14.2), but no Windows SDK/toolchain pin. Flutter `intl:any` resolves to 0.20.3 in the committed lock; 23 hosted Dart packages have locked versions and hashes but no repository license/notice mapping. Backend `uv.lock` records 31 package versions/hashes; exact license/notice inventory remains outstanding. Container images are pinned by digest and compose targets linux/amd64; this does not define Windows app or backend distribution. These are preparation findings only: P08-T02 implementation has not started.
+
+Read-only P08-T03/T04 preparation found the documented runnable target is a synthetic local Docker Compose development stack on Linux/amd64. It does not establish on-premises, cloud or hybrid support. Compose supplies Postgres startup health and API process liveness only; its named volume is synthetic and has no backup/restore procedure. No production identity/service composition, TLS/egress or secret-provider setup, analytical engine, Windows backend package, backup retention, RPO/RTO, HA, migration rollout/rollback procedure, persistent audit write path, operational metrics/alerts, incident/on-call/recovery runbook was found. Existing Alembic downgrade is destructive. These are preparation findings only; deployment and operations leaves remain gated and NOT_STARTED.
 
 Required evidence for each subcontract: branch and exact head SHA, changed-file list, behavior-to-test mapping, authored-test inventory, `NOT_RUN`, blockers, and model selection/runtime status. Manager will review the complete aggregate against P08-T01-L01 before integration credit. No task is marked complete before that review.
 
@@ -76,7 +78,7 @@ W06 confirms that all four debts remain open. The source review below preserves 
 These role assignments follow `docs/discovery/w02-operational-gates.md`; they do not name human assignees. Reconfirm them against the W02 source record before any closure claim. Review each debt individually after P08-T01 review. Close only with its specified traceable evidence; otherwise carry forward the named role owner, impact, and resolution condition.
 
 - Analytical engine selection remains deferred; no approval to select one is present.
-- The initial local integration tree was exactly the frozen base `a3423b1b5271589f174711d3942bf992a01329d2`. Latest pushed manager integration head at this checkpoint revision is `4635b9e8cff884cc59d5fb816e53b8ab79892319`; it is a development candidate, not a final delivery SHA.
+- The initial local integration tree was exactly the frozen base `a3423b1b5271589f174711d3942bf992a01329d2`. Latest integrated W07 head before this checkpoint documentation update is `a3ec0e78a76ccd010a58f90cded9cfdcd8ee4a3b`; it is a development candidate, not a final delivery SHA. It includes the manager revision guards and reviewed docs/API route subcontracts, but no complete P08-T01 credit has been awarded.
 - Tests and test discovery, builds, lint/type checks, benchmarks, product CI, deployments, live databases/source connections, real customer data, and engine selection remain prohibited. Synthetic authoring is allowed. Every execution status remains `NOT_RUN`.
 - No new performance target is inferred or approved. Existing bounded-query, pagination, cancellation and resource-limit contracts remain in force; any performance-sensitive change must document its synthetic workload and budget without measuring it.
 - No central publisher, workflow or displayed progress percentage changes are authorized.
