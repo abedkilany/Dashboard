@@ -1,9 +1,9 @@
 """Bounded, tenant-authorized exports of rendered dashboard table pages.
 
-The exporter accepts only an already-rendered semantic table, rebinds it to a
-persisted dashboard tile, asks current server-side policy for an export grant,
-and emits an explicit allowlist of values and provenance metadata. It does not
-run queries or follow pagination cursors.
+The exporter obtains its table and provenance through the trusted visualization
+facade, asks current server-side policy for an export grant, and emits an
+explicit allowlist of values and metadata. It does not follow pagination
+cursors.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import io
 import json
 import re
 from collections.abc import Iterable
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Protocol
@@ -36,6 +37,7 @@ _OPAQUE_ID = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 MAX_EXPORT_ROWS = 1_000
 MAX_EXPORT_BYTES = 10 * 1024 * 1024
 MAX_EXPORT_LINEAGE_IDS = 256
+CSV_COLUMNS = ("record_type", "field_or_key", "value", "value_kind", "state", "observed_at")
 EXPORTABLE_METADATA = frozenset(
     {
         "dashboard_revision",
@@ -164,6 +166,27 @@ def _metadata(
 def _cell_value(cell: object) -> object:
     """Keep value states explicit; never turn absence into a numeric zero."""
     return cell.model_dump(mode="json")  # type: ignore[attr-defined,no-any-return]
+
+
+def _scalar_kind(value: object) -> str:
+    """CSV companion tag disambiguating values after their text encoding."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int):
+        return "integer"
+    if isinstance(value, float):
+        return "float"
+    if isinstance(value, Decimal):
+        return "decimal"
+    if isinstance(value, datetime):
+        return "datetime"
+    if isinstance(value, date):
+        return "date"
+    if isinstance(value, str):
+        return "text"
+    return ""
 
 
 def _spreadsheet_safe(value: object) -> str:
@@ -326,15 +349,13 @@ class DashboardExportService:
         else:
             stream = io.StringIO(newline="")
             writer = csv.writer(stream, lineterminator="\r\n")
-            writer.writerow(
-                ("record_type", "field_or_key", "value", "state", "observed_at")
-            )
+            writer.writerow(CSV_COLUMNS)
             for key, value in metadata.items():
                 writer.writerow(
-                    ("metadata", _spreadsheet_safe(key), _spreadsheet_safe(value), "", "")
+                    ("metadata", _spreadsheet_safe(key), _spreadsheet_safe(value), "", "", "")
                 )
             for column, index in zip(columns, source_indexes, strict=True):
-                writer.writerow(("column", _spreadsheet_safe(column.field_id), "", "", ""))
+                writer.writerow(("column", _spreadsheet_safe(column.field_id), "", "", "", ""))
                 for row in checked_table.rows:
                     cell = row.cells[index]
                     raw_value = (
@@ -342,11 +363,13 @@ class DashboardExportService:
                         if cell.state.value in {"value", "stale"}
                         else ""
                     )
+                    value_kind = _scalar_kind(raw_value) if cell.state.value in {"value", "stale"} else ""
                     writer.writerow(
                         (
                             "value",
                             _spreadsheet_safe(column.field_id),
                             _spreadsheet_safe(raw_value),
+                            value_kind,
                             cell.state.value,
                             cell.observed_at.isoformat() if cell.observed_at else "",
                         )
