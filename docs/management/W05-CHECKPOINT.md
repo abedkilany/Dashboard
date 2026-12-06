@@ -1,8 +1,8 @@
 # W05 Semantic Model & KPIs — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T00:00:29Z`.
-- Current integration head: `4173f9a3a1768de983d39a395e16e0b61161d823`.
-Manager status: In progress. Five implementation leaves are reviewed and integrated; P05-T05 is in progress.
+Checkpoint timestamp: `2026-12-06T00:05:38Z`.
+- Current integration head: `d7024f886a2dd71e2c26b61a0e3be077d9ade735`.
+Manager status: In progress. All six authorized implementation leaves are manager-reviewed and integrated at the pinned product head; delivery gate is ready for lead review.
 
 ## Mission and baseline
 
@@ -10,7 +10,7 @@ Manager status: In progress. Five implementation leaves are reviewed and integra
 - Scope: `DASHBOARD-DEV-v1`; six authorized leaves, 125 total points.
 - Frozen base: `integration/w04-sync-analytics` at `ee1ab61684f9d2d483ba939f1de98d0b6657bf0b`.
 - Integration branch: `integration/w05-semantic-kpis`, created directly from the frozen base.
-- Starting implementation: 530/1,000. Current reviewed implementation: 640/1,000. Target after W05 review: 655/1,000. Final acceptance remains 25/1,000.
+- Starting implementation: 530/1,000. Current reviewed implementation: 655/1,000. All 125/125 authorized W05 points are manager-reviewed; final acceptance remains separately 25/1,000. Final acceptance remains 25/1,000.
 - W04 development CLOSED; prior stacked implementation PRs remain open and unmerged.
 - W02-DEBT-01–04 remain OPEN. No analytical engine selection, live source/DB, real data, W06, merge to main or final acceptance.
 - Tests and test discovery, builds, lint, type checks, benchmarks, product CI, DB/container operations and source access are prohibited. Tests must be authored and remain `NOT_RUN`.
@@ -24,9 +24,9 @@ Manager status: In progress. Five implementation leaves are reviewed and integra
 | P05-T02-L01 | 25 | manager-reviewed implemented | Dynamic KPI definitions, versioning/compatibility, units, aggregation, filters and ownership | Reviewed P05-T01-L01 |
 | P05-T03-L01 | 20 | manager-reviewed implemented | Missing, null, invalid, stale, unavailable and zero semantics with provenance | P03-T03-L01, P03-T04-L01, reviewed P05-T01-L01 |
 | P05-T04-L01 | 20 | manager-reviewed implemented | Stable semantic API/error contract, tenant authorization and localization-ready labels | Reviewed P05-T01-L01, P05-T02-L01, P07-T01-L01 |
-| P05-T05-L01 | 15 | in progress | Synthetic semantic/KPI behavior and permission specifications | Reviewed P05-T01-L01 through P05-T04-L01 |
+| P05-T05-L01 | 15 | manager-reviewed implemented | Synthetic semantic/KPI behavior and permission specifications | Reviewed P05-T01-L01 through P05-T04-L01 |
 
-Current reviewed W05 progress: 110/125 mission points. Weights and task criteria are immutable. All behavior tasks require authored, source-reviewed synthetic tests; execution remains `NOT_RUN`.
+Current reviewed W05 progress: 125/125 mission points. Weights and task criteria are immutable. All behavior tasks require authored, source-reviewed synthetic tests; execution remains `NOT_RUN`.
 
 ## Prerequisite and architecture review
 
@@ -55,11 +55,10 @@ Manager model selection and runtime identity are not exposed by this session. No
 - Reporting reconciliation at 23:47:16Z found 575/1,000 implementation and 25/1,000 final acceptance in the central snapshot. Its checkpoint-format error is corrected in this file. Reporting-only workflow runs #495 and manually dispatched #47584960144 failed with HTTP 403 while fetching the publisher script. Snapshot `reports/owner-inbox/project-state.json` at SHA `eb04bce47cdc22b1564338b75560d6f8a270ec20` remains from 23:43:26Z at 530/1,000 and 25/1,000 with the older format error. No further retries pending publisher-fetch repair. Latest incident record: [Issue #10 comment #7447964317](https://github.com/abedkilany/Dashboard/issues/10#issuecomment-7447964317).
 - The publisher and displayed percentage are not manually modified. Current task and branch progress must be evidenced by canonical reports and the central snapshot.
 
-## Dependency order and next actions
+- P05-T05-L01 delivery `788f5545b381f36fad85ce7a7f7c373dfeb0c805` passed manager source review. It adds composed synthetic semantic/KPI/API authorization and value/provenance specifications plus the requirement coverage map; test-side cross-definition compatibility remains an explicitly documented integration follow-up. The delivery was integrated at the pinned product head above. Authored tests remain NOT_RUN.
+- P05-T05 manager review is recorded on Issue #67; the canonical Issue #10 delivery/review/checkpoint records identify the exact integration head and keep execution status NOT_RUN.
+- Central progress is not verified at 655/1,000. The last observed snapshot is stale (530/1,000 implementation, 25/1,000 acceptance), and reporting-only publication failed on HTTP 403 while fetching its publisher script. The open reporting incident and no-retry status remain in effect; displayed progress has not been edited manually.
 
-1. P05-T02-L01 and P05-T03-L01 are assigned in parallel after reviewed P05-T01-L01; worktrees use separate file ownership and derive from the reviewed code head.
-2. Manager reviews each exact delivery and test source; no tests or other validation are executed.
-3. P05-T04-L01 starts after reviewed P05-T02-L01; P05-T01-L01 and P07-T01-L01 are already reviewed.
-4. P05-T05-L01 starts after reviewed P05-T01-L01 through P05-T04-L01.
-5. Keep this checkpoint, Issue #67, Issue #10 records, central snapshot and stacked PR #68 consistent after each material change.
-6. Stop at the W05 delivery gate; final acceptance is separate.
+## Delivery gate
+
+All six authorized leaves are reviewed and integrated for 125/125 W05 points, yielding a reconciled target of 655/1,000 implementation. Acceptance remains unchanged at 25/1,000 pending separate lead review. Tests are authored only and NOT_RUN. Stop here pending lead review; do not merge the stacked PR into main.
