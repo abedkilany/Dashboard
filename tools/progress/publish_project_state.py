@@ -5,7 +5,11 @@ import json
 import os
 import re
 import urllib.parse
-from publish_owner_inbox import API, WEB, REPO, BRANCH, FENCE, api, timestamp
+import urllib.request
+import hashlib
+import io
+import zipfile
+from publish_owner_inbox import API, WEB, REPO, BRANCH, FENCE, api, timestamp, main as publish_inbox
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
 LEAF = re.compile(r"^P\d{2}-T\d{2}-L\d{2}$")
@@ -325,8 +329,8 @@ def reviewed_checkpoint(mission, scope, get):
     status_line=re.search(r"(?m)^Manager status: ([^\n]+)",body)
     if status_line:
         statement=status_line[1].lower()
-        state=("awaiting_lead_review" if "awaiting lead review" in statement else
-               "completed" if "development closed" in statement else
+        state=("completed" if "development closed" in statement else
+               "awaiting_lead_review" if "awaiting lead review" in statement or "ready for lead review" in statement else
                "in_progress" if statement.startswith("in progress.") else
                "blocked" if statement.startswith("blocked") else None)
         if state:
@@ -442,8 +446,44 @@ def reconcile(scope, rows, get, config=None):
                         "implemented":total(p["leaves"],bool),"accepted":total(p["leaves"],lambda r:bool(r and r.get("accepted")))} for p in scope["phases"]]}, warnings
 
 
-def inventory(sha, get, prior=None):
-    if prior and prior.get("sha") == sha and prior.get("complete"):
+def archive_blob_reader():
+    """Read immutable public archives, not hundreds of REST blob requests.
+
+    Verify each archived file against its tree blob SHA; never extract or execute
+    repository content. Missing or transformed members make inventory incomplete.
+    """
+    archives={}
+    blobs={}
+    limit=32*1024*1024
+    def read(commit, entry):
+        digest=entry["sha"]
+        if digest in blobs:
+            return blobs[digest]
+        if not SHA.fullmatch(commit):
+            raise ValueError("Invalid archive ref")
+        if commit not in archives:
+            url="https://codeload.github.com/"+REPO+"/zip/"+commit
+            with urllib.request.urlopen(url,timeout=30) as response:
+                payload=response.read(limit+1)
+            if len(payload)>limit:
+                raise ValueError("Archive exceeds reporting byte cap")
+            archive=zipfile.ZipFile(io.BytesIO(payload))
+            names={n.split("/",1)[1]:n for n in archive.namelist() if "/" in n and not n.endswith("/")}
+            archives[commit]=(archive,names)
+        archive,names=archives[commit]
+        name=names.get(entry["path"])
+        if name is None or archive.getinfo(name).file_size>200000:
+            return None
+        data=archive.read(name)
+        if len(data)!=entry.get("size") or hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()!=digest:
+            return None
+        blobs[digest]=data
+        return data
+    return read
+
+
+def inventory(sha, get, prior=None, read_blob=None):
+    if prior and prior.get("sha") == sha and (prior.get("complete") or prior.get("inventoryVersion")==2):
         return prior
     tree = get("/git/trees/" + sha + "?recursive=1")
     if tree.get("truncated") or not isinstance(tree.get("tree"), list):
@@ -476,8 +516,15 @@ def inventory(sha, get, prior=None):
         if kind == "vendor" or b.get("size",0)>200000 or sampled>=150:
             out["complete"]=False
             continue
-        blob=get("/git/blobs/"+b["sha"])
-        text=base64.b64decode(blob["content"]).decode("utf-8",errors="replace")
+        if read_blob is None:
+            blob=get("/git/blobs/"+b["sha"])
+            data=base64.b64decode(blob["content"])
+        else:
+            data=read_blob(sha,b)
+            if data is None:
+                out["complete"]=False
+                continue
+        text=data.decode("utf-8",errors="replace")
         sampled+=1
         out["physical"]+=len(text.splitlines())
         if kind=="source":
@@ -491,6 +538,8 @@ def inventory(sha, get, prior=None):
                 out["complete"]=False
         if kind=="test":
             out["tests"]+=len(re.findall(r"(?m)^\s*(?:async\s+)?def\s+test_\w+\s*\(|\b(?:test|testWidgets|it)\s*\(\s*['\"]",text))
+    if read_blob is not None:
+        out['inventoryVersion']=2
     return out
 
 
@@ -737,9 +786,10 @@ def main():
               "incidents":clean("incident","incident_id",{"incident_id","summary","status","evidence","timestamp_utc"}),
               "runReports":sum(r["type"]=="test_run" for r in rows),"verifiedExecuted":None,"verifiedPassed":None,"verifiedFailed":None}
     inv={}
+    read_blob=archive_blob_reader()
     for key,ref in (("main",main_sha),("preview",get("/pulls/9")["head"]["sha"])):
         try:
-            inv[key]=inventory(ref,get,old.get(key))
+            inv[key]=inventory(ref,get,old.get(key),read_blob)
         except Exception:
             inv[key]=old.get(key)
             warnings.append(key+": inventory unavailable")
@@ -758,7 +808,7 @@ def main():
             current_base=(get("/branches/"+urllib.parse.quote(base_ref,safe=""))["commit"]["sha"] if base_ref != "main" else None)
             if not valid_mission_integration_pr(pr,mission,config,current_head,current_base):
                 raise ValueError("mission integration PR refs do not match configuration")
-            inv[key]=inventory(current_head,get,old.get(key) or (old.get("integration") if mission["id"] == "W01-FINAL" else None))
+            inv[key]=inventory(current_head,get,old.get(key) or (old.get("integration") if mission["id"] == "W01-FINAL" else None),read_blob)
             integration_refs[mission["id"]]={"number":pr["number"],"url":pr["html_url"],"headRef":head_ref,
                 "baseRef":base_ref,"sha":current_head,"verified":True}
         except Exception:
@@ -801,4 +851,5 @@ def main():
 
 
 if __name__=="__main__":
+    publish_inbox()
     main()
