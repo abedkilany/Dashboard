@@ -52,7 +52,10 @@ class MemoryMemberships:
         (None, uuid4()),
         (VerifiedPrincipal(subject=SUBJECT, verified=False), uuid4()),
         (VerifiedPrincipal(subject="", verified=True), uuid4()),
+        (VerifiedPrincipal(subject=17, verified=True), uuid4()),  # type: ignore[arg-type]
+        (VerifiedPrincipal(subject=UUID(int=1), verified=True), uuid4()),  # type: ignore[arg-type]
         (VerifiedPrincipal(subject=SUBJECT, verified=True), None),
+        (VerifiedPrincipal(subject=SUBJECT, verified=True), "tenant-a"),  # type: ignore[arg-type]
     ],
 )
 def test_missing_or_unverified_identity_and_selector_fail_closed(
@@ -151,3 +154,22 @@ def test_membership_store_failure_denies_without_leaking_error() -> None:
             tenant_selector=uuid4(),
             memberships=UnavailableStore(),
         )
+
+
+@pytest.mark.parametrize("result", [1, "true", None])
+def test_non_boolean_membership_result_fails_closed(result: object) -> None:
+    class MalformedStore:
+        async def is_active_member(self, *, subject: str, tenant_id: UUID) -> bool:
+            return result  # type: ignore[return-value]
+
+    with pytest.raises(AuthorizationDenied, match="tenant access denied"):
+        resolve(
+            principal=VerifiedPrincipal(subject=SUBJECT, verified=True),
+            tenant_selector=uuid4(),
+            memberships=MalformedStore(),
+        )
+
+
+def test_resource_boundary_rejects_untrusted_scope_object() -> None:
+    with pytest.raises(AuthorizationDenied, match="resource access denied"):
+        authorize_resource_tenant(scope=object(), resource_tenant_id=uuid4())  # type: ignore[arg-type]

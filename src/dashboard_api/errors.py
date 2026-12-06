@@ -3,6 +3,28 @@
 from dataclasses import dataclass
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict
+
+
+class ApiErrorDetail(BaseModel):
+    """Documented public error fields; params contain localized values only."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str
+    message_key: str
+    params: dict[str, Any]
+    request_id: str
+    retryable: bool
+
+
+class ApiErrorResponse(BaseModel):
+    """Versioned API error envelope shared by all routes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    error: ApiErrorDetail
+
 
 @dataclass(frozen=True)
 class ApiError:
@@ -18,6 +40,7 @@ ERRORS: dict[int, ApiError] = {
     409: ApiError("VERSION_CONFLICT", "errors.version.conflict"),
     422: ApiError("VALIDATION_FAILED", "errors.request.validationFailed"),
     429: ApiError("RATE_LIMITED", "errors.rate.limited", retryable=True),
+    503: ApiError("SERVICE_UNAVAILABLE", "errors.service.unavailable", retryable=True),
 }
 
 

@@ -9,6 +9,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
 from starlette.types import RequestResponseEndpoint
 
+from dashboard_api.api.semantic import router as semantic_router
 from dashboard_api.config import Settings
 from dashboard_api.errors import ERRORS, error_envelope
 
@@ -17,6 +18,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """Create an API instance with validated settings and safe errors."""
     application_settings = settings or Settings()
     application = FastAPI(title=application_settings.service_name, version="1.0.0")
+    application.include_router(semantic_router)
 
     @application.middleware("http")
     async def add_request_id(
