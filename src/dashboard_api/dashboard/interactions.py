@@ -14,10 +14,16 @@ from typing import Protocol
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from dashboard_api.analytics.contracts import (
+    AccessAction,
+    AccessGrant,
     AggregateField,
+    AnalyticsQuery,
     AnalyticsQueryPage,
     CancellationSignal,
     FieldComparison,
+    OrderDirection,
+    SortField,
+    assert_authorized,
     AuthorizationDenied as AnalyticsAuthorizationDenied,
 )
 from dashboard_api.analytics.kpi import KpiDefinition, KpiFilter
@@ -130,6 +136,13 @@ class DashboardInteractionResult(_Contract):
     page: AnalyticsQueryPage
 
 
+class DashboardQueryDispatchResult(_Contract):
+    """Internal dispatcher receipt from one bounded query call."""
+
+    query: AnalyticsQuery
+    page: AnalyticsQueryPage
+
+
 class DashboardInteractionDenied(Exception):
     """Safe authorization or revision-binding denial."""
 
@@ -151,15 +164,39 @@ class DashboardInteractionCancelled(Exception):
 
 
 class DashboardInteractionDispatcher(Protocol):
-    """Adapter to a bounded, authorized query service, never a source engine."""
+    """Adapter to a bounded, authorized query service, never a source engine.
+
+    Return the exact structured query used for execution alongside its page.
+    The same current server-issued grant is passed into dispatch, then the
+    service independently checks query, grant and page bindings.
+    """
 
     async def dispatch(
         self,
         *,
         scope: TenantScope,
         plan: DashboardInteractionPlan,
+        grant: AccessGrant,
         cancellation: CancellationSignal,
-    ) -> AnalyticsQueryPage: ...
+    ) -> DashboardQueryDispatchResult: ...
+
+
+class DashboardInteractionQueryAuthorization(Protocol):
+    """Resolve semantic context and mint a current QUERY grant before dispatch.
+
+    Implementations resolve the dataset/source revisions from the exact
+    semantic model revision in ``plan`` using trusted server metadata, then
+    call the current analytics authorization port. The request cannot select
+    a dataset independently.
+    """
+
+    async def authorize_interaction(
+        self,
+        *,
+        scope: TenantScope,
+        plan: DashboardInteractionPlan,
+        cancellation: CancellationSignal,
+    ) -> AccessGrant: ...
 
 
 def _revalidate(value: object, model_type: type[BaseModel], error_type):
@@ -190,11 +227,13 @@ class DashboardInteractionService:
         dashboards: DashboardService,
         semantics: SemanticApiService,
         dispatcher: DashboardInteractionDispatcher,
+        query_authorization: DashboardInteractionQueryAuthorization,
         limits: DashboardInteractionLimits = DashboardInteractionLimits(),
     ) -> None:
         self._dashboards = dashboards
         self._semantics = semantics
         self._dispatcher = dispatcher
+        self._query_authorization = query_authorization
         self._limits = _revalidate(limits, DashboardInteractionLimits, ValueError)
 
     async def execute(
@@ -271,8 +310,32 @@ class DashboardInteractionService:
         if _check_cancelled(cancellation):
             raise DashboardInteractionCancelled
         try:
-            page = await self._dispatcher.dispatch(
-                scope=scope, plan=plan, cancellation=cancellation
+            grant = await self._query_authorization.authorize_interaction(
+                scope=scope,
+                plan=plan,
+                cancellation=cancellation,
+            )
+            grant = _revalidate(grant, AccessGrant, DashboardInteractionDenied)
+            assert isinstance(grant, AccessGrant)
+            assert_authorized(
+                grant=grant,
+                scope=scope,
+                dataset=grant.dataset,
+                action=AccessAction.QUERY,
+            )
+        except (DashboardInteractionDenied, AnalyticsAuthorizationDenied):
+            raise DashboardInteractionDenied from None
+        except Exception:
+            raise DashboardInteractionUnavailable from None
+
+        if _check_cancelled(cancellation):
+            raise DashboardInteractionCancelled
+        try:
+            dispatch_result = await self._dispatcher.dispatch(
+                scope=scope,
+                plan=plan,
+                grant=grant,
+                cancellation=cancellation,
             )
         except (DashboardInteractionCancelled, DashboardInteractionLimitExceeded):
             raise
@@ -283,14 +346,18 @@ class DashboardInteractionService:
 
         if _check_cancelled(cancellation):
             raise DashboardInteractionCancelled
-        validated_page = _revalidate(page, AnalyticsQueryPage, DashboardInteractionUnavailable)
-        assert isinstance(validated_page, AnalyticsQueryPage)
-        if len(validated_page.rows) > validated.page_size:
-            raise DashboardInteractionLimitExceeded
-        if validated_page.encoded_bytes != validated_page.canonical_payload_bytes():
-            raise DashboardInteractionUnavailable
-        if validated_page.encoded_bytes > self._limits.max_result_bytes:
-            raise DashboardInteractionLimitExceeded
+        validated_dispatch = _revalidate(
+            dispatch_result,
+            DashboardQueryDispatchResult,
+            DashboardInteractionUnavailable,
+        )
+        assert isinstance(validated_dispatch, DashboardQueryDispatchResult)
+        validated_page = self._validate_authorized_page(
+            scope=scope,
+            plan=plan,
+            grant=grant,
+            dispatch_result=validated_dispatch,
+        )
         return DashboardInteractionResult(
             widget_id=validated.widget_id,
             kpi_id=validated.kpi_id,
@@ -299,6 +366,75 @@ class DashboardInteractionService:
             semantic_model_revision=validated.semantic_model_revision,
             page=validated_page,
         )
+
+    def _validate_authorized_page(
+        self,
+        *,
+        scope: TenantScope,
+        plan: DashboardInteractionPlan,
+        grant: AccessGrant,
+        dispatch_result: DashboardQueryDispatchResult,
+    ) -> AnalyticsQueryPage:
+        query = dispatch_result.query
+        page = dispatch_result.page
+        expected_query = AnalyticsQuery(
+            dataset=query.dataset,
+            field_ids=plan.group_by,
+            group_by=plan.group_by,
+            aggregates=(plan.aggregate,),
+            filters=plan.filters,
+            order_by=tuple(
+                SortField(field_id=field_id, direction=OrderDirection.ASC)
+                for field_id in plan.group_by
+            ),
+            page_size=plan.page_size,
+            cursor=plan.cursor,
+        )
+        if query != expected_query:
+            raise DashboardInteractionDenied
+        if query.dataset != grant.dataset:
+            raise DashboardInteractionDenied
+        try:
+            assert_authorized(
+                grant=grant,
+                scope=scope,
+                dataset=query.dataset,
+                action=AccessAction.QUERY,
+            )
+        except Exception:
+            raise DashboardInteractionDenied from None
+
+        expected_columns = (*plan.group_by, plan.aggregate.output_id)
+        if (
+            page.dataset != query.dataset
+            or page.columns != expected_columns
+        ):
+            raise DashboardInteractionUnavailable
+        if len(page.rows) > plan.page_size:
+            raise DashboardInteractionLimitExceeded
+        if page.encoded_bytes != page.canonical_payload_bytes():
+            raise DashboardInteractionUnavailable
+        if page.encoded_bytes > self._limits.max_result_bytes:
+            raise DashboardInteractionLimitExceeded
+
+        row_ids: set[str] = set()
+        for row in page.rows:
+            if row.row_id in row_ids:
+                raise DashboardInteractionUnavailable
+            row_ids.add(row.row_id)
+            field_ids = tuple(item.field_id for item in row.fields)
+            if field_ids != expected_columns:
+                raise DashboardInteractionUnavailable
+
+        if page.next_cursor is not None and (
+            not page.next_cursor
+            or not page.rows
+            or page.next_cursor == query.cursor
+            or not query.order_by
+            or page.status.value == "unavailable"
+        ):
+            raise DashboardInteractionUnavailable
+        return page
 
     def _enforce_request_limits(self, request: DashboardInteractionRequest) -> None:
         if (
