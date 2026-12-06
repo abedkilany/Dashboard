@@ -12,6 +12,7 @@ from dashboard_api.dashboard.layout import (
     DashboardRecord,
     DashboardTile,
 )
+from dashboard_api.dashboard.postgres import create_postgres_dashboard_service
 from dashboard_api.dashboard.service import (
     DashboardAction,
     DashboardConflict,
@@ -294,3 +295,31 @@ def test_save_rejects_invalid_expected_revisions_before_policy_or_store_access()
 
     assert authorization.calls == []
     assert operations.calls == []
+
+
+def test_save_revalidates_constructed_layouts_before_authorization_or_persistence():
+    api, authorization, operations = service()
+    valid_layout = layout()
+    invalid_layout = valid_layout.model_copy(
+        update={"tiles": (valid_layout.tiles[0], valid_layout.tiles[0])}
+    )
+
+    with pytest.raises(DashboardUnavailable):
+        asyncio.run(
+            api.save(
+                scope=SCOPE,
+                layout=invalid_layout,
+                expected_revision=None,
+            )
+        )
+
+    assert authorization.calls == []
+    assert operations.calls == []
+
+
+def test_postgres_composition_rejects_a_non_postgresql_metadata_url():
+    with pytest.raises(ValueError):
+        create_postgres_dashboard_service(
+            database_url="sqlite+aiosqlite:///dashboard.db",
+            authorization=Authorization(),
+        )

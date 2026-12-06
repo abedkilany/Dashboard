@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 from collections.abc import Iterator
@@ -14,8 +15,23 @@ from alembic.config import Config
 from pytest import FixtureRequest
 import pytest
 from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.engine import Connection, Engine, URL, make_url
 from sqlalchemy.exc import DBAPIError
+
+from dashboard_api.dashboard.layout import (
+    DashboardLayout,
+    DashboardPlacement,
+    DashboardTile,
+)
+from dashboard_api.dashboard.postgres import PostgresDashboardOperations
+from dashboard_api.dashboard.service import (
+    DashboardAction,
+    DashboardConflict,
+    DashboardNotFound,
+    DashboardService,
+)
+from dashboard_api.security.tenant_authorization import TenantScope
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -62,7 +78,7 @@ def _migration_config(database_url: URL) -> Config:
 
 
 def _reset_owned_schema(engine: Engine) -> None:
-    """Reset only the T05 schema/version table in the already guarded test DB."""
+    """Reset the app-owned metadata schema in the guarded disposable test DB."""
     with engine.begin() as connection:
         connection.execute(text("SET ROLE dashboard_migrator"))
         connection.execute(text("DROP SCHEMA IF EXISTS dashboard_metadata CASCADE"))
@@ -101,6 +117,42 @@ def _insert_synthetic_event(engine: Engine, tenant_id: UUID, event_id: UUID) -> 
         )
 
 
+def _dashboard_layout(*, title_key: str = "dashboard.synthetic") -> DashboardLayout:
+    return DashboardLayout(
+        dashboard_id="dashboard.synthetic",
+        title_key=title_key,
+        schema_version=1,
+        grid_columns=12,
+        tiles=(
+            DashboardTile(
+                tile_id="tile.synthetic",
+                kpi_id="kpi.synthetic",
+                kpi_version=1,
+                placement=DashboardPlacement(
+                    column=0, row=0, column_span=12, row_span=2
+                ),
+            ),
+        ),
+    )
+
+
+def _async_app_engine(database: TestDatabase):
+    async_url = database.app_url.set(drivername="postgresql+psycopg")
+    return create_async_engine(async_url, pool_pre_ping=True)
+
+
+class _AllowDashboardAccess:
+    async def is_allowed(
+        self, *, scope, resource_type, resource_id, action: DashboardAction
+    ) -> bool:
+        return (
+            isinstance(scope, TenantScope)
+            and resource_type == "dashboard"
+            and bool(resource_id)
+            and action in {DashboardAction.READ, DashboardAction.DEFINE}
+        )
+
+
 @pytest.fixture
 def metadata_database(
     request: FixtureRequest,
@@ -131,6 +183,8 @@ def test_migration_from_empty_database_creates_versioned_tenant_schema(metadata_
             assert set(inspector.get_table_names(schema="dashboard_metadata")) == {
                 "tenants",
                 "audit_events",
+                "dashboard_heads",
+                "dashboard_layout_revisions",
             }
             version = connection.execute(
                 text("SELECT version_num FROM dashboard_migrations.alembic_version")
@@ -158,11 +212,56 @@ def test_migration_from_empty_database_creates_versioned_tenant_schema(metadata_
                     "WHERE n.nspname = 'dashboard_metadata' AND c.relkind = 'r'"
                 )
             ).scalar_one()
-        assert version == "0001_tenant_audit"
+        assert version == "0002_dashboard_layouts"
         assert forced_rls is True
         assert tuple(migration_role_posture) == (False, False, False, False, False)
         assert tuple(migration_login_posture) == (False, False)
         assert migration_login_can_use_app_role is False
+    finally:
+        engine.dispose()
+
+
+def test_dashboard_metadata_tables_have_forced_rls_and_append_only_app_grants(
+    metadata_database: TestDatabase,
+) -> None:
+    engine = create_engine(metadata_database.migration_url)
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SET ROLE dashboard_migrator"))
+            rls_tables = connection.execute(
+                text(
+                    "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity "
+                    "FROM pg_catalog.pg_class c "
+                    "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                    "WHERE n.nspname = 'dashboard_metadata' AND c.relkind = 'r' "
+                    "AND c.relname IN ('dashboard_heads', 'dashboard_layout_revisions')"
+                )
+            ).all()
+            revisions_update = connection.execute(
+                text(
+                    "SELECT has_table_privilege('dashboard_app', "
+                    "'dashboard_metadata.dashboard_layout_revisions', 'UPDATE')"
+                )
+            ).scalar_one()
+            revisions_delete = connection.execute(
+                text(
+                    "SELECT has_table_privilege('dashboard_app', "
+                    "'dashboard_metadata.dashboard_layout_revisions', 'DELETE')"
+                )
+            ).scalar_one()
+            head_revision_update = connection.execute(
+                text(
+                    "SELECT has_column_privilege('dashboard_app', "
+                    "'dashboard_metadata.dashboard_heads', 'current_revision', 'UPDATE')"
+                )
+            ).scalar_one()
+        assert {(name, rls, forced) for name, rls, forced in rls_tables} == {
+            ("dashboard_heads", True, True),
+            ("dashboard_layout_revisions", True, True),
+        }
+        assert revisions_update is False
+        assert revisions_delete is False
+        assert head_revision_update is True
     finally:
         engine.dispose()
 
@@ -318,3 +417,180 @@ def test_runtime_role_cannot_manage_schema_or_mutate_audit_history(metadata_data
     finally:
         migration_engine.dispose()
         app_engine.dispose()
+
+
+def test_dashboard_adapter_round_trips_layout_history_in_tenant_metadata(
+    metadata_database: TestDatabase,
+) -> None:
+    tenant_id = uuid4()
+    migration_engine = create_engine(metadata_database.migration_url)
+    _insert_synthetic_tenant(migration_engine, tenant_id)
+    migration_engine.dispose()
+    scope = TenantScope(tenant_id=tenant_id, subject="synthetic-dashboard-author")
+    engine = _async_app_engine(metadata_database)
+    service = DashboardService(
+        authorization=_AllowDashboardAccess(),
+        operations=PostgresDashboardOperations(engine),
+    )
+
+    async def scenario() -> None:
+        created = await service.save(
+            scope=scope,
+            layout=_dashboard_layout(),
+            expected_revision=None,
+        )
+        edited = await service.save(
+            scope=scope,
+            layout=_dashboard_layout(title_key="dashboard.edited"),
+            expected_revision=created.revision,
+        )
+        loaded = await service.read(scope=scope, dashboard_id="dashboard.synthetic")
+
+        async with engine.connect() as connection:
+            await connection.execute(text("SET LOCAL ROLE dashboard_app"))
+            await connection.execute(
+                text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
+                {"tenant_id": str(tenant_id)},
+            )
+            revision_count = (
+                await connection.execute(
+                    text(
+                        "SELECT count(*) FROM dashboard_metadata.dashboard_layout_revisions "
+                        "WHERE tenant_id = :tenant_id AND dashboard_id = :dashboard_id"
+                    ),
+                    {
+                        "tenant_id": tenant_id,
+                        "dashboard_id": "dashboard.synthetic",
+                    },
+                )
+            ).scalar_one()
+
+        assert created.revision == 1
+        assert edited.revision == 2
+        assert loaded == edited
+        assert revision_count == 2
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_dashboard_adapter_compare_and_swap_allows_exactly_one_concurrent_edit(
+    metadata_database: TestDatabase,
+) -> None:
+    tenant_id = uuid4()
+    migration_engine = create_engine(metadata_database.migration_url)
+    _insert_synthetic_tenant(migration_engine, tenant_id)
+    migration_engine.dispose()
+    scope = TenantScope(tenant_id=tenant_id, subject="synthetic-dashboard-author")
+    engine = _async_app_engine(metadata_database)
+    service = DashboardService(
+        authorization=_AllowDashboardAccess(),
+        operations=PostgresDashboardOperations(engine),
+    )
+
+    async def scenario() -> None:
+        await service.save(
+            scope=scope,
+            layout=_dashboard_layout(),
+            expected_revision=None,
+        )
+
+        async def edit(title_key: str):
+            try:
+                return await service.save(
+                    scope=scope,
+                    layout=_dashboard_layout(title_key=title_key),
+                    expected_revision=1,
+                )
+            except DashboardConflict as conflict:
+                return conflict
+
+        outcomes = await asyncio.gather(
+            edit("dashboard.concurrentA"),
+            edit("dashboard.concurrentB"),
+        )
+        successes = [item for item in outcomes if not isinstance(item, DashboardConflict)]
+        conflicts = [item for item in outcomes if isinstance(item, DashboardConflict)]
+        latest = await service.read(scope=scope, dashboard_id="dashboard.synthetic")
+
+        async with engine.connect() as connection:
+            await connection.execute(text("SET LOCAL ROLE dashboard_app"))
+            await connection.execute(
+                text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
+                {"tenant_id": str(tenant_id)},
+            )
+            history_count = (
+                await connection.execute(
+                    text(
+                        "SELECT count(*) FROM dashboard_metadata.dashboard_layout_revisions "
+                        "WHERE tenant_id = :tenant_id AND dashboard_id = :dashboard_id"
+                    ),
+                    {
+                        "tenant_id": tenant_id,
+                        "dashboard_id": "dashboard.synthetic",
+                    },
+                )
+            ).scalar_one()
+
+        assert len(successes) == 1
+        assert successes[0].revision == 2
+        assert len(conflicts) == 1
+        assert latest.revision == 2
+        assert latest.layout.title_key in {
+            "dashboard.concurrentA",
+            "dashboard.concurrentB",
+        }
+        assert history_count == 2
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_dashboard_adapter_enforces_rls_and_hides_another_tenant_dashboard(
+    metadata_database: TestDatabase,
+) -> None:
+    tenant_a, tenant_b = uuid4(), uuid4()
+    migration_engine = create_engine(metadata_database.migration_url)
+    _insert_synthetic_tenant(migration_engine, tenant_a)
+    _insert_synthetic_tenant(migration_engine, tenant_b)
+    migration_engine.dispose()
+    scope_a = TenantScope(tenant_id=tenant_a, subject="synthetic-a")
+    scope_b = TenantScope(tenant_id=tenant_b, subject="synthetic-b")
+    engine = _async_app_engine(metadata_database)
+    service = DashboardService(
+        authorization=_AllowDashboardAccess(),
+        operations=PostgresDashboardOperations(engine),
+    )
+
+    async def scenario() -> None:
+        await service.save(
+            scope=scope_b,
+            layout=_dashboard_layout(title_key="dashboard.tenantB"),
+            expected_revision=None,
+        )
+        async with engine.connect() as connection:
+            await connection.execute(text("SET LOCAL ROLE dashboard_app"))
+            without_tenant = (
+                await connection.execute(
+                    text(
+                        "SELECT dashboard_id "
+                        "FROM dashboard_metadata.dashboard_heads"
+                    )
+                )
+            ).scalars().all()
+        with pytest.raises(DashboardNotFound):
+            await service.read(scope=scope_a, dashboard_id="dashboard.synthetic")
+        b_record = await service.read(
+            scope=scope_b, dashboard_id="dashboard.synthetic"
+        )
+        assert without_tenant == []
+        assert b_record.layout.title_key == "dashboard.tenantB"
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        asyncio.run(engine.dispose())

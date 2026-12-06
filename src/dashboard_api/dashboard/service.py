@@ -112,27 +112,31 @@ class DashboardService:
             type(expected_revision) is not int or expected_revision < 1
         ):
             raise DashboardUnavailable
-        await self._authorize(scope, layout.dashboard_id, DashboardAction.DEFINE)
+        validated_layout = _revalidate(layout, DashboardLayout)
+        assert isinstance(validated_layout, DashboardLayout)
+        await self._authorize(
+            scope, validated_layout.dashboard_id, DashboardAction.DEFINE
+        )
         if expected_revision is None:
             value = await self._invoke(
                 self._operations.create_dashboard,
                 scope=scope,
-                layout=layout,
+                layout=validated_layout,
             )
             expected_result_revision = 1
         else:
             value = await self._invoke(
                 self._operations.update_dashboard,
                 scope=scope,
-                layout=layout,
+                layout=validated_layout,
                 expected_revision=expected_revision,
             )
             expected_result_revision = expected_revision + 1
         result = _revalidate(value, DashboardRecord)
         assert isinstance(result, DashboardRecord)
         if (
-            result.layout.dashboard_id != layout.dashboard_id
-            or result.layout != layout
+            result.layout.dashboard_id != validated_layout.dashboard_id
+            or result.layout != validated_layout
             or result.revision != expected_result_revision
         ):
             raise DashboardUnavailable
