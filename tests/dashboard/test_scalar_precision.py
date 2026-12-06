@@ -20,9 +20,6 @@ from dashboard_api.analytics.contracts import (
     StoredAnalyticsRow,
     AnalyticsFieldValue,
 )
-from dashboard_api.analytics.scalar_serialization import (
-    analytics_numeric_as_float,
-)
 from dashboard_api.analytics.semantic_result import (
     SemanticFreshness,
     SemanticProvenance,
@@ -396,22 +393,3 @@ def test_json_export_boundary_emits_tagged_decimal_without_float_coercion():
     }
 
 
-@pytest.mark.parametrize(
-    "value,expected",
-    [
-        (0, 0.0),
-        (Decimal("0.125"), 0.125),
-        (Decimal("1e-10000"), None),
-        (-12.5, -12.5),
-        (True, None),
-        ("12.5", None),
-        (date(2026, 12, 6), None),
-        (Decimal("1e10000"), None),
-        (float("inf"), None),
-        (None, None),
-    ],
-)
-def test_chart_numeric_projection_is_finite_typed_and_never_invents_zero(
-    value, expected
-):
-    assert analytics_numeric_as_float(value) == expected

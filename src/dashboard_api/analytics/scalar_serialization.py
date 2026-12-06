@@ -4,7 +4,10 @@ JSON has one untyped string category and a binary floating-point number model.
 Analytics DTOs therefore encode scalar values as a small tagged object before
 JSON serialization. The tag distinguishes Decimal/date/datetime from ordinary
 text and keeps bool distinct from int; Decimal wire text is parsed directly as
-Decimal and never passes through float.
+Decimal and never passes through float. Python visualization DTOs retain typed
+scalar cells and enforce numeric type/finite-value restrictions; they do not
+project plotting coordinates. The Flutter chart painter owns its finite numeric
+coordinate projection and must keep the typed cell for labels and exports.
 """
 
 from __future__ import annotations
@@ -143,30 +146,6 @@ def validate_analytics_scalar(value: object) -> AnalyticsScalarValue:
 def serialize_analytics_scalar(value: object) -> dict[str, object]:
     """Pydantic plain serializer used by scalar DTO fields and collections."""
     return analytics_scalar_to_wire(validate_analytics_scalar(value))
-
-
-def analytics_numeric_as_float(value: object) -> float | None:
-    """Return a finite plotting coordinate for a supported numeric scalar.
-
-    This is a deliberately lossy display projection for chart coordinates.
-    The typed scalar itself remains Decimal/int/float for labels and exports.
-    Booleans, text, dates, missing values, non-finite numbers, and Decimal
-    values outside the finite float range return ``None`` rather than becoming
-    a misleading zero or infinity.
-    """
-    if type(value) not in {int, float, Decimal}:
-        return None
-    if isinstance(value, float) and not math.isfinite(value):
-        return None
-    if isinstance(value, Decimal) and not value.is_finite():
-        return None
-    try:
-        projected = float(value)
-    except (OverflowError, ValueError):
-        return None
-    if type(value) is Decimal and value != 0 and projected == 0.0:
-        return None
-    return projected if math.isfinite(projected) else None
 
 
 AnalyticsScalarWire: TypeAlias = Annotated[
