@@ -3,6 +3,8 @@
 This is an additive presentation contract. It keeps an actual scalar distinct
 from missing, null, invalid and unavailable states, and carries the revisions
 and timestamps needed to explain where the value came from and how fresh it is.
+Its scalar field uses the shared tagged JSON boundary so Decimal/date/datetime
+values retain their original types across DTO revalidation.
 """
 
 from __future__ import annotations

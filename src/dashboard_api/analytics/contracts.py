@@ -13,7 +13,7 @@ import asyncio
 import math
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from decimal import Decimal
 from enum import StrEnum
 from typing import Protocol, TypeAlias
@@ -22,22 +22,17 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    StrictBool,
-    StrictFloat,
-    StrictInt,
-    StrictStr,
     field_validator,
     model_validator,
 )
 
+from dashboard_api.analytics.scalar_serialization import AnalyticsScalarWire
 from dashboard_api.security.tenant_authorization import TenantScope
 
 _OPAQUE_ID = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 _CURSOR_MAX_LENGTH = 4096
 
-AnalyticsScalar: TypeAlias = (
-    StrictBool | StrictInt | StrictFloat | StrictStr | Decimal | date | datetime
-)
+AnalyticsScalar: TypeAlias = AnalyticsScalarWire
 
 
 class AccessAction(StrEnum):
