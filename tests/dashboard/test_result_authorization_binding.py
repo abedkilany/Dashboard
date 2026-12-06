@@ -1,9 +1,18 @@
 """Synthetic authorization binding regressions; NOT_RUN by assignment."""
 
+from datetime import date, datetime, timezone
+from decimal import Decimal
+
 import pytest
 from pydantic import ValidationError
 
-from dashboard_api.dashboard.exports import DashboardExportRequest
+from dashboard_api.analytics.contracts import AnalyticsCell, AnalyticsValueState
+from dashboard_api.dashboard.exports import (
+    CSV_COLUMNS,
+    DashboardExportRequest,
+    _cell_value,
+    _scalar_kind,
+)
 from dashboard_api.dashboard.visualization import DashboardVisualizationRequest
 
 
@@ -37,3 +46,27 @@ def test_chart_selection_uses_field_selector_not_page_identity():
     )
     assert request.chart_category_field_id == "region-code"
     assert not hasattr(request, "page")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected_kind"),
+    [
+        (Decimal("12.50"), "decimal"),
+        ("12.50", "text"),
+        (date(2026, 12, 6), "date"),
+        (datetime(2026, 12, 6, tzinfo=timezone.utc), "datetime"),
+        (True, "boolean"),
+        (12, "integer"),
+        (12.5, "float"),
+    ],
+)
+def test_csv_value_kind_disambiguates_scalar_values(value, expected_kind):
+    assert "value_kind" in CSV_COLUMNS
+    assert _scalar_kind(value) == expected_kind
+
+
+def test_json_export_cell_remains_a_nested_tagged_cell():
+    cell = AnalyticsCell(state=AnalyticsValueState.VALUE, value=Decimal("12.50"))
+    encoded = _cell_value(cell)
+    assert encoded["state"] == "value"
+    assert encoded["value"] == "12.50"
