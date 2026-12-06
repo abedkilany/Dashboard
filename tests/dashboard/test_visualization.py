@@ -18,6 +18,13 @@ from dashboard_api.analytics.contracts import (
     QueryIssue,
     StoredAnalyticsRow,
 )
+from dashboard_api.analytics.contracts import AggregateOperation
+from dashboard_api.analytics.kpi import (
+    KpiCompatibilityPolicy, KpiDefinition, KpiOwner, KpiOwnerKind, KpiUnit, KpiUnitKind,
+)
+from dashboard_api.analytics.semantic import (
+    SemanticEntity, SemanticMeasure, SemanticModel, SemanticScalarType, SemanticTypeDefinition,
+)
 from dashboard_api.analytics.semantic_result import (
     SemanticFreshness,
     SemanticProvenance,
@@ -40,6 +47,7 @@ from dashboard_api.dashboard.visualization import (
     ChartStyle,
     ChartWidgetView,
     DashboardVisualizationService,
+    DashboardVisualizationRequest,
     FieldLabel,
     KpiRenderRequest,
     KpiRenderer,
@@ -165,6 +173,44 @@ def query_page() -> AnalyticsQueryPage:
 
 def render_registry() -> VisualizationRegistry:
     return VisualizationRegistry.with_builtins()
+
+
+def trusted_semantic_services():
+    definition = KpiDefinition(
+        kpi_id="kpi.synthetic", version=4, semantic_model_id="model.synthetic",
+        semantic_model_revision=3, label_key="kpi.synthetic",
+        owner=KpiOwner(kind=KpiOwnerKind.SYSTEM, owner_id="system.synthetic"),
+        measure_id="measure.synthetic", aggregation=AggregateOperation.SUM,
+        unit=KpiUnit(kind=KpiUnitKind.COUNT), filters=(),
+        compatibility_policy=KpiCompatibilityPolicy.BREAKING,
+    )
+    model = SemanticModel(
+        model_id="model.synthetic", revision=3, label_key="model.synthetic",
+        entities=(SemanticEntity(
+            entity_id="entity.synthetic", label_key="entity.synthetic",
+            measures=(SemanticMeasure(
+                measure_id="measure.synthetic", label_key="measure.synthetic",
+                field_id="field.synthetic", operation=AggregateOperation.SUM,
+                result_type=SemanticTypeDefinition(kind=SemanticScalarType.INTEGER),
+            ),),
+        ),),
+    )
+
+    class Semantics:
+        async def read_kpi(self, **kwargs):
+            return definition
+
+        async def read_model(self, **kwargs):
+            return model
+
+        async def execute_kpi(self, **kwargs):
+            return semantic_result()
+
+    class Interactions:
+        async def execute(self, **kwargs):
+            raise AssertionError("KPI rendering must not dispatch an interaction")
+
+    return Semantics(), Interactions()
 
 
 def test_default_registry_dispatches_kpi_and_preserves_zero_and_provenance():
@@ -516,33 +562,30 @@ def test_render_facade_dispatches_only_the_saved_tile_binding():
         async def update_dashboard(self, *, scope, layout, expected_revision):
             raise AssertionError("unexpected update")
 
+    semantics, interactions = trusted_semantic_services()
     service = DashboardVisualizationService(
         dashboards=DashboardService(
             authorization=AllowReads(), operations=OneDashboard()
         ),
         registry=render_registry(),
+        semantics=semantics,
+        interactions=interactions,
     )
-    request = KpiRenderRequest(
-        widget_id="tile.revenue",
-        kpi_id="kpi.synthetic",
-        kpi_version=4,
-        label_key="kpi.synthetic",
-        result=semantic_result(),
-    )
+    request = DashboardVisualizationRequest(widget_id="tile.revenue")
 
     rendered = asyncio.run(
         service.render(
             scope=SCOPE,
             dashboard_id="dashboard.synthetic",
-            widget_id="tile.revenue",
             request=request,
             cancellation=NeverCancelled(),
         )
     )
 
-    assert isinstance(rendered, KpiWidgetView)
     assert rendered.widget_id == "tile.revenue"
-    assert rendered.kpi_version == 4
+    assert rendered.dashboard_revision == 2
+    assert isinstance(rendered.view, KpiWidgetView)
+    assert rendered.view.kpi_version == 4
 
 
 def test_render_facade_authorizes_dashboard_read_before_renderer_access():
@@ -601,24 +644,20 @@ def test_render_facade_authorizes_dashboard_read_before_renderer_access():
                 result=semantic_result(),
             )
 
+    semantics, interactions = trusted_semantic_services()
     visualization_service = DashboardVisualizationService(
         dashboards=dashboard_service,
         registry=VisualizationRegistry((UnreachableRenderer(),)),
+        semantics=semantics,
+        interactions=interactions,
     )
-    request = KpiRenderRequest(
-        widget_id="tile.revenue",
-        kpi_id="kpi.synthetic",
-        kpi_version=4,
-        label_key="kpi.synthetic",
-        result=semantic_result(),
-    )
+    request = DashboardVisualizationRequest(widget_id="tile.revenue")
 
     with pytest.raises(DashboardDenied):
         asyncio.run(
             visualization_service.render(
                 scope=SCOPE,
                 dashboard_id="dashboard.synthetic",
-                widget_id="tile.revenue",
                 request=request,
                 cancellation=NeverCancelled(),
             )
