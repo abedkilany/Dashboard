@@ -1,6 +1,6 @@
 # W06 Dashboard Builder — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T01:52:41Z`.
+Checkpoint timestamp: `2026-12-06T01:55:54Z`.
 Manager status: in progress. P07-T03-L01, P06-T01-L01 and P06-T02-L01 are independently reviewed/integrated; P06-T03-L01, P06-T04-L01 and P06-T05-L01 are assigned in parallel from isolated worktrees; P06-T06-L01 waits for their reviewed completion.
 
 ## Mission and baseline
@@ -44,6 +44,8 @@ Manager model selection/runtime telemetry is unavailable in this session. The le
 P07-T03-L01, P06-T01-L01 and P06-T02-L01 passed independent manager source review and are integrated at the product-code head `56cb6bddef9ff9bf5265a3f31961ac5da7b15d5c`; cumulative exact-SHA evidence is on Issue #70. Delivery PRs #72, #73 and #74 and integration PR #71 remain open/unmerged. P06-T01-L01's first two revisions were returned for missing concrete persistence and then strict JSONB/constraint handling. The final revision adds a PostgreSQL metadata migration, RLS-protected current heads, immutable layout history, and atomic expected-revision persistence; no live database was used. P06-T02 adds extensible built-in KPI/chart/table renderers, bounded request/response handling, cancellation, tenant-authorized saved-dashboard binding before renderer dispatch, stable label keys, and typed status/provenance contracts. Source review passed; no tests or validation were run.
 
 Authored test inventory: P07-T03 adds two synthetic lifecycle disclosure regressions in `tests/connectors/test_source_lifecycle.py`. P06-T01 adds `tests/dashboard/test_layout_contract.py` plus migration, role/RLS, tenant isolation, JSONB round-trip, revision history and concurrent CAS cases in `tests/test_metadata_migrations.py`. P06-T02 adds registry, extension dispatch, semantic state/provenance, chart/table mapping, safe label, byte/item bounds, cancellation and authorization-before-dispatch cases in `tests/dashboard/test_visualization.py`, plus synthetic Flutter KPI/chart/table widget cases in `apps/dashboard/test/widget/dashboard_visualizations_test.dart`. All remain NOT_RUN. Each behavior leaf continues to require its own synthetic tests; P06-T06 adds integrated UI/API/keyboard/accessibility specifications and does not replace those tests.
+
+Central reporting reconciliation: latest verified snapshot generated `2026-12-06T01:55:54.312879Z` is complete with no errors, exact W06 integration SHA `0f27c03413882b582b004c1ca1d92c88f3f9c594`, implementation 695/1,000 and acceptance 25/1,000. Central rows show P06-T02 pending lead review and P06-T03/T04/T05 active. No W06 reporting discrepancy is currently observed.
 
 ## Risks and preserved decisions
 
