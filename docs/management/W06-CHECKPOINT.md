@@ -1,6 +1,6 @@
 # W06 Dashboard Builder — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T07:44:55Z`.
+Checkpoint timestamp: `2026-12-06T07:46:14Z`.
 Manager status: W06 focused corrective hold is complete; awaiting lead review. All four corrective workstreams passed independent source review and are integrated. Corrections add zero points.
 
 ## Focused corrective mission
@@ -12,7 +12,7 @@ Manager status: W06 focused corrective hold is complete; awaiting lead review. A
 - W3 `acceptance_readiness`: tagged lossless scalar encoding/revalidation for Decimal/date/datetime/bool/int/float/text and value state, plus integrated W2/W1 fixture updates. Delivery PR #80, final worker head `406d3f98f0306135b4871ccba1758175d645217f`.
 - Manager: connected `DashboardApp` to a configurable `ProductDashboardPage` that binds versioned layout tile IDs to reusable KPI/chart/table widgets. Added a synthetic-only gateway, localized filter/export intents, provenance presentation, `$scalar` decoding, exact Decimal display text and finite chart-coordinate projection. No engine or live source was introduced.
 - Independent source review passed for all four workstreams. Regression authoring and adjacent test specifications were source-reviewed; every execution status remains `NOT_RUN`. No test discovery, tests, build, lint, type check, benchmark or product CI ran. `git diff --check` reported no whitespace issues in the integrated diff.
-- Central reporting reconciliation at the final branch SHA is pending publication; expected totals are unchanged at implementation 775/1,000 and acceptance 25/1,000.
+- The final canonical Issue #10 report will request a reporting-only reconciliation at the exact branch SHA after this checkpoint commit; no workflow run will be dispatched manually. Expected totals remain implementation 775/1,000 and acceptance 25/1,000.
 - Requested model: `gpt-6-luna`. Actual manager/worker model selection and runtime telemetry are not exposed, so all runtime claims remain `RUNTIME_UNVERIFIED`.
 
 Corrective integration changed-file inventory (28 files, including this checkpoint):
@@ -71,7 +71,7 @@ P07-T03-L01 and P06-T01-L01 through P06-T06-L01 passed independent manager sourc
 
 Authored test inventory: P07-T03 adds two synthetic lifecycle disclosure regressions in `tests/connectors/test_source_lifecycle.py`. P06-T01 adds `tests/dashboard/test_layout_contract.py` plus migration, role/RLS, tenant isolation, JSONB round-trip, revision history and concurrent CAS cases in `tests/test_metadata_migrations.py`. P06-T02 adds registry, extension dispatch, semantic state/provenance, chart/table mapping, safe label, byte/item bounds, cancellation and authorization-before-dispatch cases in `tests/dashboard/test_visualization.py`, plus synthetic Flutter KPI/chart/table widget cases in `apps/dashboard/test/widget/dashboard_visualizations_test.dart`. P06-T03 adds typed filter/drill mapping, authorization before semantic reads/dispatch, revision bindings, bounds, cancellation, cursor and result-state/provenance cases in `tests/dashboard/test_interactions.py`. P06-T04 adds resolver/key mapping in both locales, Arabic RTL, English fallback, unknown-key non-echo, keyboard focus, chart/table semantics and locale-formatted number/currency/date cases. P06-T05 adds export denial/binding, allowlist, formula-injection, tagged-state, lineage, row/byte bounds and provenance display cases in `tests/dashboard/test_exports.py` and `apps/dashboard/test/widget/dashboard_provenance_test.dart`. P06-T06 adds integrated interaction→visualization→export/API denial and bounds specifications plus Tab/Shift+Tab, RTL, semantic state/status and visible provenance cases in `tests/dashboard/test_w06_integration_specification.py` and `apps/dashboard/test/widget/dashboard_w06_accessibility_test.dart`. All remain NOT_RUN.
 
-Central reporting reconciliation: latest verified snapshot before this final checkpoint-only update was generated `2026-12-06T02:33:33.031250Z`, complete with no errors at exact integration SHA `72294fdc2a13f53d118fc82a3e4ac351d79bae80`, implementation 775/1,000 and acceptance 25/1,000. All seven W06 leaves are pending lead review in central status; no W06 reporting discrepancy was observed. The final canonical report event records the new checkpoint-only branch head.
+Historical central reporting snapshot before this corrective mission: generated `2026-12-06T02:33:33.031250Z`, complete with no errors at exact integration SHA `72294fdc2a13f53d118fc82a3e4ac351d79bae80`, implementation 775/1,000 and acceptance 25/1,000. The corrective final canonical report will request the same totals at the new exact branch SHA; the resulting snapshot is verified in the subsequent Issue #10 record.
 
 ## Risks and preserved decisions
 
