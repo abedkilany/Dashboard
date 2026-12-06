@@ -165,6 +165,30 @@ abstract class AppLocalizations {
 
   /// Safe generic label when a visualization message key is unknown.
   String get dashboardUnknownLabel;
+
+  String get dashboardSampleNotice;
+  String get dashboardFilterHeading;
+  String get dashboardRegion;
+  String get dashboardAllRegions;
+  String get dashboardNorth;
+  String get dashboardSouth;
+  String get dashboardApplyFilter;
+  String get dashboardExportPage;
+  String get dashboardOrders;
+  String get dashboardAverageOrder;
+  String get dashboardOrdersTrend;
+  String get dashboardMonth;
+  String get dashboardJanuary;
+  String get dashboardFebruary;
+  String get dashboardMarch;
+  String get dashboardOrdersByRegion;
+  String get dashboardLoadUnavailable;
+  String get dashboardFilterApplied;
+  String get dashboardInteractionUnavailable;
+  String get dashboardExportRequested;
+  String get dashboardExportUnavailable;
+  String get dashboardYes;
+  String get dashboardNo;
 }
 
 class _AppLocalizationsDelegate

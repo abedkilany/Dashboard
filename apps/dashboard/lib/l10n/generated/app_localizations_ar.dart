@@ -65,4 +65,51 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get dashboardUnknownLabel => 'عرض لوحة المعلومات';
+
+  @override
+  String get dashboardSampleNotice => 'بيانات تجريبية اصطناعية. لا يوجد مصدر مباشر متصل.';
+  @override
+  String get dashboardFilterHeading => 'تصفية لوحة المعلومات';
+  @override
+  String get dashboardRegion => 'المنطقة';
+  @override
+  String get dashboardAllRegions => 'كل المناطق';
+  @override
+  String get dashboardNorth => 'الشمال';
+  @override
+  String get dashboardSouth => 'الجنوب';
+  @override
+  String get dashboardApplyFilter => 'تطبيق التصفية';
+  @override
+  String get dashboardExportPage => 'طلب تصدير الصفحة الحالية';
+  @override
+  String get dashboardOrders => 'الطلبات';
+  @override
+  String get dashboardAverageOrder => 'متوسط قيمة الطلب';
+  @override
+  String get dashboardOrdersTrend => 'اتجاه الطلبات';
+  @override
+  String get dashboardMonth => 'الشهر';
+  @override
+  String get dashboardJanuary => 'يناير';
+  @override
+  String get dashboardFebruary => 'فبراير';
+  @override
+  String get dashboardMarch => 'مارس';
+  @override
+  String get dashboardOrdersByRegion => 'الطلبات حسب المنطقة';
+  @override
+  String get dashboardLoadUnavailable => 'لوحة المعلومات غير متاحة حاليًا.';
+  @override
+  String get dashboardFilterApplied => 'تم تطبيق التصفية.';
+  @override
+  String get dashboardInteractionUnavailable => 'تعذر تطبيق هذه التصفية.';
+  @override
+  String get dashboardExportRequested => 'تم إرسال طلب تصدير الصفحة الحالية.';
+  @override
+  String get dashboardExportUnavailable => 'تعذر طلب هذا التصدير.';
+  @override
+  String get dashboardYes => 'نعم';
+  @override
+  String get dashboardNo => 'لا';
 }

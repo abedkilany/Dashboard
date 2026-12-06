@@ -1,31 +1,28 @@
 import 'package:dashboard/dashboard_app.dart';
 import 'package:dashboard/l10n/generated/app_localizations.dart';
 import 'package:dashboard/screens/dashboard_home_page.dart';
+import 'package:dashboard/screens/product_dashboard_page.dart';
+import 'package:dashboard/widgets/dashboard_visualizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('renders localized shell and accessible sample metric', (
+  testWidgets('app shell renders the integrated product dashboard', (
     tester,
   ) async {
     await tester.pumpWidget(const DashboardApp());
+    await tester.pumpAndSettle();
 
     expect(find.text('Dashboard'), findsOneWidget);
-    expect(find.text('Your analytics workspace'), findsOneWidget);
-    expect(
-      find.text(
-        'Connect a data source to begin exploring your organization’s metrics.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('Sample records'), findsOneWidget);
-    expect(find.text('1,234'), findsOneWidget);
+    expect(find.byType(ProductDashboardPage), findsOneWidget);
+    expect(find.byType(DashboardKpiWidget), findsNWidgets(2));
+    expect(find.byType(DashboardChartWidget), findsOneWidget);
+    expect(find.byType(DashboardTableWidget), findsOneWidget);
 
-    final heading = tester.getSemantics(find.text('Your analytics workspace'));
+    final heading = tester.getSemantics(find.text('Orders by region'));
     expect(heading.hasFlag(SemanticsFlag.isHeader), isTrue);
-    final card = tester.getSemantics(find.bySemanticsLabel('Sample records'));
-    expect(card.label, 'Sample records');
+    expect(find.text('Orders by region'), findsOneWidget);
   });
 
   testWidgets('shell layout inherits RTL direction and uses directional padding', (
