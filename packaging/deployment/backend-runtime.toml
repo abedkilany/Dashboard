@@ -1,0 +1,154 @@
+# Backend runtime deployment contract. This is an evidence and requirements
+# record, not an installable deployment. See cited source paths for boundaries.
+contract_version = 1
+task_id = "P08-T03-L01"
+status = "proposed-unverified"
+scope = "backend-runtime-only"
+analytics_engine = "not-selected"
+production_deployment = "not-defined"
+live_connections_or_deployments = "not-performed"
+
+[service.api]
+required = true
+implementation = "Python FastAPI application served by Uvicorn"
+application = "dashboard_api.main:app"
+container_reference = "Dockerfile"
+container_command = "uvicorn dashboard_api.main:app --host 0.0.0.0 --port 8000 --no-access-log"
+development_python = "3.12.11"
+development_uv = "0.8.22"
+development_container_target = "linux/amd64"
+runtime_user = "65532:65532"
+production_service_identity = "unassigned"
+authentication_composition = "not-configured"
+readiness = "process-liveness-only; dependency readiness not implemented"
+
+[[required_dependencies]]
+name = "trusted-identity-and-tenant-scope"
+boundary = "client-to-api"
+purpose = "authenticate each request and resolve principal plus tenant scope server-side"
+current_status = "no production authentication composition; dashboard API fails closed when trusted scope is absent"
+failure_behavior = "deny request; never accept client-selected tenant as authority"
+evidence = ["src/dashboard_api/api/semantic.py", "src/dashboard_api/security/tenant_authorization.py", "src/dashboard_api/api/dashboard.py"]
+
+[[required_dependencies]]
+name = "platform-metadata-postgresql"
+boundary = "api-to-platform-metadata"
+purpose = "tenant-scoped dashboard and platform metadata persistence"
+current_status = "schema/adapter sources exist; dev Compose DB is not wired to API runtime"
+failure_behavior = "fail closed; do not claim service readiness when required metadata is unavailable"
+development_reference = "compose.yaml pins PostgreSQL 17.6-bookworm for synthetic development only"
+production_version_or_service = "unselected"
+evidence = ["migrations/versions/0001_tenant_audit.py", "migrations/versions/0002_dashboard_layouts.py", "src/dashboard_api/dashboard/postgres.py", "docs/containers/DEV-STACK.md"]
+
+[[required_dependencies]]
+name = "migration-runner-and-migrator-identity"
+boundary = "deployment-to-platform-metadata"
+purpose = "apply reviewed ordered schema migrations using a separate least-privilege migration identity"
+current_status = "migration sources and roles exist; Compose does not run migrations or create deployment LOGIN principals"
+failure_behavior = "deployment must not start in a schema state it cannot safely use"
+production_migration_policy = "unassigned"
+evidence = ["alembic.ini", "migrations/", "db/roles.sql", "docs/containers/DEV-STACK.md"]
+
+[[required_dependencies]]
+name = "server-side-secret-resolution"
+boundary = "api-to-secret-provider"
+purpose = "resolve source and platform credentials without sending secret material to the client"
+current_status = "no production secret resolver or provider integration"
+failure_behavior = "deny credential use when reference resolution or policy fails; never log secret values"
+secret_provider = "unselected"
+evidence = ["docs/security/P07-T03-review.md", "docs/containers/DEV-STACK.md"]
+
+[[required_dependencies]]
+name = "approved-source-databases"
+boundary = "api-to-customer-source"
+purpose = "read-only access to explicitly approved source systems under bounded queries"
+current_status = "connector interfaces and implementations exist; production endpoints, credentials, TLS and target compatibility are unresolved"
+failure_behavior = "deny or report safe unavailable status; no write access; no arbitrary source routing"
+analytics_engine = "not-selected"
+evidence = ["docs/connectors/compatibility-matrix.md", "docs/discovery/w02-operational-gates.md"]
+
+[[required_dependencies]]
+name = "durable-security-audit-and-logs"
+boundary = "api-to-operations"
+purpose = "persist security events and expose sanitized operational logs"
+current_status = "production audit/log storage, pipeline, access policy, retention and alert routing are unconfigured"
+failure_behavior = "security-sensitive writes requiring audit must fail closed if required audit persistence fails"
+owner = "operator role unassigned"
+evidence = ["docs/security/P07-T03-review.md", "docs/architecture/SECURITY-DEPLOYMENT.md"]
+
+[[required_dependencies]]
+name = "backup-monitoring-and-incident-operations"
+boundary = "runtime-to-operator"
+purpose = "recover metadata state and observe service health and security events"
+current_status = "production backup/restore, RPO/RTO, alerting and incident response are not defined"
+failure_behavior = "no production recovery or SLO claim until evidence and responsible operator are assigned"
+owner = "operator role unassigned"
+evidence = ["docs/containers/DEV-STACK.md", "docs/roadmap/phase-01-risk-debt-register.md"]
+
+[[trust_boundaries]]
+id = "client-api"
+required_control = "TLS-protected ingress; authenticate each request; derive tenant from trusted identity; validate and bound input"
+status = "production ingress/authentication composition unconfigured"
+
+[[trust_boundaries]]
+id = "api-metadata-database"
+required_control = "private network path; TLS with certificate and hostname validation; separate app and migrator identities; tenant scope set only from trusted principal; database RLS as defense in depth"
+status = "development schema/roles exist; runtime URL, TLS and trusted transaction composition unconfigured"
+
+[[trust_boundaries]]
+id = "api-secret-provider"
+required_control = "server-side service identity, least-privilege secret access, rotation/revocation and redaction"
+status = "provider and workload identity unselected"
+
+[[trust_boundaries]]
+id = "api-source-system"
+required_control = "approved network allowlist; encrypted transport; read-only source identity; bounded query, row, byte, concurrency and time limits"
+status = "actual source targets and TLS/deployment compatibility unverified"
+
+[[trust_boundaries]]
+id = "operator-control-plane"
+required_control = "restricted administrative access, audited changes and controlled migration/upgrade/rollback"
+status = "operator roles and production procedures unassigned"
+
+[network]
+ingress = "API only through approved TLS-terminating ingress or equivalent; no public database exposure"
+ingress_tls = "required; TLS versions, certificate issuer, renewal and termination point must be selected per environment"
+metadata_egress = "API to private PostgreSQL metadata endpoint only when configured"
+secret_egress = "API to approved secret service only when configured"
+source_egress = "API to explicitly allowlisted source endpoints only; deny unapproved destinations"
+default_egress = "deny by default; deployment owner defines narrowly scoped exceptions"
+transport_tls = "require certificate chain and hostname validation for remote metadata, secret and source connections"
+network_policy_status = "requirements only; no production rules or endpoints defined"
+development_ports = "Compose publishes API and PostgreSQL on loopback only; development setting is not production network evidence"
+
+[secrets]
+api_configuration = "no source credentials or database URL are wired into current API Compose service"
+delivery = "use an approved server-side secret mechanism; never expose values through Flutter, ordinary environment configuration, logs or artifacts"
+references = "opaque references only; resolve and authorize server-side"
+rotation = "must support operator rotation/revocation; concrete process unresolved"
+development_only = "Compose uses a local file-backed PostgreSQL bootstrap secret for synthetic development"
+production_provider = "unselected"
+
+[[environment_support]]
+name = "on-premises"
+status = "goal-not-established"
+evidence = "Constitution lists on-premises as a deployment goal; Linux amd64 development container is the only concrete backend deployment artifact"
+unresolved = ["target OS/architecture", "identity integration", "TLS and certificates", "secret provider", "network policy", "metadata HA/backup", "operations owner", "supported upgrades"]
+
+[[environment_support]]
+name = "cloud"
+status = "goal-not-established"
+evidence = "Constitution lists cloud as a deployment goal; no cloud provider or production deployment topology is selected"
+unresolved = ["provider and region", "workload identity", "private networking", "TLS termination", "secret service", "metadata service and backup", "logs/monitoring", "operations owner", "recovery objectives"]
+
+[[environment_support]]
+name = "hybrid"
+status = "goal-not-established"
+evidence = "Constitution lists hybrid as a deployment goal; no hybrid topology or inter-network trust design is selected"
+unresolved = ["control/data placement", "network links and routing", "certificate and identity trust", "secret placement", "source egress boundaries", "metadata consistency/recovery", "logs and incident ownership"]
+
+[decisions]
+analytical_engine = "not-selected; retain engine-neutral ports and do not infer a supported analytical runtime"
+deployment_provider = "not-selected"
+windows_native_service = "not-established by this Linux container contract"
+production_support_claim = "none"
