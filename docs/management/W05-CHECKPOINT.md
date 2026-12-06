@@ -10,7 +10,7 @@ Manager status: In progress. All six authorized implementation leaves are manage
 - Scope: `DASHBOARD-DEV-v1`; six authorized leaves, 125 total points.
 - Frozen base: `integration/w04-sync-analytics` at `ee1ab61684f9d2d483ba939f1de98d0b6657bf0b`.
 - Integration branch: `integration/w05-semantic-kpis`, created directly from the frozen base.
-- Starting implementation: 530/1,000. Current reviewed implementation: 655/1,000. All 125/125 authorized W05 points are manager-reviewed; final acceptance remains separately 25/1,000. Final acceptance remains 25/1,000.
+- Starting implementation: 530/1,000. Current reviewed implementation: 655/1,000. All 125/125 authorized W05 points are manager-reviewed; final acceptance remains separately 25/1,000.
 - W04 development CLOSED; prior stacked implementation PRs remain open and unmerged.
 - W02-DEBT-01–04 remain OPEN. No analytical engine selection, live source/DB, real data, W06, merge to main or final acceptance.
 - Tests and test discovery, builds, lint, type checks, benchmarks, product CI, DB/container operations and source access are prohibited. Tests must be authored and remain `NOT_RUN`.
