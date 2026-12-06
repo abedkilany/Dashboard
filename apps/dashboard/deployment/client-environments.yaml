@@ -1,0 +1,105 @@
+# Client deployment contract proposal. No runtime currently consumes this file.
+schema_version: 1
+status: proposed_not_runtime_wired
+runtime_state:
+  production_transport_composition: absent
+  production_session_composition: absent
+  default_mode: unavailable
+  missing_or_invalid_configuration: fail_closed_without_synthetic_data
+  production_dashboard_enabled_only_when:
+    - approved_environment_profile_is_explicitly_selected
+    - trusted_https_api_endpoint_is_configured
+    - approved_session_provider_and_policy_are_composed
+    - authenticated_server_session_is_available
+  synthetic_mode: explicit_development_or_test_injection_only
+
+client_configuration_rules:
+  tenant_identity:
+    supplied_by_client_configuration: false
+    supplied_by_ui: false
+    source: authenticated_server_session_and_server_side_authorization
+  secrets:
+    embedded_in_application_or_environment_file: false
+    stored_in_client_configuration: false
+    source: approved_platform_session_provider_at_runtime
+  endpoint:
+    scheme: https_required
+    certificate_validation: system_trust_validation_required
+    redirects_to_different_origin: reject_unless_owner_approved
+  api:
+    version_prefix: /api/v1
+    base_path: deployment_supplied
+    endpoint_discovery: no_implicit_or_public_discovery
+  session:
+    provider: owner_selected_and_runtime_injected
+    client_identity: deployment_registered_public_client_identifier_only
+    client_secret: prohibited
+    token_storage: memory_only_for_minimum_required_lifetime
+    refresh_and_logout_policy: owner_and_identity_provider_decision_required
+    tenant_selection: server_authorized_context_only
+  configuration_delivery:
+    bundled_in_windows_package: false
+    environment_files_in_package: false
+    allowed_sources: [managed_deployment_configuration, explicit_operator_configuration]
+    invalid_or_absent_values: unavailable_state
+
+environments:
+  on_premises:
+    purpose: operator_configured_dashboard_api_in_customer_network
+    client_inputs:
+      api_base_url: required_https_url
+      public_client_id: required_if_selected_identity_provider_requires_it
+      session_provider_id: required_operator_selected_provider_reference
+      trusted_certificate_policy_reference: required_if_private_trust_is_used
+    tenant_id_or_secret_input: prohibited
+    connectivity_and_trust: operator_provided_and_validated
+  cloud:
+    purpose: explicitly_selected_dashboard_api_endpoint_for_cloud_deployment
+    client_inputs:
+      api_base_url: required_https_url
+      public_client_id: required_if_selected_identity_provider_requires_it
+      session_provider_id: required_operator_selected_provider_reference
+      trusted_certificate_policy_reference: system_trust_by_default
+    tenant_id_or_secret_input: prohibited
+    cloud_vendor_or_identity_provider: not_selected
+  hybrid:
+    purpose: client_connects_only_to_the_approved_dashboard_api_endpoint
+    client_inputs:
+      api_base_url: required_https_url
+      public_client_id: required_if_selected_identity_provider_requires_it
+      session_provider_id: required_operator_selected_provider_reference
+      trusted_certificate_policy_reference: required_if_private_trust_is_used
+    tenant_id_or_secret_input: prohibited
+    customer_side_connector_or_agent_endpoint: not_a_client_input
+    connector_routing_and_data_residency: server_and_deployment_owned_decisions
+
+windows_artifact:
+  artifact_kind: client_package
+  packaging_definition: ../packaging/windows/package.yaml
+  artifact_contains_environment_configuration: false
+  artifact_contains_tenant_identifiers_or_credentials: false
+  environment_binding: supplied_at_install_or_first_launch_by_operator_policy
+
+owner_resolved_prerequisites:
+  - select_supported_session_provider_and_public_client_registration_flow
+  - define_login_callback_or_platform_broker_behavior
+  - define logout revocation and token renewal behavior
+  - define managed configuration source and operator override policy
+  - define private certificate trust provisioning for on-premises deployments
+  - approve endpoint origin and redirect policy
+  - implement and review production transport/session composition
+  - define offline, restricted-egress, and endpoint-change behavior per deployment
+
+acceptance_specifications:
+  execution_status: NOT_RUN
+  cases:
+    - id: CLIENT-ENV-FAIL-CLOSED-01
+      expectation: absent_or_invalid_profile_endpoint_or_session_provider_displays_unavailable_and_never_uses_synthetic_data
+    - id: CLIENT-ENV-NO-TENANT-02
+      expectation: no_environment_or_ui_configuration_serializes_tenant_identity
+    - id: CLIENT-ENV-NO-SECRETS-03
+      expectation: package_and_client_configuration_contain_no_session_secrets_or_tokens
+    - id: CLIENT-ENV-TLS-04
+      expectation: endpoint_must_use_https_and_validated_trust_policy
+    - id: CLIENT-ENV-HYBRID-05
+      expectation: client_targets_dashboard_api_and_does_not_configure_customer_connector_route
