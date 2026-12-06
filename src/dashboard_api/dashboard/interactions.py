@@ -151,6 +151,10 @@ class DashboardInteractionDenied(Exception):
     """Safe authorization or revision-binding denial."""
 
 
+class DashboardInteractionConflict(Exception):
+    """The caller's dashboard revision is no longer current."""
+
+
 class DashboardInteractionNotFound(Exception):
     """Safe missing dashboard/widget signal."""
 
@@ -247,6 +251,7 @@ class DashboardInteractionService:
         dashboard_id: str,
         request: DashboardInteractionRequest,
         cancellation: CancellationSignal,
+        expected_dashboard_revision: int | None = None,
     ) -> DashboardInteractionResult:
         validated = _revalidate(request, DashboardInteractionRequest, DashboardInteractionUnavailable)
         assert isinstance(validated, DashboardInteractionRequest)
@@ -254,6 +259,11 @@ class DashboardInteractionService:
             not isinstance(dashboard_id, str)
             or len(dashboard_id) > 128
             or re.fullmatch(_OPAQUE_ID, dashboard_id) is None
+        ):
+            raise DashboardInteractionUnavailable
+        if expected_dashboard_revision is not None and (
+            type(expected_dashboard_revision) is not int
+            or expected_dashboard_revision < 1
         ):
             raise DashboardInteractionUnavailable
         if _check_cancelled(cancellation):
@@ -264,6 +274,11 @@ class DashboardInteractionService:
             # Dashboard access is current and tenant-scoped before semantic reads.
             record = await self._dashboards.read(scope=scope, dashboard_id=dashboard_id)
             assert isinstance(record, DashboardRecord)
+            if (
+                expected_dashboard_revision is not None
+                and record.revision != expected_dashboard_revision
+            ):
+                raise DashboardInteractionConflict
             tile = next((item for item in record.layout.tiles if item.tile_id == validated.widget_id), None)
             if tile is None:
                 raise DashboardInteractionNotFound
@@ -296,6 +311,7 @@ class DashboardInteractionService:
             ):
                 raise DashboardInteractionLimitExceeded
         except (
+            DashboardInteractionConflict,
             DashboardInteractionDenied,
             DashboardInteractionNotFound,
             DashboardInteractionLimitExceeded,

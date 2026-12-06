@@ -43,6 +43,7 @@ from dashboard_api.analytics.semantic import (
 from dashboard_api.analytics.semantic_api import SemanticApiService
 from dashboard_api.dashboard.interactions import (
     DashboardInteractionCancelled,
+    DashboardInteractionConflict,
     DashboardInteractionDenied,
     DashboardInteractionLimitExceeded,
     DashboardInteractionLimits,
@@ -313,6 +314,7 @@ async def test_interaction_maps_typed_filters_drilldown_and_keeps_revision_page_
         dashboard_id="dashboard.sales",
         request=request(cursor="opaque.cursor.synthetic"),
         cancellation=NeverCancelled(),
+        expected_dashboard_revision=9,
     )
 
     assert len(dispatcher.calls) == 1
@@ -329,6 +331,24 @@ async def test_interaction_maps_typed_filters_drilldown_and_keeps_revision_page_
     assert result.page.dataset.dataset_revision == 11
     assert result.page.status is AnalyticsQueryStatus.PARTIAL
     assert result.page.issues == (QueryIssue.INCOMPLETE_SOURCE,)
+
+
+@pytest.mark.asyncio
+async def test_stale_dashboard_revision_stops_before_semantics_or_query_dispatch():
+    component, dashboard_auth, semantic_ops, dispatcher = service()
+
+    with pytest.raises(DashboardInteractionConflict):
+        await component.execute(
+            scope=SCOPE,
+            dashboard_id="dashboard.sales",
+            request=request(),
+            cancellation=NeverCancelled(),
+            expected_dashboard_revision=8,
+        )
+
+    assert dashboard_auth.calls == 1
+    assert semantic_ops.reads == []
+    assert dispatcher.calls == []
 
 
 @pytest.mark.asyncio

@@ -549,7 +549,13 @@ class DashboardVisualizationService:
                 semantic_model_id=model.model_id, semantic_model_revision=model.revision,
                 filters=request.filters, drilldown=request.drilldown, page_size=request.page_size, cursor=request.cursor,
             )
-            interaction = await self._interactions.execute(scope=scope, dashboard_id=dashboard_id, request=interaction_request, cancellation=cancellation)
+            interaction = await self._interactions.execute(
+                scope=scope,
+                dashboard_id=dashboard_id,
+                request=interaction_request,
+                cancellation=cancellation,
+                expected_dashboard_revision=record.revision,
+            )
             if (interaction.widget_id, interaction.kpi_id, interaction.kpi_version, interaction.semantic_model_id, interaction.semantic_model_revision) != (tile.tile_id, tile.kpi_id, tile.kpi_version, model.model_id, model.revision):
                 raise DashboardDenied
             page = interaction.page

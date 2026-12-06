@@ -111,6 +111,10 @@ class DashboardExportDenied(Exception):
     """Safe authorization failure without policy or resource details."""
 
 
+class DashboardExportConflict(Exception):
+    """The caller's dashboard revision is no longer current."""
+
+
 class DashboardExportUnavailable(Exception):
     """Safe failure for malformed, stale, oversized, or unavailable export data."""
 
@@ -225,6 +229,7 @@ class DashboardExportService:
         dashboard_id: str,
         request: DashboardExportRequest,
         format: DashboardExportFormat,
+        expected_dashboard_revision: int | None = None,
     ) -> DashboardExportArtifact:
         if not isinstance(scope, TenantScope) or self._policy is None:
             raise DashboardExportDenied
@@ -238,10 +243,23 @@ class DashboardExportService:
             raise DashboardExportUnavailable
         if re.fullmatch(_OPAQUE_ID, dashboard_id) is None:
             raise DashboardExportUnavailable
+        if expected_dashboard_revision is not None and (
+            type(expected_dashboard_revision) is not int
+            or expected_dashboard_revision < 1
+        ):
+            raise DashboardExportUnavailable
         if request.cursor == "":
             raise DashboardExportUnavailable
         try:
             record = await self._dashboards.read(scope=scope, dashboard_id=dashboard_id)
+        except Exception:
+            raise DashboardExportDenied from None
+        if (
+            expected_dashboard_revision is not None
+            and record.revision != expected_dashboard_revision
+        ):
+            raise DashboardExportConflict
+        try:
             raw_grant = await self._policy.authorize_export(scope=scope, dashboard_id=dashboard_id)
         except Exception:
             raise DashboardExportDenied from None

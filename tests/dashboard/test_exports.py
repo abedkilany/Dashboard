@@ -19,6 +19,7 @@ from dashboard_api.analytics.contracts import (
 )
 from dashboard_api.analytics.semantic_result import SemanticProvenance
 from dashboard_api.dashboard.exports import (
+    DashboardExportConflict,
     DashboardExportDenied,
     DashboardExportFormat,
     DashboardExportGrant,
@@ -236,6 +237,7 @@ def test_json_export_filters_fields_and_preserves_state_revision_and_lineage():
         dashboard_id="dashboard.synthetic",
         request=export_request(),
         format=DashboardExportFormat.JSON,
+        expected_dashboard_revision=9,
     ))
 
     body = json.loads(artifact.content)
@@ -249,6 +251,17 @@ def test_json_export_filters_fields_and_preserves_state_revision_and_lineage():
     assert "private synthetic value" not in artifact.content.decode()
     assert body["rows"][0]["values"][0]["value"] == {"$scalar": "integer", "value": 0}
     assert body["rows"][1]["values"][0]["state"] == "missing"
+
+
+def test_stale_dashboard_revision_stops_before_visualization_and_export():
+    with pytest.raises(DashboardExportConflict):
+        _run(exporter().export_table(
+            scope=SCOPE,
+            dashboard_id="dashboard.synthetic",
+            request=export_request(),
+            format=DashboardExportFormat.JSON,
+            expected_dashboard_revision=8,
+        ))
 
 
 def test_csv_export_neutralizes_formula_strings_and_preserves_negative_numbers():
