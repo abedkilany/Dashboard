@@ -26,6 +26,10 @@ sdk:
 runner:
   proposal: Flutter Windows desktop runner with CMake build files
   generated_runner_present_in_repository: false
+  source_runner_present_in_repository: true
+  source_runner_flutter_template_revision: 7ba05ddf9b7af365a5d690bd7c42718d74a17a75
+  cmake_minimum_version: 3.14
+  cpp_standard: 17
   target_architecture: x64
   build_mode: release
   build_command: flutter build windows --release --target lib/main.dart
@@ -35,7 +39,7 @@ runner:
   visual_studio_components: [Desktop development with C++]
   windows_sdk_version: null
   cmake_version: null
-  runner_creation_and_versions: owner_resolved_prerequisites
+  toolchain_versions: owner_resolved_prerequisites
 
 installer:
   candidate_format: MSIX
@@ -78,6 +82,8 @@ verification_specifications:
   execution_status: NOT_RUN
   authorization_required_for_execution: true
   cases:
+    - id: PKG-WIN-RUNNER-00
+      expectation: checked_in_runner_sources_and_cmake_inputs_match_the_pinned_flutter_windows_sdk_contract
     - id: PKG-WIN-METADATA-01
       expectation: package_identity_and_version_match_owner_approved_inputs
     - id: PKG-WIN-INSTALL-02
