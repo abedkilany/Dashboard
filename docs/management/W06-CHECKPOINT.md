@@ -1,7 +1,7 @@
 # W06 Dashboard Builder — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T01:52:00Z`.
-Manager status: in progress. P07-T03-L01, P06-T01-L01 and P06-T02-L01 are independently reviewed/integrated; P06-T03-L01, P06-T04-L01 and P06-T05-L01 are now dependency-ready for parallel assignment; P06-T06-L01 waits for their reviewed completion.
+Checkpoint timestamp: `2026-12-06T01:52:41Z`.
+Manager status: in progress. P07-T03-L01, P06-T01-L01 and P06-T02-L01 are independently reviewed/integrated; P06-T03-L01, P06-T04-L01 and P06-T05-L01 are assigned in parallel from isolated worktrees; P06-T06-L01 waits for their reviewed completion.
 
 ## Mission and baseline
 
@@ -21,9 +21,9 @@ Manager status: in progress. P07-T03-L01, P06-T01-L01 and P06-T02-L01 are indepe
 | P07-T03-L01 | 20 | manager-reviewed implemented at `679ad4a5acdbb1831e4150a432fc314db52c1280` | Secret references, auditability, safe logs/errors and threat review | P01 security/authorization and P02 secret-reference foundations reviewed |
 | P06-T01-L01 | 20 | manager-reviewed implemented at `d5db5e7f5e15bad7c9ce1611bb17db45e669e700` | Reusable dashboard composition, persistence and versioned layout contract | P01-T03-L01, P05-T04-L01 |
 | P06-T02-L01 | 25 | manager-reviewed implemented at `56cb6bddef9ff9bf5265a3f31961ac5da7b15d5c` | Extensible visualization registry and chart/KPI/table rendering | P06-T01-L01, P05-T01-L01 |
-| P06-T03-L01 | 20 | not started; waiting for reviewed P06-T02-L01 | Bounded filters, drill-down and interactions | P06-T02-L01, P04-T04-L01 |
-| P06-T04-L01 | 20 | not started; waiting for reviewed P06-T02-L01 | Accessibility, English-first localization, RTL/LTR and locale formatting | P01-T03-L01, P05-T04-L01, P06-T02-L01 |
-| P06-T05-L01 | 20 | not started; waiting for reviewed P06-T02-L01 | Safe exports, metadata and provenance display | P06-T02-L01, P05-T03-L01, P07-T03-L01 |
+| P06-T03-L01 | 20 | in progress; assigned to `progress_dashboard` | Bounded filters, drill-down and interactions | P06-T02-L01, P04-T04-L01 |
+| P06-T04-L01 | 20 | in progress; assigned to `integration_foundation` | Accessibility, English-first localization, RTL/LTR and locale formatting | P01-T03-L01, P05-T04-L01, P06-T02-L01 |
+| P06-T05-L01 | 20 | in progress; assigned to `acceptance_readiness` | Safe exports, metadata and provenance display | P06-T02-L01, P05-T03-L01, P07-T03-L01 |
 | P06-T06-L01 | 20 | not started; waiting for reviewed P06-T01-L01 through P06-T05-L01 | Synthetic UI/API and accessibility test specifications | P06-T01-L01–P06-T05-L01 |
 
 Current reviewed W06 progress: 65/145 mission points.
@@ -33,9 +33,9 @@ P07-T03-L01 and P06-T01-L01 began in parallel after source prerequisite review. 
 
 | Worker role | Assignment/status | Worktree and branch | Model/runtime evidence |
 |---|---|---|---|
-| `integration_foundation` | P07-T03-L01 delivered, manager-reviewed PASS and integrated; available for next ready leaf | `/workspace/Dashboard-W06-P07-T03`, `task/w06-p07-t03-secret-audit`; delivery PR #72 | `gpt-6-luna` explicitly requested in spawn call; launch created; model/runtime identity not exposed; `RUNTIME_UNVERIFIED` |
-| `progress_dashboard` | P06-T01-L01 and P06-T02-L01 reviewed PASS and integrated; available for next ready leaf | `/workspace/Dashboard-W06-P06-T02`, `task/w06-p06-t02-visualization-registry`; delivery PRs #73 and #74 | `gpt-6-luna` explicitly requested in spawn call; launch created; model/runtime identity not exposed; `RUNTIME_UNVERIFIED` |
-| `acceptance_readiness` | P06-T05-L01 assigned when its isolated branch is created | `/workspace/Dashboard-W06-P06-T05`, `task/w06-p06-t05-safe-exports`; delivery PR pending | `gpt-6-luna` explicitly requested in spawn call; launch created; model identity/acceptance evidence not exposed; `RUNTIME_UNVERIFIED` |
+| `integration_foundation` | P07-T03-L01 reviewed PASS and integrated; P06-T04-L01 in progress | `/workspace/Dashboard-W06-P06-T04`, `task/w06-p06-t04-accessibility-l10n`; P07 delivery PR #72 | `gpt-6-luna` explicitly requested in spawn call; launch created; model/runtime identity not exposed; `RUNTIME_UNVERIFIED` |
+| `progress_dashboard` | P06-T01-L01 and P06-T02-L01 reviewed PASS and integrated; P06-T03-L01 in progress | `/workspace/Dashboard-W06-P06-T03`, `task/w06-p06-t03-interactions`; delivery PRs #73 and #74 | `gpt-6-luna` explicitly requested in spawn call; launch created; model/runtime identity not exposed; `RUNTIME_UNVERIFIED` |
+| `acceptance_readiness` | P06-T05-L01 in progress | `/workspace/Dashboard-W06-P06-T05`, `task/w06-p06-t05-safe-exports`; delivery PR pending | `gpt-6-luna` explicitly requested in spawn call; launch created; model identity/acceptance evidence not exposed; `RUNTIME_UNVERIFIED` |
 
 Manager model selection/runtime telemetry is unavailable in this session. The lead-requested model is recorded as `gpt-6-luna`; no separate model-selection evidence is exposed, and manager runtime remains `RUNTIME_UNVERIFIED`. No different model is inferred or claimed.
 
