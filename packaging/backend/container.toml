@@ -14,5 +14,5 @@ uv_image_digest = "sha256:9874eb7afe5ca16c363fe80b294fe700e460df29a55532bbfea234
 install_command = "uv sync --frozen --no-dev"
 runtime_command = "uvicorn dashboard_api.main:app --host 0.0.0.0 --port 8000 --no-access-log"
 runtime_uid = 65532
-license_status = "unresolved-see-dependencies.toml"
+license_status = "unresolved-see-licenses.toml"
 build_status = "definition-only-not-run"
