@@ -8,6 +8,8 @@ from uuid import UUID
 from fastapi import Request
 from fastapi.testclient import TestClient
 
+from dashboard_api.analytics.kpi_compatibility import validate_kpi_compatibility
+from dashboard_api.analytics.semantic import SemanticModel
 from dashboard_api.analytics.semantic_api import SemanticAction, SemanticApiService
 from dashboard_api.config import Settings
 from dashboard_api.main import create_app
@@ -22,7 +24,7 @@ def semantic_model_json() -> bytes:
     return json.dumps(
         {
             "model_id": "sales-model",
-            "model_revision": 3,
+            "revision": 3,
             "label_key": "model.sales",
             "entities": [
                 {
@@ -34,7 +36,30 @@ def semantic_model_json() -> bytes:
                             "label_key": "dimension.region",
                             "field_id": "field-region-v1",
                             "data_type": {"kind": "text", "nullable": False},
-                        }
+                        },
+                        {
+                            "dimension_id": "sales.businessDate",
+                            "label_key": "dimension.businessDate",
+                            "field_id": "field-business-date-v1",
+                            "data_type": {"kind": "date", "nullable": False},
+                        },
+                        {
+                            "dimension_id": "sales.observedAt",
+                            "label_key": "dimension.observedAt",
+                            "field_id": "field-observed-at-v1",
+                            "data_type": {"kind": "datetime", "nullable": False},
+                        },
+                        {
+                            "dimension_id": "sales.minimumAmount",
+                            "label_key": "dimension.minimumAmount",
+                            "field_id": "field-minimum-amount-v1",
+                            "data_type": {
+                                "kind": "decimal",
+                                "nullable": False,
+                                "precision": 12,
+                                "scale": 2,
+                            },
+                        },
                     ],
                     "measures": [
                         {
@@ -108,16 +133,17 @@ class Policy:
 
     async def is_allowed(self, *, scope, resource_type, resource_id, action):
         self.calls.append((resource_type, resource_id, action))
-        return action is SemanticAction.DEFINE
+        return action in {SemanticAction.DEFINE, SemanticAction.READ}
 
 
 class Operations:
     def __init__(self) -> None:
         self.calls: list[tuple[str, object]] = []
+        self.model = SemanticModel.model_validate_json(semantic_model_json())
 
     async def read_model(self, *, scope, model_id):
         self.calls.append(("read_model", model_id))
-        raise AssertionError("not used by these JSON contract cases")
+        return self.model
 
     async def define_model(self, *, scope, model):
         self.calls.append(("define_model", model))
@@ -141,7 +167,9 @@ def make_client() -> tuple[TestClient, Policy, Operations]:
     policy = Policy()
     operations = Operations()
     application.state.semantic_api_service = SemanticApiService(
-        authorization=policy, operations=operations
+        authorization=policy,
+        operations=operations,
+        compatibility_validator=validate_kpi_compatibility,
     )
 
     @application.middleware("http")
@@ -186,7 +214,11 @@ def test_kpi_put_accepts_json_enums_arrays_decimal_date_and_datetime() -> None:
 
     assert response.status_code == 200
     assert response.json()["unit"] == {"kind": "currency", "code": "USD"}
-    assert policy.calls == [("kpi", "sales.revenue", SemanticAction.DEFINE)]
+    assert policy.calls == [
+        ("kpi", "sales.revenue", SemanticAction.DEFINE),
+        ("semantic_model", "sales-model", SemanticAction.READ),
+    ]
+    assert [name for name, _ in operations.calls] == ["read_model", "define_kpi"]
     saved = operations.calls[-1][1]
     filters = saved.filters
     assert filters[0].value == ("east", "west")
