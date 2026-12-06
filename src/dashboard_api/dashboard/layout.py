@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 _OPAQUE_ID = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 _MESSAGE_KEY = r"^[A-Za-z][A-Za-z0-9_.-]{0,127}$"
+_VISUALIZATION_KEY = r"^[a-z][a-z0-9_.-]{0,63}$"
 
 
 class _Contract(BaseModel):
@@ -29,11 +30,12 @@ class DashboardPlacement(_Contract):
 
 
 class DashboardTile(_Contract):
-    """A reusable tile bound to one immutable KPI revision."""
+    """A reusable visualization tile bound to one immutable KPI revision."""
 
     tile_id: str = Field(min_length=1, max_length=128, pattern=_OPAQUE_ID)
     kpi_id: str = Field(min_length=1, max_length=128, pattern=_OPAQUE_ID)
     kpi_version: int = Field(ge=1)
+    visualization_key: str = Field(default="kpi", pattern=_VISUALIZATION_KEY)
     placement: DashboardPlacement
 
 

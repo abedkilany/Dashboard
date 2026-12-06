@@ -13,10 +13,12 @@ edit retains schema version 1 and creates a new positive record revision.
 
 A layout contains a stable dashboard ID, localization message key, grid width,
 and up to 100 tiles. Each tile has a unique stable ID, an opaque KPI ID and
-positive immutable KPI version, and a bounded grid placement. Tile placements
+positive immutable KPI version, a stable visualization registry key (default
+`kpi` for existing serialized layouts), and a bounded grid placement. Tile placements
 must fit the grid and must not overlap. Tile composition does not embed SQL,
 source identifiers, tenant identifiers, KPI definitions, or rendered values.
-Visualization type and rendering behavior are left to `P06-T02-L01`.
+See [the visualization contract](DASHBOARD-VISUALIZATION.md) for the built-in
+KPI, chart and table renderers.
 
 `DashboardService` accepts only a trusted server-resolved `TenantScope` and
 checks current resource authorization before calling its tenant-scoped
