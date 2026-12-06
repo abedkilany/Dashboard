@@ -1,6 +1,6 @@
 # W05 Semantic Model & KPIs — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T00:10:30Z`.
+Checkpoint timestamp: `2026-12-06T00:13:05Z`.
 - Current reviewed integration head: `0269b714af9758a1e224fe0977412f7f63b0cb22`.
 Manager status: In progress. All six authorized implementation leaves are manager-reviewed and integrated at the pinned product head; delivery gate is ready for lead review.
 
