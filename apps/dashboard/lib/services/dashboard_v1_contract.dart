@@ -29,9 +29,9 @@ class DashboardV1InteractionRequest {
         semanticModelId: command.semanticModelId,
         semanticModelRevision: command.semanticModelRevision,
         filters: command.filters,
-        drilldown: command.drilldown,
+        drilldown: command.tableDrilldown ?? command.drilldown,
         pageSize: command.pageSize,
-        cursor: command.cursor,
+        cursor: null, // Filter changes start a new query, never a prior page.
       );
   }
 

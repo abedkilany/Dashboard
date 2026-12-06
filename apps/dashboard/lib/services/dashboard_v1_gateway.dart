@@ -94,6 +94,10 @@ class DashboardV1Gateway
         throw const FormatException('Dashboard response identity mismatch.');
       }
       final renderedTiles = record.layout.tiles;
+      // A continuation belongs to one exact query, not a dashboard of queries.
+      if (cursor != null && (renderedTiles.length != 1 || renderedTiles.single.visualizationKey == 'kpi')) {
+        throw const DashboardGatewayException('dashboardInteractionUnavailable');
+      }
       if (filters.isNotEmpty || drilldown.isNotEmpty) {
         final filterDimensionIds = filters.map((item) => item.dimensionId).toSet();
         final filterMismatch = filters.isNotEmpty &&
@@ -141,18 +145,30 @@ class DashboardV1Gateway
     final sourceProvenance = <DashboardScreenProvenance>[];
     String? semanticModelId;
     int? semanticModelRevision;
+    final tableSelections = <String, List<String>>{};
 
     for (final tile in record.layout.tiles) {
       if (tile.visualizationKey == 'chart' && tile.chartCategoryDimensionId == null) {
         charts.add(_unavailableChart(tile));
         continue;
       }
+      // Project only the saved, explicitly allowed table filter dimension.
+      // Other tiles retain their own query selection; no invented dimension.
+      final selected = List<String>.of(drilldown);
+      final filterDimension = tile.filterDimensionId;
+      if (tile.visualizationKey == 'table' && selected.isEmpty &&
+          filterDimension != null && tile.drilldownDimensionIds.contains(filterDimension)) {
+        selected.add(filterDimension);
+      }
+      if (tile.visualizationKey == 'table') {
+        tableSelections[tile.tileId] = List.unmodifiable(selected);
+      }
       final request = DashboardV1VisualizationRequest(
         dashboardId: record.layout.dashboardId,
         widgetId: tile.tileId,
         expectedDashboardRevision: record.revision,
         filters: filters,
-        drilldown: drilldown,
+        drilldown: selected,
         pageSize: pageSize,
         cursor: cursor,
       );
@@ -246,6 +262,7 @@ class DashboardV1Gateway
       sourceProvenance: sourceProvenance,
       filters: filters,
       drilldown: drilldown,
+      tableDrilldown: tables.length == 1 ? tableSelections[tables.single.widgetId] : null,
       pageSize: pageSize,
       cursor: cursor,
       filterDimensionId: filterColumn?.dimensionId,
@@ -276,7 +293,7 @@ class DashboardV1Gateway
         filters: command.filters,
         drilldown: command.drilldown,
         pageSize: command.pageSize,
-        cursor: command.cursor,
+        cursor: null,
       );
       if (updated.dashboardRevision != command.expectedDashboardRevision) {
         throw const DashboardGatewayException('dashboardInteractionUnavailable', statusCode: 409);

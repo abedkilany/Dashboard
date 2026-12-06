@@ -127,3 +127,7 @@ and reviewed operational limits, recovery and support ownership. The owner
 must approve material engine, vendor, residency and commercial decisions.
 Until those prerequisites and their evidence are recorded, the integrated
 system is a contract design over synthetic boundaries only.
+
+### Final lead correction — saved table projection and paging
+
+On initial load the client requests the persisted table filter dimension only if it is explicitly in that tile's allowed drilldown bindings. This is a per-tile default, not a dashboard-wide filter; the server validates the dimension, semantic model and current query grant. The snapshot retains the single table's effective drilldown for filter dispatch and export, separately from dashboard-wide drilldown. Filter changes always restart at the first page; a dashboard-wide opaque continuation is rejected for multi-tile or KPI-only layouts. Unsupported global filters (including KPI tiles) remain unavailable rather than being silently omitted. No execution evidence is claimed.

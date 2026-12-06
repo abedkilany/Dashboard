@@ -368,3 +368,31 @@ def test_existing_semantic_put_keeps_json_mode_array_and_enum_compatibility():
     assert model.entities[0].dimensions[0].data_type.kind is SemanticScalarType.DECIMAL
     spec = client.get("/openapi.json").json()["paths"]["/api/v1/semantic/models/{model_id}"]["put"]
     assert spec["requestBody"]["content"]["application/json"]["schema"]["type"] == "object"
+
+
+@pytest.mark.parametrize("token", ["1e0", "1.0", "1E+0"])
+def test_fractional_or_exponent_tokens_do_not_become_strict_integer_fields(token):
+    dashboards = _DashboardOperations()
+    interactions = _Interactions()
+    visualizations = _Visualizations()
+    client = _client(services=_dashboard_services(
+        dashboards=dashboards, interactions=interactions, visualizations=visualizations,
+    ))
+    layout = '{"schema_version":1,"dashboard_id":"dashboard.json","title_key":"dashboard.title","tiles":[]}'
+    for body in (
+        '{"layout":' + layout + ',"expected_revision":' + token + '}',
+        '{"layout":' + layout.replace('"schema_version":1', '"schema_version":' + token) + '}',
+    ):
+        _assert_safe_422(client.put("/api/v1/dashboards/dashboard.json", content=body,
+                                   headers={"content-type": "application/json"}))
+    _assert_safe_422(_post_raw(client, "/api/v1/dashboards/dashboard.json/visualizations?expected_revision=8",
+                              '{"widget_id":"tile.json","page_size":' + token + '}'))
+    assert dashboards.received is None and visualizations.received is None
+
+    operations = _SemanticOperations()
+    semantic = SemanticApiService(authorization=_SemanticAuthorization(), operations=operations)
+    body = '{"model_id":"model.json","revision":' + token + ',"label_key":"model.label","entities":[],"relationships":[]}'
+    _assert_safe_422(_client(semantic_service=semantic).put(
+        "/api/v1/semantic/models/model.json", content=body,
+        headers={"content-type": "application/json"}))
+    assert operations.received is None

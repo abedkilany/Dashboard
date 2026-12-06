@@ -244,7 +244,7 @@ void main() {
     ]);
     expect(request['drilldown'], ['dimension.region']);
     expect(request['page_size'], 25);
-    expect(request['cursor'], 'cursor.synthetic');
+    expect(request['cursor'], isNull); // Changed filter starts a new query.
   });
 
   testWidgets('application keeps generated Arabic localization and RTL direction', (tester) async {
@@ -285,11 +285,13 @@ void main() {
         !item.body.containsKey('tenant_id') && !item.body.containsKey('secret')), isTrue);
     expect(policy.calls, 4);
     expect(snapshot.charts.single.categoryDimensionId, 'dimension.month');
-    expect(snapshot.filterDimensionId, 'dimension.region');
+    expect(snapshot.filterDimensionId, isNull); // KPI cannot accept dashboard-wide filters.
+    expect(transport.visualizationRequests.last.body['drilldown'], ['dimension.region']);
+    expect(snapshot.tableDrilldown, ['dimension.region']);
   });
 
   test('server gateway preserves exact filter, drilldown, revision and page cursor context', () async {
-    final transport = _DashboardTransport();
+    final transport = _DashboardTransport(layoutRecord: _layoutFor([_tile('tile.orders-table', 'table', 0)]));
     final gateway = DashboardV1Gateway(
       transport: transport,
       sessionPolicy: _DashboardSession(),
@@ -338,6 +340,40 @@ void main() {
     expect(exportRequest['drilldown'], ['dimension.region']);
     expect(exportRequest['page_size'], 23);
     expect(exportRequest['cursor'], 'cursor.page.synthetic');
+  });
+
+  test('initial table projection uses saved binding and filter changes reset cursor', () async {
+    final transport = _DashboardTransport(layoutRecord: _layoutFor([
+      _tile('tile.orders-table', 'table', 0),
+    ]));
+    final gateway = DashboardV1Gateway(
+      transport: transport, sessionPolicy: _DashboardSession(), exportSink: _DashboardSink(),
+    );
+    final initial = await gateway.loadDashboard(dashboardId: 'dashboard.orders');
+    expect(transport.visualizationRequests.single.body['drilldown'], ['dimension.region']);
+    expect(initial.filterDimensionId, 'dimension.region');
+    expect(initial.tableDrilldown, ['dimension.region']);
+    final updated = await gateway.applyRegionFilter(command: DashboardInteractionCommand(
+      dashboardId: initial.dashboardId, expectedDashboardRevision: initial.dashboardRevision,
+      widgetId: initial.tables.single.widgetId, kpiId: initial.tables.single.kpiId,
+      kpiVersion: initial.tables.single.kpiVersion, semanticModelId: initial.semanticModelId!,
+      semanticModelRevision: initial.semanticModelRevision!,
+      filters: const [DashboardFilterSelection(dimensionId: 'dimension.region',
+        valueType: 'text', operator: 'eq', value: 'synthetic-west')],
+      tableDrilldown: initial.tableDrilldown, cursor: 'old-query-cursor',
+    ));
+    expect(updated.cursor, isNull);
+    expect(transport.visualizationRequests.last.body['cursor'], isNull);
+    expect(updated.tableDrilldown, ['dimension.region']);
+  });
+
+  test('multi-tile dashboard never fans a query cursor out to every tile', () async {
+    final transport = _DashboardTransport();
+    final gateway = DashboardV1Gateway(transport: transport,
+      sessionPolicy: _DashboardSession(), exportSink: _DashboardSink());
+    await expectLater(gateway.loadDashboard(dashboardId: 'dashboard.orders', cursor: 'one-query-only'),
+      throwsA(isA<DashboardGatewayException>()));
+    expect(transport.visualizationRequests, isEmpty);
   });
 
   test('global filter is unavailable when query tiles have mismatched saved bindings', () async {

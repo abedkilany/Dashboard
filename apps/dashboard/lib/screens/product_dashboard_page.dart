@@ -80,6 +80,7 @@ class DashboardInteractionCommand {
     required this.semanticModelRevision,
     this.filters = const [],
     this.drilldown = const [],
+    this.tableDrilldown,
     this.pageSize = 100,
     this.cursor,
   }) {
@@ -102,6 +103,7 @@ class DashboardInteractionCommand {
   final int semanticModelRevision;
   final List<DashboardFilterSelection> filters;
   final List<String> drilldown;
+  final List<String>? tableDrilldown;
   final int pageSize;
   final String? cursor;
 }
@@ -272,8 +274,9 @@ class DashboardScreenSnapshot {
     List<DashboardChartWidgetData> charts = const [],
     List<DashboardTableWidgetData> tables = const [],
     required this.exportProvenance,
-    this.filters = const [],
-    this.drilldown = const [],
+    List<DashboardFilterSelection> filters = const [],
+    List<String> drilldown = const [],
+    List<String>? tableDrilldown,
     this.pageSize = 100,
     this.cursor,
     this.filterDimensionId,
@@ -285,6 +288,7 @@ class DashboardScreenSnapshot {
         tables = List.unmodifiable(tables),
         filters = List.unmodifiable(filters),
         drilldown = List.unmodifiable(drilldown),
+        tableDrilldown = List.unmodifiable(tableDrilldown ?? drilldown),
         sourceProvenance = List.unmodifiable(sourceProvenance) {
     final views = <String, String>{
       for (final kpi in kpis) kpi.widgetId: 'kpi',
@@ -330,6 +334,7 @@ class DashboardScreenSnapshot {
   final DashboardExportProvenance? exportProvenance;
   final List<DashboardFilterSelection> filters;
   final List<String> drilldown;
+  final List<String> tableDrilldown;
   final int pageSize;
   final String? cursor;
   final String? filterDimensionId;
@@ -897,8 +902,9 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
                   ),
                 ],
           drilldown: current.drilldown,
+          tableDrilldown: current.tableDrilldown,
           pageSize: current.pageSize,
-          cursor: current.cursor,
+          cursor: null, // Changed predicates invalidate previous query cursors.
         ),
       );
       if (!mounted) return;
@@ -932,7 +938,7 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
           kpiId: currentTable.kpiId,
           kpiVersion: currentTable.kpiVersion,
           filters: current.filters,
-          drilldown: current.drilldown,
+          drilldown: current.tableDrilldown,
           pageSize: current.pageSize,
           cursor: current.cursor,
         ),

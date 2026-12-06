@@ -81,6 +81,8 @@ def _preserve_typed_decimal_values(value: object) -> object:
     if not isinstance(value, dict):
         return value
 
+    if isinstance(value.get("schema_version"), Decimal):
+        raise ValueError("schema version must be an integer token")
     copied = {key: _preserve_typed_decimal_values(item) for key, item in value.items()}
     if copied.get("value_type") == "decimal":
         decimal_value = copied.get("value")
@@ -106,6 +108,10 @@ def _json_text_with_decimal(value: object) -> str:
         if not value.is_finite():
             raise ValueError("non-finite JSON number")
         number = str(value)
+        # A Decimal here represents a fractional/exponent JSON token, not
+        # an integer token. Preserve that distinction for strict integer fields.
+        if re.fullmatch(r"-?(?:0|[1-9][0-9]*)", number):
+            number += ".0"
         if re.fullmatch(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", number) is None:
             raise ValueError("invalid JSON number")
         return number
