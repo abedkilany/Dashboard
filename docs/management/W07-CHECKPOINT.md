@@ -1,6 +1,6 @@
 # W07 Security Closure, Integration & Deployment Readiness — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T10:34:00Z` (UTC; T04 contributions integrated, aggregate review pending).
+Checkpoint timestamp: `2026-12-06T10:45:00Z` (UTC; P08-T05 specifications integrated, aggregate review pending).
 
 ## Mission and baseline
 
@@ -21,8 +21,8 @@ Checkpoint timestamp: `2026-12-06T10:34:00Z` (UTC; T04 contributions integrated,
 | P08-T02-L01 | 20 | PASS; backend and Windows packaging aggregate reviewed; execution NOT_RUN | P08-T01-L01, P01-T06-L01 | Reproducible package definitions and dependency/license inventory; external legal/toolchain evidence remains OPEN |
 | P07-T05-L01 | 15 | PASS; security/quality residual register reviewed; execution NOT_RUN | P07-T01–T04, P08-T01-L01 | W02-DEBT-01–04 remain OPEN; no prior P07 points re-credited |
 | P08-T03-L01 | 25 | PASS; aggregate and cumulative review at exact SHA below | P08-T01-L01, P08-T02-L01, P07-T05-L01 (all PASS) | Architecture, backend dependencies, and client environment boundaries; production target support remains unverified |
-| P08-T04-L01 | 20 | Three proposals integrated; aggregate exact-SHA review pending | P08-T03-L01 (PASS), P07-T05-L01 (PASS) | Backup/restore/recovery, upgrade/rollback, monitoring and incident response; procedures remain NOT_RUN |
-| P08-T05-L01 | 20 | Planned | P08-T01–T04-L01 | Start after all four preceding P08 leaves reviewed |
+| P08-T04-L01 | 20 | PASS; aggregate and cumulative review at exact SHA below | P08-T03-L01 (PASS), P07-T05-L01 (PASS) | Backup/restore/recovery, upgrade/rollback, monitoring and incident response; procedures remain NOT_RUN |
+| P08-T05-L01 | 20 | Manager plan and three worker specifications integrated; aggregate exact-SHA review pending | P08-T01–T04-L01 (all PASS) | Final integration test inventory and evidence review plan; all execution remains NOT_RUN |
 
 Leaf Definition of Done is frozen: required artifact(s) exist at an exact integration SHA; behavior-linked synthetic tests/specifications are authored as applicable; manager source review covers the frozen acceptance criteria, security, interfaces, localization, dependencies and maintainability; residual risks and evidence gaps are explicit; execution remains `NOT_RUN`. Implementation and acceptance are separate. Only an exact-SHA reviewed delivery record can add implementation weight.
 
@@ -48,6 +48,10 @@ Manager-owned revision-binding subcontract: `src/dashboard_api/dashboard/interac
 | `acceptance_readiness` — P08-T04 backup/restore | `6748703d693a4f2b8d0466da5fb5217969e3e605` | PR #94 merged into W07 as `0751a3c1dbd872fec4a37f56b5ca7ece6d1cdbd4`; contribution reviewed, aggregate T04 review pending | New `docs/operations/W07-BACKUP-RESTORE-RECOVERY.md` defines protected data boundaries, proposed isolated restore and validation, and RPO/RTO/retention owner gates. No production procedure or exercise; all NOT_RUN. |
 | `progress_dashboard` — P08-T04 monitoring/incident | `fa6689bcb19073093f144d30b9666f23d6b127c9` | PR #95 merged into W07 as `e2a06771094885906dc9a4a8379d1978f9388e7e`; contribution reviewed, aggregate T04 review pending | New `docs/operations/W07-MONITORING-INCIDENT-RESPONSE.md` proposes readiness, bounded metrics, sanitized logging/audit separation, alerts and incident response. Owners, thresholds and operational sinks remain unresolved; procedures NOT_RUN. |
 | `integration_foundation` — P08-T04 upgrade/rollback | `f6174142362ebbcfc8b6526737f11c393f69e4ce` | PR #96 merged into W07 as `ca00e43c5c4d8ad3a3fa7460a6f0e15d11eaee61`; contribution reviewed, aggregate T04 review pending | New `docs/operations/W07-UPGRADE-ROLLBACK-OPERATIONS.md` describes immutable release identity, migration/canary gates and rollback limits, including the destructive downgrade warning. No production procedure or operation; NOT_RUN. |
+| Manager — P08-T05 final plan | Manager integration worktree | New `docs/testing/W07-FINAL-INTEGRATION-TEST-PLAN.md` consolidates authored specifications, synthetic integration cases and exact-SHA evidence review requirements. All cases and execution remain NOT_RUN. |
+| `progress_dashboard` — P08-T05 client/localization specification | `fb71f7b0864e168273e3da00fbc933d6e2df9632` | PR #97 merged into W07 as `688b2528a70e7c228b94b8ba8fafa55ce1152c92`; contribution reviewed, aggregate T05 review pending | New `docs/testing/W07-CLIENT-LOCALIZATION-INTEGRATION-SPEC.md` contains 19 synthetic acceptance cases for environment/session configuration, tenant authority, exact revision, tiles/provenance/export, English-first UI and Arabic RTL; every case is NOT_RUN. |
+| `acceptance_readiness` — P08-T05 security/service specification | `59d1c79de4d3d0093914a7df75571638cd292009` | PR #99 merged into W07 as `675da0a16127067ea8f475079ddd020aa1848db0`; contribution reviewed, aggregate T05 review pending | New `docs/testing/W07-SECURITY-SERVICE-INTEGRATION-SPEC.md` contains 13 specifications for trusted authorization, current grants, exact revisions, lineage/value states, fail-closed dependencies, connector/reporting boundaries and safe errors; all NOT_RUN. |
+| `integration_foundation` — P08-T05 packaging/deployment/operations specification | `d7060ddbfd4fed4b037e143d877d2837193a37ea` | PR #98 merged into W07 as `47a36cff21986c3a33aa81f77bdb3d23fcf340a8`; contribution reviewed, aggregate T05 review pending | New `docs/testing/W07-PACKAGING-DEPLOYMENT-OPERATIONS-SPEC.md` crosswalks release/package/licensing, fail-closed config, deployment/TLS, migration, recovery, monitoring and incident evidence to owners. All NOT_RUN; no support claim. |
 
 Independent W02 debt audit confirms the role owners and OPEN status above. Evidence already present includes source-level tenant/credential ports and synthetic lifecycle specs for DEBT-01; an injected SQL Server DB-API boundary, TLS/read-only checks and candidate dependency documentation for DEBT-02; inherited connector ceilings and best-effort cancellation/cleanup logic for DEBT-03; and normalized metadata/explicit approval/value-state contracts for DEBT-04. Evidence is insufficient to close any: production membership/secret manager/durable transaction composition is unproven; no SQL Server driver/license/target compatibility evidence exists; a never-returning native call can retain a slot and selected-driver cancellation is unverified; dynamic metadata grant revocation and row-policy enforcement are not uniform. The P07-T05 register also keeps all four individually open and assigns no human owner where the source names only a role. Synthetic execution remains `NOT_RUN`.
 
@@ -57,7 +61,7 @@ Read-only P08-T04 inventory found the documented runnable target is a synthetic 
 
 Aggregate T01 peer review confirmed and the client follow-up addressed the client/server composition mismatch: backend `DashboardLayout` accepts empty and multi-tile compositions, and the Flutter snapshot/page now represent and render zero or multiple supported KPI/chart/table tiles. Per-field provenance remains available, and export claims are omitted when a single-table binding is unavailable. Region filtering remains disabled because no trusted dimension binding is returned. The manager renewed T01 review at the current exact W07 head. Production auth/session transport and backend service composition remain explicit injection boundaries and stay unavailable/fail-closed until configured. No tests or other validation were run.
 
-Required evidence for each subcontract: branch and exact head SHA, changed-file list, behavior-to-test mapping, authored-test inventory, `NOT_RUN`, blockers, and model selection/runtime status. P08-T01 has passed aggregate manager review; cumulative review evidence is renewed at the exact current W07 head. P07-T05 has a role-owned residual register but closes none of the prior debts. Each remaining leaf requires its own exact-SHA review before credit.
+Required evidence for each subcontract: branch and exact head SHA, changed-file list, behavior-to-test mapping, authored-specification inventory, `NOT_RUN`, blockers, and model selection/runtime status. P08-T01, P08-T02, P07-T05, P08-T03 and P08-T04 have aggregate manager PASS. P07-T05 has a role-owned residual register but closes none of the prior debts. P08-T05 is the sole remaining authorized leaf and requires aggregate exact-SHA review before credit.
 
 ## W07 worker and model ledger
 
@@ -65,9 +69,9 @@ Three fresh workers were launched for this mission with explicit `gpt-6-luna` mo
 
 | Worker role | Current assignment/status | Model/runtime evidence |
 |---|---|---|
-| `integration_foundation` | P08-T04 upgrade/rollback proposal delivered and individually reviewed; aggregate review pending | Explicit `gpt-6-luna` launch request accepted; `RUNTIME_UNVERIFIED` |
-| `progress_dashboard` | P08-T04 monitoring/incident proposal delivered and individually reviewed; aggregate review pending | Explicit `gpt-6-luna` launch request accepted; `RUNTIME_UNVERIFIED` |
-| `acceptance_readiness` | P08-T04 backup/restore proposal delivered and individually reviewed; aggregate review pending | Explicit `gpt-6-luna` launch request accepted; `RUNTIME_UNVERIFIED` |
+| `integration_foundation` | P08-T05 packaging/deployment/operations specification delivered and contribution reviewed; aggregate review pending | Explicit `gpt-6-luna` launch request accepted; `RUNTIME_UNVERIFIED` |
+| `progress_dashboard` | P08-T05 client/localization specification delivered and contribution reviewed; aggregate review pending | Explicit `gpt-6-luna` launch request accepted; `RUNTIME_UNVERIFIED` |
+| `acceptance_readiness` | P08-T05 security/service specification delivered and contribution reviewed; aggregate review pending | Explicit `gpt-6-luna` launch request accepted; `RUNTIME_UNVERIFIED` |
 
 ## Debt, decisions, and execution boundary
 
@@ -83,13 +87,13 @@ W06 confirms that all four debts remain open. The source review below preserves 
 These role assignments follow `docs/discovery/w02-operational-gates.md`; they do not name human assignees. Reconfirm them against the W02 source record before any closure claim. Review each debt individually after P08-T01 review. Close only with its specified traceable evidence; otherwise carry forward the named role owner, impact, and resolution condition.
 
 - Analytical engine selection remains deferred; no approval to select one is present.
-- The initial local integration tree was exactly the frozen base `a3423b1b5271589f174711d3942bf992a01329d2`. Latest integrated W07 head before this checkpoint documentation update is `ca00e43c5c4d8ad3a3fa7460a6f0e15d11eaee61`; it is a development candidate, not a final delivery SHA. T01, T02, P07-T05 and T03 have been reviewed; cumulative exact-SHA evidence renewal is required after this checkpoint commit. P08-T04 aggregate review is pending.
+- The initial local integration tree was exactly the frozen base `a3423b1b5271589f174711d3942bf992a01329d2`. Latest integrated W07 head before this checkpoint documentation update is `47a36cff21986c3a33aa81f77bdb3d23fcf340a8`; it is a development candidate, not a final delivery SHA. T01, T02, P07-T05, T03 and T04 have been reviewed; cumulative exact-SHA evidence renewal is required after this checkpoint commit. P08-T05 specifications are integrated; aggregate review is pending.
 - Tests and test discovery, builds, lint/type checks, benchmarks, product CI, deployments, live databases/source connections, real customer data, and engine selection remain prohibited. Synthetic authoring is allowed. Every execution status remains `NOT_RUN`.
 - No new performance target is inferred or approved. Existing bounded-query, pagination, cancellation and resource-limit contracts remain in force; any performance-sensitive change must document its synthetic workload and budget without measuring it.
 - No central publisher, workflow or displayed progress percentage changes are authorized.
 
 ## Next actions
 
-1. Finish aggregate P08-T04 source review at one exact integration SHA; renew cumulative T01, T02, P07-T05 and T03 review evidence at that SHA.
-2. Begin P08-T05 final integration specifications and evidence review plan only after all four preceding P08 leaves review; keep every execution state `NOT_RUN`.
-3. Stop at the W07 delivery gate for lead review after six authorized leaves are independently reviewed.
+1. Review the complete P08-T05 test inventory and evidence plan at one exact integration SHA; renew cumulative reviews for the five prior PASS leaves at that SHA.
+2. Verify central reporting reconciles to 900/1,000 implementation and 25/1,000 acceptance with no discrepancies.
+3. Stop at the W07 delivery gate for lead review after all six authorized leaves are independently reviewed.
