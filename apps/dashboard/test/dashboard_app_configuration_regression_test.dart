@@ -29,7 +29,7 @@ void main() {
     );
   });
 
-  test('unconfigured startup fails closed and localizes unavailable state in Arabic RTL', (
+  testWidgets('unconfigured startup fails closed and localizes unavailable state in Arabic RTL', (
     tester,
   ) async {
     await tester.pumpWidget(const DashboardApp(locale: Locale('ar')));
