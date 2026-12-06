@@ -1,0 +1,75 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:dashboard/dashboard_app.dart';
+import 'package:dashboard/screens/product_dashboard_page.dart';
+import 'package:dashboard/widgets/dashboard_visualizations.dart';
+
+class RecordingDashboardGateway implements DashboardScreenGateway {
+  RecordingDashboardGateway() : _fixture = SyntheticDashboardScreenGateway();
+
+  final SyntheticDashboardScreenGateway _fixture;
+  DashboardInteractionCommand? interaction;
+  DashboardExportCommand? export;
+
+  @override
+  Future<DashboardScreenSnapshot> loadDashboard({required String dashboardId}) =>
+      _fixture.loadDashboard(dashboardId: dashboardId);
+
+  @override
+  Future<DashboardScreenSnapshot> applyRegionFilter({required DashboardInteractionCommand command}) {
+    interaction = command;
+    return _fixture.applyRegionFilter(command: command);
+  }
+
+  @override
+  Future<void> requestCurrentPageExport({required DashboardExportCommand command}) async {
+    export = command;
+    await _fixture.requestCurrentPageExport(command: command);
+  }
+}
+
+void main() {
+  testWidgets('application composes versioned layout with KPI, chart, table and provenance', (tester) async {
+    await tester.pumpWidget(const DashboardApp());
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DashboardKpiWidget), findsNWidgets(2));
+    expect(find.byType(DashboardChartWidget), findsOneWidget);
+    expect(find.byType(DashboardTableWidget), findsOneWidget);
+    expect(find.textContaining('dataset.sample'), findsOneWidget);
+    expect(find.textContaining('Missing'), findsWidgets);
+    expect(find.textContaining('Unavailable'), findsWidgets);
+  });
+
+  testWidgets('filter and export submit bounded selectors through the gateway', (tester) async {
+    final gateway = RecordingDashboardGateway();
+    await tester.pumpWidget(DashboardApp(dashboardGateway: gateway));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Apply filter'));
+    await tester.pumpAndSettle();
+    expect(gateway.interaction, isNotNull);
+    expect(gateway.interaction!.dashboardId, SyntheticDashboardScreenGateway.dashboardId);
+    expect(gateway.interaction!.expectedDashboardRevision, 1);
+    expect(gateway.interaction!.widgetId, 'tile.orders-table');
+    expect(gateway.interaction!.kpiVersion, 3);
+    expect(gateway.interaction!.pageSize, lessThanOrEqualTo(1000));
+    expect(gateway.interaction!.toString(), isNot(contains('tenant')));
+
+    await tester.tap(find.text('Request current page export'));
+    await tester.pumpAndSettle();
+    expect(gateway.export, isNotNull);
+    expect(gateway.export!.expectedDashboardRevision, 1);
+    expect(gateway.export!.widgetId, 'tile.orders-table');
+  });
+
+  testWidgets('screen supports Arabic RTL direction and keyboard traversal', (tester) async {
+    await tester.pumpWidget(const DashboardApp(locale: Locale('ar')));
+    await tester.pumpAndSettle();
+
+    expect(Directionality.of(tester.element(find.byType(ProductDashboardPage))), TextDirection.rtl);
+    expect(find.byType(FocusTraversalGroup), findsWidgets);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    expect(FocusManager.instance.primaryFocus, isNotNull);
+  });
+}

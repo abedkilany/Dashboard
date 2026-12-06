@@ -1,3 +1,5 @@
+// Manually synchronized with app_en.arb and app_ar.arb for P06-T04.
+// Flutter localization generation was not run; see DASHBOARD-ACCESSIBILITY.md.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -5,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/intl.dart' as intl;
 
+import 'app_localizations_ar.dart';
 import 'app_localizations_en.dart';
 
 // ignore_for_file: type=lint
@@ -89,7 +92,10 @@ abstract class AppLocalizations {
   ];
 
   /// A list of this localizations delegate's supported locales.
-  static const List<Locale> supportedLocales = <Locale>[Locale('en')];
+  static const List<Locale> supportedLocales = <Locale>[
+    Locale('en'),
+    Locale('ar'),
+  ];
 
   /// No description provided for @appTitle.
   ///
@@ -114,6 +120,75 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sample records'**
   String get sampleCardLabel;
+
+  /// Accessible type name for a KPI visualization.
+  String get visualizationTypeKpi;
+
+  /// Accessible type name for a chart visualization.
+  String get visualizationTypeChart;
+
+  /// Accessible type name for a table visualization.
+  String get visualizationTypeTable;
+
+  /// Accessible status for a complete visualization result.
+  String get visualizationStatusComplete;
+
+  /// Accessible status for a partial visualization result.
+  String get visualizationStatusPartial;
+
+  /// Accessible status when no visualization result is available.
+  String get visualizationStatusUnavailable;
+
+  /// Accessible state label for a valid KPI value.
+  String get visualizationStateValue;
+
+  /// Accessible state label for a missing value.
+  String get visualizationStateMissing;
+
+  /// Accessible state label for a null value.
+  String get visualizationStateNull;
+
+  /// Accessible state label for an invalid value.
+  String get visualizationStateInvalid;
+
+  /// Accessible state label for a stale value.
+  String get visualizationStateStale;
+
+  /// Accessible state label for an unavailable value.
+  String get visualizationStateUnavailable;
+
+  /// Accessible state label for an unsupported value.
+  String get visualizationStateUnsupported;
+
+  /// Keyboard and screen reader guidance for a dashboard visualization.
+  String get dashboardAccessibilityFocusHint;
+
+  /// Safe generic label when a visualization message key is unknown.
+  String get dashboardUnknownLabel;
+
+  String get dashboardSampleNotice;
+  String get dashboardFilterHeading;
+  String get dashboardRegion;
+  String get dashboardAllRegions;
+  String get dashboardNorth;
+  String get dashboardSouth;
+  String get dashboardApplyFilter;
+  String get dashboardExportPage;
+  String get dashboardOrders;
+  String get dashboardAverageOrder;
+  String get dashboardOrdersTrend;
+  String get dashboardMonth;
+  String get dashboardJanuary;
+  String get dashboardFebruary;
+  String get dashboardMarch;
+  String get dashboardOrdersByRegion;
+  String get dashboardLoadUnavailable;
+  String get dashboardFilterApplied;
+  String get dashboardInteractionUnavailable;
+  String get dashboardExportRequested;
+  String get dashboardExportUnavailable;
+  String get dashboardYes;
+  String get dashboardNo;
 }
 
 class _AppLocalizationsDelegate
@@ -127,7 +202,7 @@ class _AppLocalizationsDelegate
 
   @override
   bool isSupported(Locale locale) =>
-      <String>['en'].contains(locale.languageCode);
+      <String>['en', 'ar'].contains(locale.languageCode);
 
   @override
   bool shouldReload(_AppLocalizationsDelegate old) => false;
@@ -138,6 +213,8 @@ AppLocalizations lookupAppLocalizations(Locale locale) {
   switch (locale.languageCode) {
     case 'en':
       return AppLocalizationsEn();
+    case 'ar':
+      return AppLocalizationsAr();
   }
 
   throw FlutterError(
