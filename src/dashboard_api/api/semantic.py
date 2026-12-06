@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+import json
+from typing import Annotated, TypeVar
+
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, status
+from pydantic import BaseModel, ValidationError
 
 from dashboard_api.analytics.kpi import KpiDefinition
 from dashboard_api.analytics.semantic import SemanticModel
@@ -19,6 +22,7 @@ from dashboard_api.errors import ApiErrorResponse
 from dashboard_api.security.tenant_authorization import TenantScope
 
 router = APIRouter(prefix="/api/v1", tags=["semantic"])
+_BodyModel = TypeVar("_BodyModel", bound=BaseModel)
 ERROR_RESPONSES = {
     code: {"model": ApiErrorResponse, "description": description}
     for code, description in {
@@ -52,6 +56,52 @@ ScopeDep = Annotated[TenantScope, Depends(server_tenant_scope)]
 PositiveVersion = Annotated[int, Path(ge=1)]
 
 
+def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject duplicate JSON keys instead of silently accepting the last value."""
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object key")
+        result[key] = value
+    return result
+
+
+def _reject_non_json_constant(value: str) -> None:
+    """Reject JavaScript NaN/Infinity spellings, which are not JSON values."""
+    raise ValueError(f"invalid JSON constant: {value}")
+
+
+async def _parse_json_body(request: Request, model_type: type[_BodyModel]) -> _BodyModel:
+    """Validate raw JSON in Pydantic JSON mode while preserving strict models."""
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "application/json" and not (
+        content_type.startswith("application/") and content_type.endswith("+json")
+    ):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY)
+    raw = await request.body()
+    try:
+        # The standard decoder is used only to reject ambiguous JSON syntax;
+        # domain coercion and validation remain Pydantic JSON-mode behavior.
+        json.loads(
+            raw,
+            object_pairs_hook=_unique_json_object,
+            parse_constant=_reject_non_json_constant,
+        )
+        return model_type.model_validate_json(raw)
+    except (ValueError, UnicodeDecodeError, ValidationError, RecursionError):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY) from None
+
+
+def _json_request_body(model_type: type[BaseModel]) -> dict[str, object]:
+    """Keep request schemas visible in OpenAPI despite manual JSON parsing."""
+    return {
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": model_type.model_json_schema()}},
+        }
+    }
+
+
 @router.get(
     "/semantic/models/{model_id}", response_model=SemanticModel, responses=ERROR_RESPONSES
 )
@@ -69,11 +119,15 @@ async def get_semantic_model(model_id: str, scope: ScopeDep, service: ServiceDep
 
 
 @router.put(
-    "/semantic/models/{model_id}", response_model=SemanticModel, responses=ERROR_RESPONSES
+    "/semantic/models/{model_id}",
+    response_model=SemanticModel,
+    responses=ERROR_RESPONSES,
+    openapi_extra=_json_request_body(SemanticModel),
 )
 async def put_semantic_model(
-    model_id: str, model: SemanticModel, scope: ScopeDep, service: ServiceDep
+    model_id: str, request: Request, scope: ScopeDep, service: ServiceDep
 ) -> SemanticModel:
+    model = await _parse_json_body(request, SemanticModel)
     if model.model_id != model_id:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY)
     try:
@@ -112,14 +166,16 @@ async def get_kpi(
     "/kpis/{kpi_id}/versions/{version}",
     response_model=KpiDefinition,
     responses=ERROR_RESPONSES,
+    openapi_extra=_json_request_body(KpiDefinition),
 )
 async def put_kpi(
     kpi_id: str,
     version: PositiveVersion,
-    definition: KpiDefinition,
+    request: Request,
     scope: ScopeDep,
     service: ServiceDep,
 ) -> KpiDefinition:
+    definition = await _parse_json_body(request, KpiDefinition)
     if definition.kpi_id != kpi_id or definition.version != version:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY)
     try:
