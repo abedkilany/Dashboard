@@ -39,24 +39,34 @@ and rollback.
 
 ## License and notices
 
-The repository has no project open-source license grant (`README.md` and
-`docs/CONSTITUTION.md`). That fact does not determine third-party dependency
-licenses. `uv.lock` provides versions, source references and hashes, but no
-license expressions or notices. The prior license debt `R-04-01` in
-`docs/roadmap/phase-01-risk-debt-register.md` remains open; its current owner
-action is to assign a distribution/license reviewer. The lock-tied license
-inventory, required notices and attribution bundle, and SPDX/SBOM artifact are
-not present and must be completed before redistribution. No legal conclusion
-is inferred here. The packaged `psycopg[binary]` distribution also needs
-current review of bundled native component terms; existing connector guidance
-does not close that review.
+The lock-tied metadata inventory in
+[`licenses.toml`](../../packaging/backend/licenses.toml) records all 31 lock
+package rows, including the local project row, with exact locked versions,
+official PyPI JSON URLs (or the repository metadata path), and the specific
+metadata field reported. Where PyPI publishes an SPDX license expression it
+is captured as such; a legacy/free-form `license` field is recorded as a
+reported value and is not silently upgraded into an expression. Missing
+metadata is marked unknown. The PyPI `license_files` list names release files,
+but those files were not downloaded or reviewed in this inventory.
+
+Metadata is an inventory input, not legal approval. The repository has no
+project open-source license grant (`README.md` and `docs/CONSTITUTION.md`),
+which does not determine third-party obligations. The prior license debt
+`R-04-01` in `docs/roadmap/phase-01-risk-debt-register.md` remains open; W01
+manager must assign a distribution/license reviewer. Required notices and
+attribution are not yet audited or bundled, and no SPDX/SBOM artifact has been
+generated. In particular, the `psycopg-binary` PyPI expression conflicts with
+repository connector guidance about the bundled native components; this is
+flagged for exact-release-file review, not resolved by choosing either source.
+No legal compatibility or redistribution conclusion is inferred here.
 
 ## Required follow-up before distribution or Windows support
 
 1. Assign the distribution/license and Windows deployment reviewers.
 2. Review every direct and transitive package in the exact lock for license,
-   notice obligations, and bundled native components; publish the reviewed
-   inventory and notices. Generate and review the selected SPDX/SBOM format.
+   notice obligations, and bundled native components; resolve missing or
+   conflicting metadata and publish the reviewed inventory and notices.
+   Generate and review the selected SPDX/SBOM format.
 3. Decide supported backend OS, architecture and Python versions. For Windows,
    select and pin an SCM service host and Python installer with integrity
    evidence; define least-privilege service identity, secret delivery,
