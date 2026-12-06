@@ -1,9 +1,9 @@
 # W05 Semantic Model & KPIs — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T00:39:13Z`.
-- Current integration head: `fb7b2cc1567691ede239c8f9144f36ea65da82ff`.
+Checkpoint timestamp: `2026-12-06T00:45:38Z`.
+- Current integration head: `058e4796f381e09f2f8f97a99da60698d4dd3bda`.
 - This checkpoint commit follows the reviewed code head and changes documentation only.
-Manager status: In progress. The focused zero-credit corrective mission is source-reviewed and integrated; W05 is ready for lead review.
+Manager status: W05 development closed by lead after final source review. All three workers completed their corrective assignments.
 
 ## Mission and baseline
 
@@ -20,7 +20,7 @@ Manager status: In progress. The focused zero-credit corrective mission is sourc
 
 | Leaf | Points | Status | Deliverable | Dependencies |
 |---|---:|---|---|---|
-| P07-T01-L01 | 25 | manager-reviewed; existing W02 credit retained, zero W05 re-credit | Tenant isolation, authorization, least privilege and deny-by-default service boundaries | P01-T02-L01, P01-T04-L01, P01-T05-L01 |
+| P07-T01-L01 | 25 | manager-reviewed implemented (revalidation only; existing W02 credit retained, zero W05 re-credit) | Tenant isolation, authorization, least privilege and deny-by-default service boundaries | P01-T02-L01, P01-T04-L01, P01-T05-L01 |
 | P05-T01-L01 | 20 | manager-reviewed implemented | Engine-neutral semantic dimensions, measures, relationships and typed definitions with stable IDs independent of source columns | P03-T02-L01, P04-T02-L01 |
 | P05-T02-L01 | 25 | manager-reviewed implemented | Dynamic KPI definitions, versioning/compatibility, units, aggregation, filters and ownership | Reviewed P05-T01-L01 |
 | P05-T03-L01 | 20 | manager-reviewed implemented | Missing, null, invalid, stale, unavailable and zero semantics with provenance | P03-T03-L01, P03-T04-L01, reviewed P05-T01-L01 |
@@ -72,4 +72,8 @@ All three corrections were assigned in parallel from `9152cbeedd19ab3b0dd7ddd890
 
 ## Delivery gate
 
-All six authorized leaves are reviewed and integrated for 125/125 W05 scope points. Central project implementation is 630/1,000 (63%), net new credit is 100 points, and accepted points remain 25/1,000. The three corrections add zero points. Tests are authored only and NOT_RUN. Stop at the W05 delivery gate pending lead review; do not merge PR #68 into main.
+All six authorized leaves are reviewed and integrated for 125/125 W05 scope points. Central project implementation is 630/1,000 (63%), net new credit is 100 points, and accepted points remain 25/1,000. The three corrections add zero points. Tests are authored only and NOT_RUN. W05 development CLOSED by lead. Do not merge PR #68 into main; W06 requires a separate launch directive.
+
+## Final lead review and development closure
+
+Reviewed product head `058e4796f381e09f2f8f97a99da60698d4dd3bda`. The remaining KPI JSON scalar issue was corrected by declared-type decoding of date, offset-aware datetime and exact decimal values, preserving decimal lexemes at HTTP ingress while retaining strict Python domain validation. Added synthetic regressions for scalar and membership round-trips, exact decimal precision and invalid input; NOT_RUN. All six authorized leaves are reviewed at this head. The ledger's 125/125 represents reviewed scope, not additive project credit: P07-T01-L01 was already credited in W02, and the global reconciler deduplicates by leaf ID. Net addition 100; project implementation 630/1000; acceptance 25/1000. No product execution or engine selection. W02-DEBT-01–04 remain OPEN; production identity, persistence and engine adapters and final execution gate remain deferred. W05 development closed; stacked PR remains open/unmerged.
