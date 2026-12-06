@@ -8,4 +8,6 @@ The screen snapshot carries a versioned layout projection with stable tile IDs a
 
 The page uses the active locale's number/date formatters, generated English and Arabic strings, `Directionality`, semantic labels, live status regions, and Flutter focus traversal. The localization files remain English-first with Arabic RTL support. Widget and scalar bounds are enforced at the presentation boundary; server-side authorization and resource limits remain authoritative.
 
+The shared visualization contract decodes the backend's `$scalar` tags through `dashboardScalarFromWire`. Decimal text remains exact for labels and exports; the chart painter converts it to a finite coordinate only for drawing and skips underflow/overflow values rather than plotting them as zero or infinity. Date and datetime wrappers remain distinct and are formatted with the active locale. Native booleans, integers, floats, and text retain their JSON scalar kinds.
+
 Execution statuses for the authored widget specifications: **NOT_RUN**.

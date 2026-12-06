@@ -27,6 +27,106 @@ enum VisualizationResultStatus { complete, partial, unavailable }
 
 enum DashboardChartStyle { bar, line }
 
+/// Exact decimal text retained from the API's `$scalar` JSON encoding.
+/// `chartCoordinate` is a display-only projection; labels and exports keep the
+/// original decimal text so a double conversion never changes the value.
+class DashboardDecimalValue {
+  DashboardDecimalValue(this.text) {
+    if (!_decimalText.hasMatch(text)) {
+      throw ArgumentError.value(text, 'text', 'Decimal scalar text is invalid.');
+    }
+  }
+
+  static final _decimalText = RegExp(
+    r'^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$',
+  );
+
+  final String text;
+
+  bool get isZero {
+    final coefficient = text.toLowerCase().split('e').first;
+    final digits = coefficient.replaceAll('.', '').replaceAll('-', '');
+    return digits.split('').every((digit) => digit == '0');
+  }
+
+  double? get chartCoordinate {
+    final coordinate = double.tryParse(text);
+    if (coordinate == null || !coordinate.isFinite) return null;
+    if (!isZero && coordinate == 0) return null;
+    return coordinate;
+  }
+
+  @override
+  String toString() => text;
+}
+
+/// Date and datetime wire values remain distinct even though both can be
+/// passed to the locale-aware date formatters.
+class DashboardDateValue {
+  DashboardDateValue(this.isoText) {
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(isoText) ||
+        !_validCalendarDate(isoText) || DateTime.tryParse(isoText) == null) {
+      throw ArgumentError.value(isoText, 'isoText', 'Date scalar text is invalid.');
+    }
+  }
+
+  final String isoText;
+  DateTime get dateTime => DateTime.parse(isoText);
+
+  @override
+  String toString() => isoText;
+}
+
+class DashboardDateTimeValue {
+  DashboardDateTimeValue(this.isoText) {
+    if (!isoText.contains('T') ||
+        isoText.length < 19 ||
+        !_validCalendarDate(isoText.substring(0, 10)) ||
+        DateTime.tryParse(isoText) == null) {
+      throw ArgumentError.value(isoText, 'isoText', 'Datetime scalar text is invalid.');
+    }
+  }
+
+  final String isoText;
+  DateTime get dateTime => DateTime.parse(isoText);
+
+  @override
+  String toString() => isoText;
+}
+
+bool _validCalendarDate(String text) {
+  final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(text);
+  if (match == null) return false;
+  final year = int.parse(match.group(1)!);
+  final month = int.parse(match.group(2)!);
+  final day = int.parse(match.group(3)!);
+  final date = DateTime.utc(year, month, day);
+  return date.year == year && date.month == month && date.day == day;
+}
+
+/// Decodes the backend's explicitly tagged scalar wire object without
+/// collapsing Decimal/date/datetime into ordinary text.
+Object dashboardScalarFromWire(Object wireValue) {
+  if (wireValue is! Map<String, Object?> ||
+      wireValue.length != 2 ||
+      !wireValue.containsKey(r'$scalar') ||
+      !wireValue.containsKey('value')) {
+    throw ArgumentError('Scalar JSON requires an explicit kind tag.');
+  }
+  final kind = wireValue[r'$scalar'];
+  final value = wireValue['value'];
+  return switch (kind) {
+    'boolean' when value is bool => value,
+    'integer' when value is int => value,
+    'float' when value is num && value.isFinite => value.toDouble(),
+    'decimal' when value is String => DashboardDecimalValue(value),
+    'text' when value is String => value,
+    'date' when value is String => DashboardDateValue(value),
+    'datetime' when value is String => DashboardDateTimeValue(value),
+    _ => throw ArgumentError('Scalar JSON kind and value do not match.'),
+  };
+}
+
 class DashboardVisualizationProvenance {
   const DashboardVisualizationProvenance({
     this.datasetId,
@@ -457,6 +557,7 @@ double? _numericValue(DashboardVisualizationCell cell) {
     return null;
   }
   final value = cell.value;
+  if (value is DashboardDecimalValue) return value.chartCoordinate;
   if (value is num && value is! bool && value.isFinite) {
     return value.toDouble();
   }

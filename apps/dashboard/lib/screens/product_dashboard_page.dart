@@ -698,6 +698,9 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
     VisualizationMessageResolver resolver,
   ) => (context, value) {
         if (value is num) return formatters.number(value);
+        if (value is DashboardDecimalValue) return value.text;
+        if (value is DashboardDateValue) return formatters.date(value.dateTime);
+        if (value is DashboardDateTimeValue) return formatters.dateTime(value.dateTime);
         if (value is DateTime) return formatters.dateTime(value);
         if (value is bool) {
           final strings = AppLocalizations.of(context);
@@ -720,4 +723,3 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
     return value.toString();
   }
 }
-

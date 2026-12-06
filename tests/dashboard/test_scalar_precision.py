@@ -391,5 +391,3 @@ def test_json_export_boundary_emits_tagged_decimal_without_float_coercion():
         "$scalar": "decimal",
         "value": "12345678901234567890.000000000000000001",
     }
-
-
