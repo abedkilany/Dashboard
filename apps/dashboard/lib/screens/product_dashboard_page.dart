@@ -698,6 +698,11 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
     VisualizationMessageResolver resolver,
   ) => (context, value) {
         if (value is num) return formatters.number(value);
+        if (value is DateTime) return formatters.dateTime(value);
+        if (value is bool) {
+          final strings = AppLocalizations.of(context);
+          return value ? strings.dashboardYes : strings.dashboardNo;
+        }
         if (value is String && value.startsWith('dashboard.month.')) {
           return resolver(value);
         }
