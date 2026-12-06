@@ -1,6 +1,6 @@
 # W06 Dashboard Builder — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T01:35:05Z`.
+Checkpoint timestamp: `2026-12-06T01:44:56Z`.
 Manager status: in progress. P07-T03-L01 and P06-T01-L01 are reviewed/integrated; P06-T02-L01 is assigned to `progress_dashboard`; remaining leaves wait on dependencies.
 
 ## Mission and baseline
