@@ -109,6 +109,33 @@ class DashboardV1ExportRequest {
       };
 }
 
+class DashboardV1VisualizationRequest {
+  const DashboardV1VisualizationRequest({
+    required this.dashboardId,
+    required this.widgetId,
+    required this.expectedDashboardRevision,
+  });
+
+  final String dashboardId;
+  final String widgetId;
+  final int expectedDashboardRevision;
+
+  String get endpoint =>
+      '/api/v1/dashboards/${Uri.encodeComponent(dashboardId)}/visualizations';
+
+  Map<String, String> get queryParameters => {
+        'expected_revision': expectedDashboardRevision.toString(),
+      };
+
+  Map<String, Object?> toJson() => {
+        'widget_id': widgetId,
+        'filters': const <Object?>[],
+        'drilldown': const <String>[],
+        'page_size': 100,
+        'cursor': null,
+      };
+}
+
 /// Strict envelope for a server-rendered v1 visualization. `view` is retained
 /// as a typed JSON object so tagged values, statuses, cursors, and per-view
 /// revision claims pass through unchanged to the dedicated view mapper.
@@ -273,6 +300,8 @@ class DashboardV1LayoutRecord {
     for (final rawTile in rawLayout['tiles'] as List<Object?>) {
       if (rawTile is! Map<String, Object?> ||
           rawTile['tile_id'] is! String ||
+          rawTile['kpi_id'] is! String ||
+          rawTile['kpi_version'] is! int ||
           rawTile['visualization_key'] is! String ||
           rawTile['placement'] is! Map<String, Object?>) {
         throw const FormatException('Invalid dashboard tile.');
@@ -288,6 +317,8 @@ class DashboardV1LayoutRecord {
       tiles.add(DashboardScreenTile(
         tileId: rawTile['tile_id'] as String,
         visualizationKey: rawTile['visualization_key'] as String,
+        kpiId: rawTile['kpi_id'] as String,
+        kpiVersion: rawTile['kpi_version'] as int,
         column: column,
         row: row,
         columnSpan: columnSpan,

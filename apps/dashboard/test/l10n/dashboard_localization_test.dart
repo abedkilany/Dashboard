@@ -75,7 +75,7 @@ void main() {
   testWidgets('Arabic locale loads Arabic resources and uses RTL direction', (
     tester,
   ) async {
-    await tester.pumpWidget(const DashboardApp(locale: Locale('ar')));
+    await tester.pumpWidget(const DashboardApp.synthetic(locale: Locale('ar')));
 
     expect(find.text('لوحة المعلومات'), findsOneWidget);
     expect(find.text('مساحة التحليلات الخاصة بك'), findsOneWidget);
@@ -101,7 +101,7 @@ void main() {
   });
 
   testWidgets('unsupported locales retain the English fallback', (tester) async {
-    await tester.pumpWidget(const DashboardApp(locale: Locale('fr')));
+    await tester.pumpWidget(const DashboardApp.synthetic(locale: Locale('fr')));
 
     expect(find.text('Dashboard'), findsOneWidget);
     expect(find.text('Your analytics workspace'), findsOneWidget);
