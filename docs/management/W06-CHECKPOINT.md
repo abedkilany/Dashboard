@@ -1,6 +1,6 @@
 # W06 Dashboard Builder — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T02:30:12Z`.
+Checkpoint timestamp: `2026-12-06T02:33:33Z`.
 Manager status: W06 delivery gate complete; awaiting lead review. All seven W06 leaves have passed independent source review and are integrated.
 
 ## Mission and baseline
@@ -45,7 +45,7 @@ P07-T03-L01 and P06-T01-L01 through P06-T06-L01 passed independent manager sourc
 
 Authored test inventory: P07-T03 adds two synthetic lifecycle disclosure regressions in `tests/connectors/test_source_lifecycle.py`. P06-T01 adds `tests/dashboard/test_layout_contract.py` plus migration, role/RLS, tenant isolation, JSONB round-trip, revision history and concurrent CAS cases in `tests/test_metadata_migrations.py`. P06-T02 adds registry, extension dispatch, semantic state/provenance, chart/table mapping, safe label, byte/item bounds, cancellation and authorization-before-dispatch cases in `tests/dashboard/test_visualization.py`, plus synthetic Flutter KPI/chart/table widget cases in `apps/dashboard/test/widget/dashboard_visualizations_test.dart`. P06-T03 adds typed filter/drill mapping, authorization before semantic reads/dispatch, revision bindings, bounds, cancellation, cursor and result-state/provenance cases in `tests/dashboard/test_interactions.py`. P06-T04 adds resolver/key mapping in both locales, Arabic RTL, English fallback, unknown-key non-echo, keyboard focus, chart/table semantics and locale-formatted number/currency/date cases. P06-T05 adds export denial/binding, allowlist, formula-injection, tagged-state, lineage, row/byte bounds and provenance display cases in `tests/dashboard/test_exports.py` and `apps/dashboard/test/widget/dashboard_provenance_test.dart`. P06-T06 adds integrated interaction→visualization→export/API denial and bounds specifications plus Tab/Shift+Tab, RTL, semantic state/status and visible provenance cases in `tests/dashboard/test_w06_integration_specification.py` and `apps/dashboard/test/widget/dashboard_w06_accessibility_test.dart`. All remain NOT_RUN.
 
-Central reporting reconciliation: latest verified snapshot generated `2026-12-06T02:30:12.533542Z` is complete with no errors, exact integration SHA `197e76fff472a6c5a5277be9fa5da09262294faf`, implementation 775/1,000 and acceptance 25/1,000. All seven W06 leaves are pending lead review in central status; no W06 reporting discrepancy is observed. This checkpoint-only commit will be reconciled by the final canonical report event.
+Central reporting reconciliation: latest verified snapshot before this final checkpoint-only update was generated `2026-12-06T02:33:33.031250Z`, complete with no errors at exact integration SHA `72294fdc2a13f53d118fc82a3e4ac351d79bae80`, implementation 775/1,000 and acceptance 25/1,000. All seven W06 leaves are pending lead review in central status; no W06 reporting discrepancy was observed. The final canonical report event records the new checkpoint-only branch head.
 
 ## Risks and preserved decisions
 
