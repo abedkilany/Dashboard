@@ -1,8 +1,8 @@
 # W05 Semantic Model & KPIs — manager checkpoint
 
-Checkpoint timestamp: `2026-12-05T23:59:17Z`.
-- Current integration head: `1a8abf7c03af9b703aceb2da77a4f4dba9aa9d12`.
-Manager status: In progress. Five W05 implementation leaves are reviewed and integrated; P05-T05 remains.
+Checkpoint timestamp: `2026-12-06T00:00:29Z`.
+- Current integration head: `4173f9a3a1768de983d39a395e16e0b61161d823`.
+Manager status: In progress. Five implementation leaves are reviewed and integrated; P05-T05 is in progress.
 
 ## Mission and baseline
 
@@ -24,7 +24,7 @@ Manager status: In progress. Five W05 implementation leaves are reviewed and int
 | P05-T02-L01 | 25 | manager-reviewed implemented | Dynamic KPI definitions, versioning/compatibility, units, aggregation, filters and ownership | Reviewed P05-T01-L01 |
 | P05-T03-L01 | 20 | manager-reviewed implemented | Missing, null, invalid, stale, unavailable and zero semantics with provenance | P03-T03-L01, P03-T04-L01, reviewed P05-T01-L01 |
 | P05-T04-L01 | 20 | manager-reviewed implemented | Stable semantic API/error contract, tenant authorization and localization-ready labels | Reviewed P05-T01-L01, P05-T02-L01, P07-T01-L01 |
-| P05-T05-L01 | 15 | planned | Synthetic semantic/KPI behavior and permission specifications | Reviewed P05-T01-L01 through P05-T04-L01 |
+| P05-T05-L01 | 15 | in progress | Synthetic semantic/KPI behavior and permission specifications | Reviewed P05-T01-L01 through P05-T04-L01 |
 
 Current reviewed W05 progress: 110/125 mission points. Weights and task criteria are immutable. All behavior tasks require authored, source-reviewed synthetic tests; execution remains `NOT_RUN`.
 
@@ -40,7 +40,7 @@ Current reviewed W05 progress: 110/125 mission points. Weights and task criteria
 | Worker | Assignment/status | Requested model | Runtime evidence | Branch/worktree |
 |---|---|---|---|---|
 | `integration_foundation` | P07-T01-L01 and P05-T03-L01 manager-reviewed and integrated | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | `task/w05-p07-t01`, then `task/w05-p05-t03` |
-| `progress_dashboard` | P05-T01-L01 and P05-T02-L01 manager-reviewed and integrated; available | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | `task/w05-p05-t01`, then `task/w05-p05-t02` |
+| `progress_dashboard` | P05-T01-L01 and P05-T02-L01 reviewed/integrated; P05-T05-L01 in progress | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | `task/w05-p05-t01`, then `task/w05-p05-t02` |
 | `acceptance_readiness` | P05-T04-L01 manager-reviewed and integrated | `gpt-6-luna` requested; launch accepted | `RUNTIME_UNVERIFIED` | No product worktree for read-only reconciliation |
 
 Manager model selection and runtime identity are not exposed by this session. No manager `gpt-6-luna` selection is claimed; manager runtime is `RUNTIME_UNVERIFIED`. This records a limitation, not a model mismatch.
