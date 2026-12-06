@@ -1,6 +1,6 @@
 # W06 Dashboard Builder — manager checkpoint
 
-Checkpoint timestamp: `2026-12-06T02:14:07Z`.
+Checkpoint timestamp: `2026-12-06T02:17:57Z`.
 Manager status: in progress. P07-T03-L01 and P06-T01-L01 through P06-T05-L01 are independently reviewed/integrated; P06-T06-L01 is assigned to `acceptance_readiness` from a fresh isolated branch.
 
 ## Mission and baseline
@@ -45,7 +45,7 @@ P07-T03-L01 and P06-T01-L01 through P06-T05-L01 passed independent manager sourc
 
 Authored test inventory: P07-T03 adds two synthetic lifecycle disclosure regressions in `tests/connectors/test_source_lifecycle.py`. P06-T01 adds `tests/dashboard/test_layout_contract.py` plus migration, role/RLS, tenant isolation, JSONB round-trip, revision history and concurrent CAS cases in `tests/test_metadata_migrations.py`. P06-T02 adds registry, extension dispatch, semantic state/provenance, chart/table mapping, safe label, byte/item bounds, cancellation and authorization-before-dispatch cases in `tests/dashboard/test_visualization.py`, plus synthetic Flutter KPI/chart/table widget cases in `apps/dashboard/test/widget/dashboard_visualizations_test.dart`. P06-T03 adds typed filter/drill mapping, authorization before semantic reads/dispatch, revision bindings, bounds, cancellation, cursor and result-state/provenance cases in `tests/dashboard/test_interactions.py`. P06-T04 adds resolver/key mapping in both locales, Arabic RTL, English fallback, unknown-key non-echo, keyboard focus, chart/table semantics and locale-formatted number/currency/date cases. P06-T05 adds export denial/binding, allowlist, formula-injection, tagged-state, lineage, row/byte bounds and provenance display cases in `tests/dashboard/test_exports.py` and `apps/dashboard/test/widget/dashboard_provenance_test.dart`. All remain NOT_RUN. P06-T06 owns integrated UI/API/keyboard/accessibility specification coverage and complements rather than replaces each behavior leaf's own tests.
 
-Central reporting reconciliation: latest verified snapshot generated `2026-12-06T02:10:07Z` is complete with no errors, exact integration SHA `0456913eeaa7605bbcd9b847fff053a7eacfc206`, implementation 735/1,000 and acceptance 25/1,000. A reporting refresh for T04 at current product-code head is pending.
+Central reporting reconciliation: latest verified snapshot generated `2026-12-06T02:17:57.693932Z` is complete with no errors, exact integration SHA `af6d2db02c085c871018c5d238935d815db43e00`, implementation 755/1,000 and acceptance 25/1,000. Central rows show P06-T03/T04/T05 pending lead review and P06-T06 active. No W06 reporting discrepancy is currently observed.
 
 ## Risks and preserved decisions
 
