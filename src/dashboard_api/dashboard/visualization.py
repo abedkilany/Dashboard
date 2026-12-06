@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from decimal import Decimal
 from enum import StrEnum
 from types import MappingProxyType
@@ -17,6 +18,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from dashboard_api.analytics.kpi import KpiDefinition, KpiFilter
 from dashboard_api.analytics.contracts import (
     AnalyticsCell,
     AnalyticsQueryPage,
@@ -24,7 +26,13 @@ from dashboard_api.analytics.contracts import (
     CancellationSignal,
     QueryIssue,
 )
+from dashboard_api.analytics.semantic_api import SemanticApiService
+from dashboard_api.analytics.semantic_result import SemanticProvenance
 from dashboard_api.analytics.semantic_result import SemanticResult
+from dashboard_api.dashboard.interactions import (
+    DashboardInteractionRequest,
+    DashboardInteractionService,
+)
 from dashboard_api.dashboard.layout import DashboardRecord
 from dashboard_api.dashboard.service import (
     DashboardDenied,
@@ -58,6 +66,48 @@ class RenderLimits(_Contract):
 
     max_items: int = Field(default=1_000, ge=1, le=_MAX_RENDER_ITEMS)
     max_bytes: int = Field(default=_MAX_RENDER_BYTES, ge=1, le=_MAX_RENDER_BYTES)
+
+
+class DashboardVisualizationRequest(_Contract):
+    """Untrusted interaction choices only; never carries result data or identity."""
+
+    widget_id: str = Field(pattern=_OPAQUE_ID)
+    filters: tuple[KpiFilter, ...] = Field(default=(), max_length=20)
+    drilldown: tuple[str, ...] = Field(default=(), max_length=5)
+    page_size: int = Field(default=100, ge=1, le=_MAX_RENDER_ITEMS)
+    cursor: str | None = Field(default=None, max_length=4_096)
+    chart_category_field_id: str | None = Field(default=None, pattern=_OPAQUE_ID)
+    chart_style: ChartStyle = ChartStyle.BAR
+
+    @model_validator(mode="after")
+    def validate_selection(self) -> DashboardVisualizationRequest:
+        if len(self.drilldown) != len(set(self.drilldown)):
+            raise ValueError("dashboard drilldown IDs must be unique")
+        if any(re.fullmatch(_OPAQUE_ID, item) is None for item in self.drilldown):
+            raise ValueError("dashboard drilldown IDs must be opaque identifiers")
+        return self
+
+
+@dataclass(frozen=True, slots=True)
+class DashboardBoundVisualization:
+    """Internal result plus the trusted scope/revision that produced it."""
+
+    scope: TenantScope
+    dashboard_id: str
+    dashboard_revision: int
+    widget_id: str
+    kpi_id: str
+    kpi_version: int
+    semantic_model_id: str
+    semantic_model_revision: int
+    view: BaseModel
+    provenance_by_field: tuple[tuple[str, SemanticProvenance], ...]
+
+    def provenance_for_field(self, field_id: str) -> SemanticProvenance | None:
+        return next(
+            (provenance for candidate, provenance in self.provenance_by_field if candidate == field_id),
+            None,
+        )
 
 
 class FieldLabel(_Contract):
@@ -434,41 +484,94 @@ class VisualizationRegistry:
 
 
 class DashboardVisualizationService:
-    """Read the authorized saved tile before dispatching its renderer."""
+    """Compose render requests only from authorized persisted/semantic data."""
 
     def __init__(
-        self, *, dashboards: DashboardService, registry: VisualizationRegistry
+        self, *, dashboards: DashboardService, registry: VisualizationRegistry,
+        semantics: SemanticApiService, interactions: DashboardInteractionService
     ) -> None:
         self._dashboards = dashboards
         self._registry = registry
+        self._semantics = semantics
+        self._interactions = interactions
 
     async def render(
         self,
         *,
         scope: TenantScope,
         dashboard_id: str,
-        widget_id: str,
-        request: BaseModel,
+        request: DashboardVisualizationRequest,
         cancellation: CancellationSignal,
-    ) -> BaseModel:
+        expected_dashboard_revision: int | None = None,
+    ) -> DashboardBoundVisualization:
+        if not isinstance(scope, TenantScope):
+            raise DashboardDenied
+        request = _revalidate_request(request, DashboardVisualizationRequest)
+        assert isinstance(request, DashboardVisualizationRequest)
         record: DashboardRecord = await self._dashboards.read(
             scope=scope, dashboard_id=dashboard_id
         )
-        tile = next((item for item in record.layout.tiles if item.tile_id == widget_id), None)
+        if expected_dashboard_revision is not None and record.revision != expected_dashboard_revision:
+            raise DashboardDenied
+        tile = next((item for item in record.layout.tiles if item.tile_id == request.widget_id), None)
         if tile is None:
             raise DashboardNotFound
-        if (
-            getattr(request, "widget_id", None) != tile.tile_id
-            or getattr(request, "kpi_id", None) != tile.kpi_id
-            or getattr(request, "kpi_version", None) != tile.kpi_version
-            or getattr(request, "visualization_key", None) != tile.visualization_key
-        ):
+        definition = await self._semantics.read_kpi(scope=scope, kpi_id=tile.kpi_id, version=tile.kpi_version)
+        if (definition.kpi_id, definition.version) != (tile.kpi_id, tile.kpi_version):
             raise DashboardDenied
-        rendered = self._registry.render(
-            visualization_key=tile.visualization_key,
-            request=request,
-            cancellation=cancellation,
-        )
+        model = await self._semantics.read_model(scope=scope, model_id=definition.semantic_model_id)
+        if (model.model_id, model.revision) != (definition.semantic_model_id, definition.semantic_model_revision):
+            raise DashboardDenied
+        measure = next((m for entity in model.entities for m in entity.measures if m.measure_id == definition.measure_id), None)
+        if measure is None:
+            raise DashboardDenied
+        provenance: list[tuple[str, SemanticProvenance]] = []
+        if tile.visualization_key == KPI_VISUALIZATION:
+            result = await self._semantics.execute_kpi(scope=scope, kpi_id=tile.kpi_id, version=tile.kpi_version)
+            if result.provenance.model_id != model.model_id or result.provenance.model_revision != model.revision:
+                raise DashboardDenied
+            provenance.append((result.provenance.field_id, result.provenance))
+            render_request = KpiRenderRequest(widget_id=tile.tile_id, kpi_id=tile.kpi_id, kpi_version=tile.kpi_version, label_key=definition.label_key, result=result)
+        elif tile.visualization_key in (TABLE_VISUALIZATION, CHART_VISUALIZATION):
+            dimensions = {d.dimension_id: d for entity in model.entities for d in entity.dimensions}
+            selected_dimensions = []
+            for dim_id in request.drilldown:
+                dimension = dimensions.get(dim_id)
+                if dimension is None:
+                    raise DashboardDenied
+                selected_dimensions.append(dimension)
+            if tile.visualization_key == CHART_VISUALIZATION and not any(
+                item.field_id == request.chart_category_field_id for item in selected_dimensions
+            ):
+                raise DashboardDenied
+            interaction_request = DashboardInteractionRequest(
+                widget_id=tile.tile_id, kpi_id=tile.kpi_id, kpi_version=tile.kpi_version,
+                semantic_model_id=model.model_id, semantic_model_revision=model.revision,
+                filters=request.filters, drilldown=request.drilldown, page_size=request.page_size, cursor=request.cursor,
+            )
+            interaction = await self._interactions.execute(scope=scope, dashboard_id=dashboard_id, request=interaction_request, cancellation=cancellation)
+            if (interaction.widget_id, interaction.kpi_id, interaction.kpi_version, interaction.semantic_model_id, interaction.semantic_model_revision) != (tile.tile_id, tile.kpi_id, tile.kpi_version, model.model_id, model.revision):
+                raise DashboardDenied
+            page = interaction.page
+            fields = []
+            for dimension in selected_dimensions:
+                fields.append(FieldLabel(field_id=dimension.field_id, label_key=dimension.label_key))
+            value_field = measure.field_id or measure.measure_id
+            expected_fields = tuple(item.field_id for item in fields) + ("dashboard_value",)
+            if tuple(page.columns) != expected_fields:
+                raise DashboardDenied
+            for field_id, lineage_id in [(dimension.field_id, dimension.dimension_id) for dimension in (dimensions[x] for x in request.drilldown)]:
+                provenance.append((field_id, SemanticProvenance(model_id=model.model_id, model_revision=model.revision, dataset_id=page.dataset_id, dataset_revision=page.dataset_revision, source_id=page.source_id, source_revision=page.source_revision, field_id=field_id, lineage_ids=(lineage_id,), observed_at=page.as_of, freshness_checked_at=page.as_of or datetime.now(timezone.utc))))
+            value_provenance = SemanticProvenance(model_id=model.model_id, model_revision=model.revision, dataset_id=page.dataset_id, dataset_revision=page.dataset_revision, source_id=page.source_id, source_revision=page.source_revision, field_id="dashboard_value", lineage_ids=(measure.measure_id, *(tuple((value_field,)) if value_field != measure.measure_id else ())), observed_at=page.as_of, freshness_checked_at=page.as_of or datetime.now(timezone.utc))
+            provenance.append(("dashboard_value", value_provenance))
+            if tile.visualization_key == TABLE_VISUALIZATION:
+                render_request = TableRenderRequest(widget_id=tile.tile_id, kpi_id=tile.kpi_id, kpi_version=tile.kpi_version, label_key=definition.label_key, field_labels=tuple(fields), page=page)
+            else:
+                category = next(item for item in fields if item.field_id == request.chart_category_field_id)
+                render_request = ChartRenderRequest(widget_id=tile.tile_id, kpi_id=tile.kpi_id, kpi_version=tile.kpi_version, label_key=definition.label_key, category_field_id=category.field_id, category_label_key=category.label_key, value_field_id="dashboard_value", value_label_key=measure.label_key, style=request.chart_style, page=page)
+        else:
+            raise VisualizationUnavailable
+        rendered = self._registry.render(visualization_key=tile.visualization_key, request=render_request, cancellation=cancellation)
         if (
             getattr(rendered, "visualization_key", None) != tile.visualization_key
             or getattr(rendered, "widget_id", None) != tile.tile_id
@@ -476,4 +579,7 @@ class DashboardVisualizationService:
             or getattr(rendered, "kpi_version", None) != tile.kpi_version
         ):
             raise VisualizationUnavailable
-        return rendered
+        current = await self._dashboards.read(scope=scope, dashboard_id=dashboard_id)
+        if current.revision != record.revision:
+            raise DashboardDenied
+        return DashboardBoundVisualization(scope, dashboard_id, record.revision, tile.tile_id, tile.kpi_id, tile.kpi_version, model.model_id, model.revision, rendered, tuple(provenance))

@@ -19,6 +19,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from dashboard_api.analytics.kpi import KpiFilter
 from dashboard_api.analytics.semantic_result import SemanticProvenance
 from dashboard_api.dashboard.layout import DashboardRecord
 from dashboard_api.dashboard.service import (
@@ -26,7 +27,9 @@ from dashboard_api.dashboard.service import (
     DashboardNotFound,
     DashboardService,
 )
-from dashboard_api.dashboard.visualization import TableWidgetView
+from dashboard_api.dashboard.visualization import (
+    DashboardVisualizationRequest, DashboardVisualizationService, TableWidgetView,
+)
 from dashboard_api.security.tenant_authorization import TenantScope
 
 _OPAQUE_ID = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
@@ -59,6 +62,16 @@ class _Contract(BaseModel):
 class DashboardExportFormat(StrEnum):
     CSV = "csv"
     JSON = "json"
+
+
+class DashboardExportRequest(_Contract):
+    """Caller choices only; result rows and lineage are composed server-side."""
+
+    widget_id: str = Field(pattern=_OPAQUE_ID)
+    filters: tuple[KpiFilter, ...] = Field(default=(), max_length=20)
+    drilldown: tuple[str, ...] = Field(default=(), max_length=5)
+    page_size: int = Field(default=100, ge=1, le=MAX_EXPORT_ROWS)
+    cursor: str | None = Field(default=None, max_length=4_096)
 
 
 class DashboardExportGrant(_Contract):
@@ -104,6 +117,14 @@ class DashboardExportArtifact(_Contract):
     filename: str
     content_type: str
     content: bytes
+
+
+class _NeverCancelled:
+    """Export has no external cancellation request; bounded query limits apply."""
+
+    @staticmethod
+    def is_set() -> bool:
+        return False
 
 
 def _safe_revalidate(value: object, expected: type[BaseModel]) -> BaseModel:
@@ -168,30 +189,59 @@ class DashboardExportService:
         *,
         dashboards: DashboardService,
         policy: DashboardExportPolicy | None,
+        visualizations: DashboardVisualizationService,
     ) -> None:
         self._dashboards = dashboards
         self._policy = policy
+        self._visualizations = visualizations
 
     async def export_table(
         self,
         *,
         scope: TenantScope,
         dashboard_id: str,
-        table: TableWidgetView,
-        lineage: SemanticProvenance,
+        request: DashboardExportRequest,
         format: DashboardExportFormat,
     ) -> DashboardExportArtifact:
         if not isinstance(scope, TenantScope) or self._policy is None:
             raise DashboardExportDenied
-        checked_table = _safe_revalidate(table, TableWidgetView)
-        checked_lineage = _safe_revalidate(lineage, SemanticProvenance)
-        assert isinstance(checked_table, TableWidgetView)
-        assert isinstance(checked_lineage, SemanticProvenance)
+        if not isinstance(request, DashboardExportRequest):
+            raise DashboardExportUnavailable
+        try:
+            request = DashboardExportRequest.model_validate_json(request.model_dump_json())
+        except Exception:
+            raise DashboardExportUnavailable from None
         if not isinstance(format, DashboardExportFormat):
             raise DashboardExportUnavailable
         if re.fullmatch(_OPAQUE_ID, dashboard_id) is None:
             raise DashboardExportUnavailable
-        if checked_table.widget_id == "" or checked_table.next_cursor == "":
+        if request.cursor == "":
+            raise DashboardExportUnavailable
+        try:
+            record = await self._dashboards.read(scope=scope, dashboard_id=dashboard_id)
+            raw_grant = await self._policy.authorize_export(scope=scope, dashboard_id=dashboard_id)
+        except Exception:
+            raise DashboardExportDenied from None
+        if raw_grant is None:
+            raise DashboardExportDenied
+        grant = _safe_revalidate(raw_grant, DashboardExportGrant)
+        assert isinstance(grant, DashboardExportGrant)
+        if grant.dashboard_id != dashboard_id:
+            raise DashboardExportDenied
+        try:
+            bound = await self._visualizations.render(
+                scope=scope, dashboard_id=dashboard_id,
+                request=DashboardVisualizationRequest(widget_id=request.widget_id, filters=request.filters, drilldown=request.drilldown, page_size=request.page_size, cursor=request.cursor),
+                cancellation=_NeverCancelled(), expected_dashboard_revision=record.revision,
+            )
+        except Exception:
+            raise DashboardExportDenied from None
+        if bound.scope != scope or bound.dashboard_id != dashboard_id or bound.dashboard_revision != record.revision or bound.widget_id != request.widget_id:
+            raise DashboardExportDenied
+        checked_table = _safe_revalidate(bound.view, TableWidgetView)
+        assert isinstance(checked_table, TableWidgetView)
+        checked_lineage = bound.provenance_for_field("dashboard_value")
+        if checked_lineage is None:
             raise DashboardExportUnavailable
         column_ids = [column.field_id for column in checked_table.columns]
         if len(set(column_ids)) != len(column_ids) or any(
@@ -212,24 +262,6 @@ class DashboardExportService:
         ):
             raise DashboardExportUnavailable
 
-        try:
-            record = await self._dashboards.read(
-                scope=scope, dashboard_id=dashboard_id
-            )
-            raw_grant = await self._policy.authorize_export(
-                scope=scope, dashboard_id=dashboard_id
-            )
-        except (DashboardDenied, DashboardNotFound):
-            raise DashboardExportDenied from None
-        except Exception:
-            raise DashboardExportDenied from None
-        if raw_grant is None:
-            raise DashboardExportDenied
-        grant = _safe_revalidate(raw_grant, DashboardExportGrant)
-        assert isinstance(grant, DashboardExportGrant)
-        if grant.dashboard_id != dashboard_id:
-            raise DashboardExportDenied
-
         tile = next(
             (
                 item
@@ -244,6 +276,7 @@ class DashboardExportService:
             or tile.kpi_id != checked_table.kpi_id
             or tile.kpi_version != checked_table.kpi_version
             or tile.visualization_key != checked_table.visualization_key
+            or tile.visualization_key != "table"
         ):
             raise DashboardExportDenied
         if len(checked_table.rows) > grant.max_rows:
