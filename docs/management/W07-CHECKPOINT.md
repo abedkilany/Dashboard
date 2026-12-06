@@ -1,99 +1,164 @@
-# W07 Security Closure, Integration & Deployment Readiness — manager checkpoint
+# W07 Security Closure, Integration & Deployment Readiness
 
-Checkpoint timestamp: `2026-12-06T10:46:00Z` (UTC; all six authorized leaves reviewed; W07 delivery gate).
+## Manager checkpoint
 
-## Mission and baseline
+**Status:** `awaiting_lead_review`  
+**Mission:** W07, Issue [#82](https://github.com/abedkilany/Dashboard/issues/82)  
+**Canonical registry:** Issue [#10](https://github.com/abedkilany/Dashboard/issues/10)  
+**Manager review evidence:** Issue [#11](https://github.com/abedkilany/Dashboard/issues/11)  
+**Stacked integration PR:** [#83](https://github.com/abedkilany/Dashboard/pull/83), open and draft; base is `integration/w06-dashboard-builder`  
+**Integration branch:** `integration/w07-integration-deployment`  
+**Frozen W06 base:** `a3423b1b5271589f174711d3942bf992a01329d2`  
+**Corrective baseline:** `f8d43684730ba1082dd3b41221e4c2a0a8e1e65d`
 
-- Mission tracking issue: [#82](https://github.com/abedkilany/Dashboard/issues/82).
-- Canonical report registry: Issue [#10](https://github.com/abedkilany/Dashboard/issues/10).
-- Frozen base: `integration/w06-dashboard-builder` at `a3423b1b5271589f174711d3942bf992a01329d2`.
-- Integration branch: `integration/w07-integration-deployment`, created from that exact SHA.
-- Stacked integration PR: [#83](https://github.com/abedkilany/Dashboard/pull/83), targeting `integration/w06-dashboard-builder`, never `main`.
-- Scope version: `DASHBOARD-DEV-v1`; authorized leaf weights total 125 points.
-- Start: implementation 775/1,000; final acceptance 25/1,000. Target implementation after all six independently reviewed leaves: 900/1,000.
-- Current reviewed implementation: 900/1,000; final acceptance remains 25/1,000 pending separate lead acceptance.
-- W06 is closed. P07-T01–P07-T04 are already complete and receive no new credit. W08/final-readiness execution is out of scope.
+The authoritative final integration SHA, six matching manager review records,
+six matching delivery records, corrected-file inventory, and central reporting
+result are recorded in the latest W07 checkpoint on Issue #10, the final review
+on Issue #11, and PR #83. Those records are written after this checkpoint
+commit so they name the exact final ref without making this file claim its own
+commit SHA.
 
-## Authorized task ledger and frozen dependency graph
+~~~dashboard-report
+{"schema_version":"1.0","type":"manager_checkpoint","report_id":"W07-canonical-checkpoint-20261206T114601Z","timestamp_utc":"2026-12-06T11:46:01Z","scope_id":"W07","mission":"W07","status":"awaiting_lead_review","integration_ref":"integration/w07-integration-deployment","checkpoint_path":"docs/management/W07-CHECKPOINT.md","authorized_worker_roles":["integration_foundation","progress_dashboard","acceptance_readiness"],"authorized_phase_ids":["P07","P08"],"authorized_leaf_ids":["P08-T01-L01","P08-T02-L01","P07-T05-L01","P08-T03-L01","P08-T04-L01","P08-T05-L01"],"base_ref":"integration/w06-dashboard-builder","base_sha":"a3423b1b5271589f174711d3942bf992a01329d2","tracking_issue":82,"integration_pr":83,"correction_points":0,"blockers":[]}
+~~~
 
-| Leaf | Points | Status | Dependencies | Gate |
-|---|---:|---|---|---|
-| P08-T01-L01 | 25 | PASS; cumulative review renewed with this aggregate at exact SHA below | P02–P06 and P07-T01–T04 reviewed in prior phases | Server-backed UI/API/metadata/connector/reporting contracts; execution NOT_RUN |
-| P08-T02-L01 | 20 | PASS; backend and Windows packaging aggregate reviewed; execution NOT_RUN | P08-T01-L01, P01-T06-L01 | Reproducible package definitions and dependency/license inventory; external legal/toolchain evidence remains OPEN |
-| P07-T05-L01 | 15 | PASS; security/quality residual register reviewed; execution NOT_RUN | P07-T01–T04, P08-T01-L01 | W02-DEBT-01–04 remain OPEN; no prior P07 points re-credited |
-| P08-T03-L01 | 25 | PASS; aggregate and cumulative review at exact SHA below | P08-T01-L01, P08-T02-L01, P07-T05-L01 (all PASS) | Architecture, backend dependencies, and client environment boundaries; production target support remains unverified |
-| P08-T04-L01 | 20 | PASS; aggregate and cumulative review at exact SHA below | P08-T03-L01 (PASS), P07-T05-L01 (PASS) | Backup/restore/recovery, upgrade/rollback, monitoring and incident response; procedures remain NOT_RUN |
-| P08-T05-L01 | 20 | PASS; manager plan and three worker specifications reviewed at exact SHA below | P08-T01–T04-L01 (all PASS) | Final integration test inventory and evidence review plan; all execution remains NOT_RUN |
+## Scope and progress accounting
 
-Leaf Definition of Done is frozen: required artifact(s) exist at an exact integration SHA; behavior-linked synthetic tests/specifications are authored as applicable; manager source review covers the frozen acceptance criteria, security, interfaces, localization, dependencies and maintainability; residual risks and evidence gaps are explicit; execution remains `NOT_RUN`. Implementation and acceptance are separate. Only an exact-SHA reviewed delivery record can add implementation weight.
+| Measure | Recorded value |
+|---|---:|
+| Authorized W07 leaf scope | 125/125 points |
+| Corrective work | 0 additional points |
+| Project implementation | 900/1,000 (90%) |
+| Final acceptance | 25/1,000 |
 
-## P08-T01-L01 bounded assignments
+The six authorized leaves total 125 points: P08-T01-L01 (25), P08-T02-L01
+(20), P07-T05-L01 (15), P08-T03-L01 (25), P08-T04-L01 (20), and P08-T05-L01
+(20). Corrections do not alter this ledger. P07-T01 through P07-T04 remain
+completed historical work and receive no new credit. Final acceptance remains
+separate from implementation and awaits lead evidence for the exact final
+integration SHA.
 
-All three assignments contribute to the same 25-point leaf. File boundaries are disjoint, and no worker may edit outside the listed ownership without manager coordination.
+## Six-leaf delivery and review ledger
 
-| Worker | Branch / worktree | File ownership | Contract and Definition of Done |
-|---|---|---|---|
-| `integration_foundation` | `task/w07-p08-t01-api` / `/workspace/w07-workers/integration_foundation` | `src/dashboard_api/main.py`; new `src/dashboard_api/api/dashboard.py`; corresponding focused API specification file(s) only | Compose the dashboard route with existing semantic API; resolve trusted `TenantScope`; call the existing dashboard/interaction/visualization/export services through explicit injectable ports; return stable error codes; absent production dependencies fail closed (503/401), synthetic mode stays explicit and separate. Author denied-tenant, unavailable-dependency, revision/lineage binding and safe-error cases; do not execute. |
-| `progress_dashboard` | `task/w07-p08-t01-client` / `/workspace/w07-workers/progress_dashboard` | `apps/dashboard/lib/dashboard_app.dart`, `apps/dashboard/lib/main.dart`, `apps/dashboard/lib/screens/product_dashboard_page.dart`, new `apps/dashboard/lib/services/dashboard_v1_gateway.dart`; `dashboard_v1_contract.dart`; known focused dashboard app/localization specs | Implement a `DashboardScreenGateway` over injected JSON/binary transport and session policy; compose layout plus per-tile views at exact revision; decode supported KPI/chart/table/state/scalar/provenance into typed screen data; send export response through an injected sink. No implicit synthetic default; no tenant ID/secrets in requests; preserve semantic API wire contract and English/Arabic RTL. Author fail-closed config, transport/error, exact revision, lineage/scalar, export-sink and RTL cases; do not execute. Region remains unavailable without an explicit server-returned binding. |
-| `acceptance_readiness` | `task/w07-p08-t01-contracts` / `/workspace/w07-workers/acceptance_readiness` | New `docs/architecture/W07-INTEGRATION-CONTRACTS.md`; new `docs/connectors/W07-INTEGRATION-REPORTING.md` | Document exact service composition and connector/reporting handoffs, trusted revision/lineage propagation, fail-closed production dependency boundaries, explicit synthetic-only mode, unchanged semantic API contract, unsupported capabilities and unresolved external prerequisites. Do not select an analytical engine or claim production connectivity. Include reviewable interface tables and traceability to existing contracts. |
+All six leaves are independently reviewed at the exact final integration SHA
+recorded by the canonical Issue #10 and Issue #11 events. Their worker cases,
+builds, deployments, and operations remain `NOT_RUN`.
 
-Manager-owned revision-binding subcontract: `src/dashboard_api/dashboard/interactions.py`, `src/dashboard_api/dashboard/visualization.py`, `src/dashboard_api/dashboard/exports.py`, `tests/dashboard/test_interactions.py`, and `tests/dashboard/test_exports.py`. It adds an optional internal expected-dashboard-revision guard to interaction/export service boundaries and passes the exact saved revision from visualization into interaction execution. Public API wrappers require the expected revision. Tests authored for current/stale requests, denial before query/export dispatch, and bound export provenance; execution remains `NOT_RUN`.
+| Phase | Leaf | Points | Manager review | Evidence focus |
+|---|---|---:|---|---|
+| P08 | P08-T01-L01 | 25 | PASS | Integrated UI/API/service contracts, strict HTTP JSON decoding, saved dimension bindings, trusted tenant scope, exact revision, lineage, fail-closed production boundaries, English and Arabic RTL. |
+| P08 | P08-T02-L01 | 20 | PASS | Reproducible package definitions, dependency/license inventory, Windows runner source and toolchain prerequisite matrix; legal and toolchain release decisions remain open. |
+| P07 | P07-T05-L01 | 15 | PASS | Security/quality closure review; W02-DEBT-01–04 individually remain OPEN and P07-T01–T04 receive no re-credit. |
+| P08 | P08-T03-L01 | 25 | PASS | On-premises, cloud and hybrid architecture boundaries and explicit external dependencies; production support remains unverified. |
+| P08 | P08-T04-L01 | 20 | PASS | Backup/restore, upgrade/rollback, monitoring and incident response procedures are proposals; execution remains NOT_RUN. |
+| P08 | P08-T05-L01 | 20 | PASS | Final integration specification inventory and evidence review plan; every authored test and execution remains NOT_RUN. |
 
-## Delivery and review ledger
+The exact-SHA review includes manager review of the corrective streams:
 
-| Workstream | Exact worker head | Manager status | Notes |
-|---|---|---|---|
-| `acceptance_readiness` — P07-T05 security/quality register | `62af69511479a06e169b9b945b196854656ca86a` | PR #88 merged into W07 as `e646a4e8fa856b546386b77f95d88c8ca8e786fd`; P07-T05 and cumulative T01 reviewed at prior exact SHA; cumulative review renewal pending | New `docs/security/W07-SECURITY-QUALITY-CLOSURE.md` reviews P07-T01–T04 without re-credit, retains W02-DEBT-01–04 OPEN with role owners, and records license, API composition, external authorization and engine-selection residuals. No tests or execution. T03 architecture contribution: PR #92 / worker head `c6608f847eaceb19d3c68d0c831b2a3934fcb508`, integrated as `914eef7983931fb519d00125eac10b69c6de52e8`, file `docs/deployment/W07-DEPLOYMENT-ARCHITECTURE.md`. |
-| `integration_foundation` — backend packaging | P08-T01 API `2098ad709aaa90d43032105d4a3511c3c4163cd6`; P08-T02 package `af840fa6ae263eaed9fb3e42a0e8b4cf7428f27e` | PR #89 merged into W07 as `e258619a4049ec6ad8ac8ed392740d76821fd280`; T02 aggregate PASS at prior exact SHA; cumulative review renewal pending | Backend manifests record frozen lock, digest-pinned Linux inputs and proposed Windows service. Inventory covers all 31 lock records with exact `uv.lock` SHA and PyPI metadata; missing Colorama/FastAPI/project license and psycopg-binary conflict remain open. Legal review/notices/SPDX-SBOM unresolved; no build or tests. T03 runtime contribution: PR #93 / worker head `dcfb2c798971cfebfdd8c899621c16b226dad6be`, integrated as `a670d0e0bac7cc24f05f5616d329f8d6350a57cb`, file `packaging/deployment/backend-runtime.toml`. |
-| `progress_dashboard` — Windows app packaging | P08-T01 client initial `42c3b3895fd7bf24d873abdc176e2ce310c08815`; composition `24ebc935ee5eb46a2acd72a7e647e5cdfc70b383`; P08-T02 Windows `fd2edb738085099cae5e0e5fc69c87cb1b8c520e` | PR #90 merged into W07 as `383963e27608595d4867d60a5ee366b7b9804fba`; T02 aggregate PASS at prior exact SHA; cumulative review renewal pending | Proposal references the exact Flutter 3.50.2/Dart 3.14.2 Linux pin and 27-entry pub lock. Windows runner/toolchain, installer identity, signing and SDK notices remain unresolved; unknown SDK/listen license metadata is explicit. No build/validation. T03 client contribution: PR #91 / worker head `ee33b1d9d58f7cdb9c02714a67c3425306bf0b6b`, integrated as `b5c3d7fdbc1b76fd852147b873cd068bd8723d1f`, file `apps/dashboard/deployment/client-environments.yaml`. |
-| `acceptance_readiness` — P08-T04 backup/restore | `6748703d693a4f2b8d0466da5fb5217969e3e605` | PR #94 merged into W07 as `0751a3c1dbd872fec4a37f56b5ca7ece6d1cdbd4`; contribution reviewed, aggregate T04 review pending | New `docs/operations/W07-BACKUP-RESTORE-RECOVERY.md` defines protected data boundaries, proposed isolated restore and validation, and RPO/RTO/retention owner gates. No production procedure or exercise; all NOT_RUN. |
-| `progress_dashboard` — P08-T04 monitoring/incident | `fa6689bcb19073093f144d30b9666f23d6b127c9` | PR #95 merged into W07 as `e2a06771094885906dc9a4a8379d1978f9388e7e`; contribution reviewed, aggregate T04 review pending | New `docs/operations/W07-MONITORING-INCIDENT-RESPONSE.md` proposes readiness, bounded metrics, sanitized logging/audit separation, alerts and incident response. Owners, thresholds and operational sinks remain unresolved; procedures NOT_RUN. |
-| `integration_foundation` — P08-T04 upgrade/rollback | `f6174142362ebbcfc8b6526737f11c393f69e4ce` | PR #96 merged into W07 as `ca00e43c5c4d8ad3a3fa7460a6f0e15d11eaee61`; contribution reviewed, aggregate T04 review pending | New `docs/operations/W07-UPGRADE-ROLLBACK-OPERATIONS.md` describes immutable release identity, migration/canary gates and rollback limits, including the destructive downgrade warning. No production procedure or operation; NOT_RUN. |
-| Manager — P08-T05 final plan | Manager integration worktree | New `docs/testing/W07-FINAL-INTEGRATION-TEST-PLAN.md` consolidates the authored inventory, 12 synthetic integration cases and exact-SHA evidence review requirements. Aggregate PASS; every case/execution remains NOT_RUN. |
-| `progress_dashboard` — P08-T05 client/localization specification | `fb71f7b0864e168273e3da00fbc933d6e2df9632` | PR #97 merged into W07 as `688b2528a70e7c228b94b8ba8fafa55ce1152c92`; individual and aggregate T05 PASS | New `docs/testing/W07-CLIENT-LOCALIZATION-INTEGRATION-SPEC.md` contains 19 synthetic acceptance cases for environment/session configuration, tenant authority, exact revision, tiles/provenance/export, English-first UI and Arabic RTL; every case is NOT_RUN. |
-| `acceptance_readiness` — P08-T05 security/service specification | `59d1c79de4d3d0093914a7df75571638cd292009` | PR #99 merged into W07 as `675da0a16127067ea8f475079ddd020aa1848db0`; individual and aggregate T05 PASS | New `docs/testing/W07-SECURITY-SERVICE-INTEGRATION-SPEC.md` contains 13 specifications for trusted authorization, current grants, exact revisions, lineage/value states, fail-closed dependencies, connector/reporting boundaries and safe errors; all NOT_RUN. |
-| `integration_foundation` — P08-T05 packaging/deployment/operations specification | `d7060ddbfd4fed4b037e143d877d2837193a37ea` | PR #98 merged into W07 as `47a36cff21986c3a33aa81f77bdb3d23fcf340a8`; individual and aggregate T05 PASS | New `docs/testing/W07-PACKAGING-DEPLOYMENT-OPERATIONS-SPEC.md` crosswalks release/package/licensing, fail-closed config, deployment/TLS, migration, recovery, monitoring and incident evidence to owners. All NOT_RUN; no support claim. |
+- `progress_dashboard`, branch `fix/w07-flutter-gateway-config`, delivered at
+  `a6c73ea0a926935510874d2661319ba2457521c5`.
+- `integration_foundation`, branch `task/w07-http-json-validation`, delivered
+  at `258054ed04c550f2f4c95287967163aa8318b1cd`.
+- `acceptance_readiness`, branch
+  `task/w07-visualization-export-correction`, delivered at
+  `3a31926053b99b94bf7aa745d3a0650d4dd076ab`.
+- Manager Windows runner and prerequisite work: integration commit
+  `27b2e09b8e6fb9e7bd2a7c9ed7785044cd275b62`.
 
-Independent W02 debt audit confirms the role owners and OPEN status above. Evidence already present includes source-level tenant/credential ports and synthetic lifecycle specs for DEBT-01; an injected SQL Server DB-API boundary, TLS/read-only checks and candidate dependency documentation for DEBT-02; inherited connector ceilings and best-effort cancellation/cleanup logic for DEBT-03; and normalized metadata/explicit approval/value-state contracts for DEBT-04. Evidence is insufficient to close any: production membership/secret manager/durable transaction composition is unproven; no SQL Server driver/license/target compatibility evidence exists; a never-returning native call can retain a slot and selected-driver cancellation is unverified; dynamic metadata grant revocation and row-policy enforcement are not uniform. The P07-T05 register also keeps all four individually open and assigns no human owner where the source names only a role. Synthetic execution remains `NOT_RUN`.
+The manager reviewed each corrective delivery independently before integrating
+it. API decoding was integrated before the visualization/export service
+correction. No worker was credited for changes outside the six authorized
+leaves.
 
-P08-T02 aggregate review PASS: app and backend manifests tie package inventories to exact locks (27 pub entries, 31 Python lock records), identify versions, hashes, PyPI/pub.dev license metadata, and flag unknown/conflicting items. The Flutter/Dart pin and image digests are for Linux; Windows app runner/toolchain and service host remain proposals without builds. Legal disposition, notices, SPDX/SBOM, Windows signing/identity and install/upgrade evidence remain unresolved. No build, install, validation or license scanning occurred.
+## Worker and model record
 
-Read-only P08-T04 inventory found the documented runnable target is a synthetic local Docker Compose development stack on Linux/amd64. It does not establish on-premises, cloud or hybrid support. Compose supplies Postgres startup health and API process liveness only; its named volume is synthetic and has no backup/restore procedure. No production identity/service composition, TLS/egress or secret-provider setup, analytical engine, Windows backend package, backup retention, RPO/RTO, HA, migration rollout/rollback procedure, persistent audit write path, operational metrics/alerts, incident/on-call/recovery runbook was found. Existing Alembic downgrade is destructive. T03 passes at an exact reviewed SHA. The three T04 proposals address backup/restore, upgrade/rollback, monitoring and incident response; no production procedure or operational mechanism was exercised, and all procedures/specifications remain NOT_RUN.
+The three authorized worker roles and latest status are:
 
-Aggregate T01 peer review confirmed and the client follow-up addressed the client/server composition mismatch: backend `DashboardLayout` accepts empty and multi-tile compositions, and the Flutter snapshot/page now represent and render zero or multiple supported KPI/chart/table tiles. Per-field provenance remains available, and export claims are omitted when a single-table binding is unavailable. Region filtering remains disabled because no trusted dimension binding is returned. The manager renewed T01 review at the current exact W07 head. Production auth/session transport and backend service composition remain explicit injection boundaries and stay unavailable/fail-closed until configured. No tests or other validation were run.
-
-Required evidence for each subcontract: branch and exact head SHA, changed-file list, behavior-to-test mapping, authored-specification inventory, `NOT_RUN`, blockers, and model selection/runtime status. P08-T01, P08-T02, P07-T05, P08-T03 and P08-T04 have aggregate manager PASS. P07-T05 has a role-owned residual register but closes none of the prior debts. P08-T05 is the sole remaining authorized leaf and requires aggregate exact-SHA review before credit.
-
-## W07 worker and model ledger
-
-Three fresh workers were launched for this mission with explicit `gpt-6-luna` model requests. The launch requests were accepted; actual worker runtime identity is not exposed and remains `RUNTIME_UNVERIFIED`. The manager request is `gpt-6-luna` per the lead directive; this session exposes no separate manager model selector or runtime identity, so manager runtime is also `RUNTIME_UNVERIFIED`. No different model is inferred.
-
-| Worker role | Current assignment/status | Model/runtime evidence |
+| Role | Corrective delivery | Status |
 |---|---|---|
-| `integration_foundation` | P08-T05 packaging/deployment/operations specification delivered, merged and reviewed | Explicit `gpt-6-luna` launch request accepted; `RUNTIME_UNVERIFIED` |
-| `progress_dashboard` | P08-T05 client/localization specification delivered, merged and reviewed | Explicit `gpt-6-luna` launch request accepted; `RUNTIME_UNVERIFIED` |
-| `acceptance_readiness` | P08-T05 security/service specification delivered, merged and reviewed | Explicit `gpt-6-luna` launch request accepted; `RUNTIME_UNVERIFIED` |
+| `integration_foundation` | Strict HTTP JSON decoding and positive/negative API specifications. | `delivered` |
+| `progress_dashboard` | Explicit synthetic `sessionPolicy` initialization, constructor review, and Flutter configuration/localization regression specifications. | `delivered` |
+| `acceptance_readiness` | Saved chart/filter/drilldown bindings, exact client interaction/export context, and real-service integration specifications. | `delivered` |
 
-## Debt, decisions, and execution boundary
+The requested model is `gpt-6-luna` for the manager and workers, as directed in
+the W07 operating request. Prior launch requests were accepted. The runtime
+does not expose a verifiable model identity for this manager context or the
+worker turns; runtime status is `RUNTIME_UNVERIFIED`. No model identity is
+invented.
 
-W06 confirms that all four debts remain open. The source review below preserves their individual ownership and closure conditions. The accountable owners are operational work roles, not named people; the W02 closeout did not name human owners. No debt is closed by W07 registration or by authored synthetic cases.
+## Windows build readiness
 
-| Debt | Accountable role owner(s) | Current impact / evidence gap | Required closure evidence | Current status |
-|---|---|---|---|---|
-| W02-DEBT-01 | `progress_dashboard` (primary); `acceptance_readiness` (test/evidence review) | Current trusted membership, credential-to-tenant binding, secret resolution, durable tenant-qualified repository behavior, and atomic audit composition have not been demonstrated together in production wiring. Tenant attribution or audit trail can fail. | Reviewed synthetic authorization and transaction regressions for tenant-bound identity, untransferable credentials, secret-safe resolution, tenant-qualified reads/writes, and atomic audit; linked implementation evidence. Production membership, resolver, repository and transaction composition still need review before live operation. | OPEN |
-| W02-DEBT-02 | `acceptance_readiness` (primary); `integration_foundation` (adapter review) | SQL Server driver/version/license, TLS, deployment availability and actual target compatibility remain undecided or unverified. The current injected provider is not evidence of supported driver compatibility. | Lead-reviewed driver/license/TLS/deployment decision plus evidence for the exact supported engine/version and deployment environment. Synthetic fixtures alone cannot close actual compatibility. | OPEN |
-| W02-DEBT-03 | `integration_foundation` (primary); `acceptance_readiness` (native-driver cleanup evidence) | Provider/source/tenant/global capacity settings may interact; a hung native call may retain a slot/session beyond request cancellation and may not recover or close. | Reviewed cap hierarchy and synthetic cap/timeout/cancel/close cases; authorized exact-engine evidence where native driver cancellation behavior is required. | OPEN |
-| W02-DEBT-04 | `progress_dashboard` (policy primary); `integration_foundation` (discovery alignment) | Dynamic metadata grant revocation and row policy are not consistently enforced across operations; absent, unsupported and unavailable states must remain distinct; semantic approval cannot be inferred; missing must remain distinct from zero. | Reviewed synthetic denial and state/approval cases plus catalog/adapter alignment. Production membership, source-grant and revocation revalidation remains required before live metadata access. | OPEN |
+The source runner and CMake inputs are in `apps/dashboard/windows/`; the
+version requirements and release gates are detailed in
+[`W07-WINDOWS-PACKAGING.md`](../build/W07-WINDOWS-PACKAGING.md). The source is
+prepared against the pinned Flutter Windows template structure. No generator,
+Windows toolchain install, CMake configure, application build, or package
+operation was run.
 
-These role assignments follow `docs/discovery/w02-operational-gates.md`; they do not name human assignees. Reconfirm them against the W02 source record before any closure claim. Review each debt individually after P08-T01 review. Close only with its specified traceable evidence; otherwise carry forward the named role owner, impact, and resolution condition.
+| Component | Recorded requirement | Unresolved before build |
+|---|---|---|
+| Flutter | 3.50.2, revision `7ba05ddf9b7af365a5d690bd7c42718d74a17a75`; bundled Dart 3.14.2. | Windows archive hash and provenance approval; repository evidence currently pins Linux x64 only. |
+| Dart | Use the Dart 3.14.2 bundled with pinned Flutter. | No separate Dart install. |
+| Visual Studio | Flutter setup requires the `Desktop development with C++` workload (`Microsoft.VisualStudio.Workload.NativeDesktop`). | Exact Visual Studio/Build Tools release and component manifest. |
+| CMake | Runner declares minimum 3.14 and C++17. | Exact approved CMake version. |
+| Windows SDK | Required by the MSVC Windows desktop runner. | Exact approved Windows SDK version. |
+| Target | Windows x64 Release. | First authorized build and confirmation of actual artifact path remain pending. |
 
-- Analytical engine selection remains deferred; no approval to select one is present.
-- The initial local integration tree was exactly the frozen base `a3423b1b5271589f174711d3942bf992a01329d2`. Latest integrated W07 head before this checkpoint documentation update is `4b779c55a15442a4770775acbb29b47e6e1aa3af`; it is a development candidate, not a final delivery SHA. All six authorized leaves have source review; the cumulative exact-SHA records are renewed after this checkpoint commit. The target implementation is 900/1,000 and acceptance remains 25/1,000.
-- Tests and test discovery, builds, lint/type checks, benchmarks, product CI, deployments, live databases/source connections, real customer data, and engine selection remain prohibited. Synthetic authoring is allowed. Every execution status remains `NOT_RUN`.
-- No new performance target is inferred or approved. Existing bounded-query, pagination, cancellation and resource-limit contracts remain in force; any performance-sensitive change must document its synthetic workload and budget without measuring it.
-- No central publisher, workflow or displayed progress percentage changes are authorized.
+Build blockers are the missing Windows SDK archive hash/provenance and exact
+Visual Studio, CMake, and Windows SDK pins. Separate gates block installer
+construction (format, identity, install/upgrade policy), signed distribution
+(certificate and timestamp policy), redistribution (license/legal review and
+notices), and useful production operation/deployment (approved production
+session/service composition and deployment target). A compile does not resolve
+those release gates.
 
-## Next actions
+## Residual debts and owner decisions
 
-1. Verify central reporting reconciles to 900/1,000 implementation and 25/1,000 acceptance with no discrepancies.
-2. Stop at the W07 delivery gate and await lead review. No W08/final-readiness execution is authorized.
+W02-DEBT-01 through W02-DEBT-04 remain individually `OPEN`. Current owners are
+work roles from the operating record, not named people:
+
+| Debt | Accountable role(s) | Impact and required closure evidence |
+|---|---|---|
+| W02-DEBT-01 | `progress_dashboard` primary; `acceptance_readiness` evidence review | Production membership, credential-to-tenant binding, secret resolution, tenant-qualified persistence and atomic audit composition remain unproven. Close only with reviewed evidence for those boundaries and the specified synthetic authorization/transaction regressions. |
+| W02-DEBT-02 | `acceptance_readiness` primary; `integration_foundation` adapter review | SQL Server driver/version/license, TLS and deployment compatibility remain undecided or unverified. Requires lead-reviewed driver/license/TLS decision and exact target evidence. |
+| W02-DEBT-03 | `integration_foundation` primary; `acceptance_readiness` native-driver evidence | Hung native calls may retain a capacity slot/session and cancellation/close behavior is unverified. Requires cap/timeout/cancel/close evidence and exact-engine evidence where required. |
+| W02-DEBT-04 | `progress_dashboard` policy primary; `integration_foundation` discovery alignment | Dynamic grant revocation, row policy, unavailable/unsupported/absent distinctions and semantic approval remain incomplete. Requires reviewed synthetic denial/state cases and production grant/revocation evidence. |
+
+Named human owners have not been supplied for those four debts. No debt is
+closed by this checkpoint. No analytical engine, cloud provider, Windows
+installer format, package identity, signing certificate, or production target
+is selected. Each owner decision is explicit in
+[`W07-WINDOWS-PACKAGING.md`](../build/W07-WINDOWS-PACKAGING.md) or the W07
+security/deployment records.
+
+## Regression and execution state
+
+Corrective specifications include:
+
+- `apps/dashboard/test/dashboard_app_configuration_regression_test.dart` —
+  synthetic construction, fail-closed production startup, English state and
+  Arabic RTL.
+- `tests/dashboard/test_dashboard_json_http_specification.py` — dashboard
+  save, interaction, visualization and export JSON compatibility, Decimal
+  precision, dates/datetimes, duplicate keys, safe errors and OpenAPI.
+- `tests/dashboard/test_visualization_export_service_integration_specification.py`
+  — persisted category binding, unbound-chart fail-closed behavior, authorized
+  filters/drilldown, sibling tile behavior and export page context using the
+  actual service contracts.
+- Updated Flutter client contract/page and backend interaction/visualization
+  regression specifications cover revision, filters, drilldown, cursor,
+  pagination and filter type compatibility.
+
+All cases are `NOT_RUN`. No test discovery or execution, builds, lint, type
+checks, benchmarks, product CI, deployments, live databases or source
+connections, customer data, or analytical-engine selection occurred. The
+Windows runner and deployment procedures remain unbuilt/unexecuted.
+
+## Lead review gate
+
+W07 stops here with manager status `awaiting_lead_review`. PR #83 remains open
+and draft against `integration/w06-dashboard-builder`; it is not merged to
+`main`. W08 and final-readiness execution have not started. Central project
+progress must reconcile from the canonical structured records to 900/1,000
+implementation and 25/1,000 acceptance without warnings; the final Issue #82
+delivery note records that verification result.
