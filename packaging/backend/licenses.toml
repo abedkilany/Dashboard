@@ -3,6 +3,8 @@
 inventory_version = 1
 retrieved_utc = "2026-12-06T10:02:51Z"
 lockfile = "../../uv.lock"
+lockfile_sha256 = "836495254c84a6241299591ed0cb51e8009603f9b91aa616f6fa9c2ef96c4a1d"
+lock_package_record_count = 31
 source_method = "read-only official PyPI release JSON metadata"
 legal_review_status = "OPEN"
 spdx_status = "not-generated"
