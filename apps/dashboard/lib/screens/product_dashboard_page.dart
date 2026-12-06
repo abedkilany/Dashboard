@@ -168,7 +168,9 @@ class DashboardScreenSnapshot {
         table.kpiVersion < 1 ||
         exportProvenance.dashboardRevision != layout.revision ||
         exportProvenance.kpiId != table.kpiId ||
-        exportProvenance.kpiVersion != table.kpiVersion) {
+        exportProvenance.kpiVersion != table.kpiVersion ||
+        exportProvenance.modelId != semanticModelId ||
+        exportProvenance.modelRevision != semanticModelRevision) {
       throw ArgumentError('Dashboard snapshot identity does not match its layout.');
     }
   }
@@ -488,7 +490,8 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
     return FocusTraversalGroup(
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final width = constraints.maxWidth > 1200 ? 1200.0 : constraints.maxWidth;
+          final width = constraints.maxWidth > 1240 ? 1240.0 : constraints.maxWidth;
+          final contentWidth = width > 40 ? width - 40 : width;
           return Align(
             alignment: AlignmentDirectional.topCenter,
             child: SizedBox(
@@ -517,9 +520,9 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
                         return rowOrder == 0 ? a.column.compareTo(b.column) : rowOrder;
                       })))
                         SizedBox(
-                          width: width <= 760
-                              ? width
-                              : (width - 12 * (snapshot.layout.gridColumns - 1)) *
+                          width: contentWidth <= 760
+                              ? contentWidth
+                              : (contentWidth - 12 * (snapshot.layout.gridColumns - 1)) *
                                   tile.columnSpan / snapshot.layout.gridColumns,
                           child: _buildTile(
                             tile,
