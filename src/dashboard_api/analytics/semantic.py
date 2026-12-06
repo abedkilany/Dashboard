@@ -127,9 +127,10 @@ class SemanticRelationship(_Definition):
 
 
 class SemanticModel(_Definition):
-    """Validated set of semantic entities and explicitly keyed relationships."""
+    """One immutable revision of a semantic model and its definitions."""
 
     model_id: str = Field(min_length=1, max_length=128, pattern=_OPAQUE_ID)
+    revision: int = Field(ge=1)
     label_key: str = Field(min_length=1, max_length=128, pattern=_MESSAGE_KEY)
     entities: tuple[SemanticEntity, ...] = Field(min_length=1)
     relationships: tuple[SemanticRelationship, ...] = ()

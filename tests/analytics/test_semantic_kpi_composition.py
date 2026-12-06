@@ -16,6 +16,7 @@ from dashboard_api.analytics.kpi import (
     KpiUnit,
     KpiUnitKind,
 )
+from dashboard_api.analytics.kpi_compatibility import validate_kpi_compatibility
 from dashboard_api.analytics.semantic import (
     SemanticDimension,
     SemanticEntity,
@@ -45,6 +46,7 @@ CHECKED_AT = datetime(2026, 12, 5, 11, tzinfo=timezone.utc)
 def sample_model() -> SemanticModel:
     return SemanticModel(
         model_id="sales-model-v3",
+        revision=3,
         label_key="model.sales",
         entities=(
             SemanticEntity(
@@ -88,6 +90,8 @@ def sample_kpi(
     return KpiDefinition(
         kpi_id="kpi.revenue",
         version=version,
+        semantic_model_id="sales-model-v3",
+        semantic_model_revision=3,
         label_key="kpi.revenue",
         owner=KpiOwner(kind=KpiOwnerKind.TENANT, owner_id=str(SCOPE.tenant_id)),
         measure_id="measure.revenue",
@@ -124,21 +128,6 @@ def sample_result(
             freshness_checked_at=CHECKED_AT,
         ),
     )
-
-
-def assert_kpi_cross_references_model(
-    model: SemanticModel, catalog: KpiDefinitionCatalog
-) -> None:
-    """Test-side composition invariant for registry/application integration."""
-    measures = {
-        measure.measure_id: measure
-        for entity in model.entities
-        for measure in entity.measures
-    }
-    for definition in catalog.definitions:
-        measure = measures.get(definition.measure_id)
-        assert measure is not None, "KPI must reference a defined semantic measure"
-        assert measure.operation is definition.aggregation, "KPI aggregation must match its measure"
 
 
 class SyntheticAuthorization:
@@ -214,7 +203,10 @@ def test_compatible_kpi_versions_remain_bound_to_semantic_measure() -> None:
         )
     )
 
-    assert_kpi_cross_references_model(model, catalog)
+    for definition in catalog.definitions:
+        validate_kpi_compatibility(
+            definition=definition, model=model, model_revision=model.revision
+        )
     assert catalog.definitions[1].measure_id == "measure.revenue"
     assert catalog.definitions[0].aggregation is model.entities[0].measures[0].operation
 
@@ -225,8 +217,13 @@ def test_cross_definition_spec_rejects_a_kpi_aggregation_mismatch() -> None:
     )
     catalog = KpiDefinitionCatalog(definitions=(mismatched_kpi,))
 
-    with pytest.raises(AssertionError, match="aggregation must match"):
-        assert_kpi_cross_references_model(sample_model(), catalog)
+    from dashboard_api.analytics.kpi_compatibility import KpiSemanticCompatibilityError
+
+    with pytest.raises(KpiSemanticCompatibilityError) as error:
+        validate_kpi_compatibility(
+            definition=mismatched_kpi, model=sample_model(), model_revision=3
+        )
+    assert error.value.code.value == "KPI_SEMANTIC_AGGREGATION_MISMATCH"
 
 
 @pytest.mark.parametrize(

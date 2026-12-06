@@ -36,6 +36,8 @@ def definition(
     return KpiDefinition(
         kpi_id="kpi.revenue",
         version=version,
+        semantic_model_id="sales-model",
+        semantic_model_revision=1,
         label_key="kpi.revenue",
         description_key="kpi.revenueDescription",
         owner=owner_metadata or owner(),
@@ -143,8 +145,18 @@ def test_compatible_revision_cannot_change_semantics_or_owner() -> None:
         compatible_with=(1,),
         owner_metadata=owner(owner_id="tenant-b"),
     )
+    changed_model = definition(
+        version=2,
+        policy=KpiCompatibilityPolicy.COMPATIBLE,
+        compatible_with=(1,),
+    ).model_copy(update={"semantic_model_revision": 2})
+    changed_model_id = definition(
+        version=2,
+        policy=KpiCompatibilityPolicy.COMPATIBLE,
+        compatible_with=(1,),
+    ).model_copy(update={"semantic_model_id": "another-model"})
 
-    for candidate in (changed_measure, changed_owner):
+    for candidate in (changed_measure, changed_owner, changed_model, changed_model_id):
         with pytest.raises(ValidationError, match="preserve owner and KPI semantics"):
             KpiDefinitionCatalog(definitions=(first, candidate))
 

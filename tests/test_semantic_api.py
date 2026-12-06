@@ -42,6 +42,7 @@ SCOPE = TenantScope(tenant_id=TENANT_ID, subject=SUBJECT)
 def sample_model() -> SemanticModel:
     return SemanticModel(
         model_id="orders",
+        revision=1,
         label_key="semantic.orders",
         entities=(SemanticEntity(entity_id="order", label_key="semantic.order"),),
     )
@@ -51,6 +52,8 @@ def sample_kpi() -> KpiDefinition:
     return KpiDefinition(
         kpi_id="order-count",
         version=1,
+        semantic_model_id="orders",
+        semantic_model_revision=1,
         label_key="kpi.orderCount",
         owner=KpiOwner(kind=KpiOwnerKind.TENANT, owner_id=str(TENANT_ID)),
         measure_id="order.count",

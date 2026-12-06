@@ -129,6 +129,8 @@ class KpiDefinition(_FrozenModel):
 
     kpi_id: str = Field(min_length=1, max_length=128, pattern=_OPAQUE_ID)
     version: int = Field(ge=1)
+    semantic_model_id: str = Field(min_length=1, max_length=128, pattern=_OPAQUE_ID)
+    semantic_model_revision: int = Field(ge=1)
     label_key: str = Field(min_length=1, max_length=128, pattern=_MESSAGE_KEY)
     description_key: str | None = Field(default=None, pattern=_MESSAGE_KEY)
     owner: KpiOwner
@@ -189,6 +191,8 @@ class KpiDefinitionCatalog(_FrozenModel):
     def _compatibility_signature(definition: KpiDefinition) -> tuple[object, ...]:
         return (
             definition.owner,
+            definition.semantic_model_id,
+            definition.semantic_model_revision,
             definition.measure_id,
             definition.aggregation,
             definition.unit,

@@ -68,6 +68,7 @@ def model_fixture() -> SemanticModel:
     )
     return SemanticModel(
         model_id="sales-overview-v1",
+        revision=1,
         label_key="model.salesOverview",
         entities=(customers, orders),
         relationships=(
@@ -88,6 +89,7 @@ def test_semantic_model_uses_localization_keys_and_stable_field_ids() -> None:
     definition = model_fixture()
 
     assert definition.entities[0].dimensions[0].label_key == "dimension.region"
+    assert definition.revision == 1
     assert definition.entities[0].dimensions[0].field_id == "field-customer-region-v1"
     assert definition.entities[1].measures[0].operation is AggregateOperation.SUM
     assert definition.relationships[0].cardinality is RelationshipCardinality.ONE_TO_MANY
@@ -95,6 +97,15 @@ def test_semantic_model_uses_localization_keys_and_stable_field_ids() -> None:
     relabeled = definition.model_copy(update={"label_key": "model.localizedSalesOverview"})
     assert relabeled.model_id == definition.model_id
     assert relabeled.entities[0].dimensions[0].field_id == definition.entities[0].dimensions[0].field_id
+
+
+def test_semantic_model_revisions_are_positive_and_immutable() -> None:
+    definition = model_fixture()
+
+    with pytest.raises(ValidationError):
+        SemanticModel.model_validate(definition.model_dump() | {"revision": 0})
+    with pytest.raises(ValidationError, match="frozen_instance"):
+        definition.revision = 2  # type: ignore[misc]
 
 
 def test_semantic_model_rejects_unknown_or_mistyped_relationship_endpoint() -> None:
