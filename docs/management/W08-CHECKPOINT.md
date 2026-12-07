@@ -5,7 +5,6 @@ Checkpoint timestamp: `2026-12-07T13:28:00Z`.
 Manager status: **awaiting lead review** for W08-R04. W1, W2, and W3 completed their bounded static-review assignments. Requested runtime/model was Luna 6 High (`gpt-6-luna`, high); manager and workers' runtime identity is `RUNTIME_UNVERIFIED` because the execution platform does not expose it.
 
 - Canonical integration head: `e40d00d930b06d64c633c1430414e2c7b1eb94e4` on `integration/w08-final-readiness`.
-- Final R04 documentation/report commit: to be recorded after this checkpoint is committed.
 - Tracking issue #100; stacked PR #101 remains open and unmerged. PRs #105 and #106 were reviewed and integrated into the readiness branch. No product code was merged into `main`.
 - R04 exact case ledger: [W08-R04-CASE-TRIAGE.jsonl](W08-R04-CASE-TRIAGE.jsonl); engineering report: [W08-R04-ENGINEERING-REPORT.md](W08-R04-ENGINEERING-REPORT.md).
 - R04 triage covers 55 unique exact IDs: 54 historical FAIL/ERROR IDs (53 FAIL, 1 ERROR) plus one directly R03-affected Flutter selector without a historical failure record. All remain `NOT_RUN` at R04 head. W1 reviewed 13, W2 reviewed 38, W3 reviewed three Python historical failures and one directly affected Flutter selector. No R02 PASS was transferred or overwritten.
