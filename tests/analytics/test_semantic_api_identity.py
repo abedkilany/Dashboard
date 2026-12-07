@@ -150,7 +150,7 @@ def service(operations: Operations, *, validator=None) -> tuple[SemanticApiServi
 
 
 @pytest.mark.parametrize(
-    "provider_value", [model("model.other"), model().model_copy(update={"revision": True}), object()]
+    "provider_value", [model(model_id="model.other"), model().model_copy(update={"revision": True}), object()]
 )
 def test_model_read_rejects_wrong_or_malformed_provider_identity(provider_value) -> None:
     operations = Operations()
@@ -198,7 +198,7 @@ def test_invalid_requested_kpi_version_fails_before_authorization_or_provider(
 @pytest.mark.parametrize(
     "provider_value",
     [
-        model("model.other", 4),
+        model(model_id="model.other", revision=4),
         model(revision=5),
         model().model_copy(update={"revision": True}),
     ],

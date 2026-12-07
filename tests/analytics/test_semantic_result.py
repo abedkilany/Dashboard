@@ -148,7 +148,7 @@ def test_provenance_rejects_observation_newer_than_freshness_check() -> None:
     ],
 )
 def test_non_finite_numeric_values_are_rejected(value: float | Decimal) -> None:
-    with pytest.raises(ValidationError, match="non-finite"):
+    with pytest.raises(ValidationError, match=r"analytics (?:float|decimal) must be finite"):
         SemanticResult(
             state=SemanticValueState.VALUE,
             value=value,

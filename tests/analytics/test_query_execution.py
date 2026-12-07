@@ -23,6 +23,7 @@ from dashboard_api.analytics.contracts import (
     ContractViolationCode,
     QueryIssue,
     SortField,
+    OrderDirection,
     StoredAnalyticsRow,
 )
 from dashboard_api.analytics.query import (
@@ -132,7 +133,7 @@ def request(*, cursor=None, page_size=2, field_ids=("metric-a", "metric-b"), ord
     return AnalyticsQuery(
         dataset=dataset,
         field_ids=field_ids,
-        order_by=(SortField(field_id="metric-a", direction="asc"),) if order_by is None else order_by,
+        order_by=(SortField(field_id="metric-a", direction=OrderDirection.ASC),) if order_by is None else order_by,
         page_size=page_size,
         cursor=cursor,
     )
@@ -266,7 +267,7 @@ def test_cursor_replay_or_context_mismatch_fails_before_storage(cursor_change):
         elif cursor_change == "query":
             next_request = request(
                 cursor=cursor,
-                order_by=(SortField(field_id="metric-b", direction="asc"),),
+                order_by=(SortField(field_id="metric-b", direction=OrderDirection.ASC),),
             )
         elif cursor_change == "page_size":
             next_request = request(cursor=cursor, page_size=1)

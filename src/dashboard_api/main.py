@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
-from starlette.types import RequestResponseEndpoint
+from starlette.middleware.base import RequestResponseEndpoint
 
 from dashboard_api.api.semantic import router as semantic_router
 from dashboard_api.api.dashboard import DashboardApiServices, router as dashboard_router

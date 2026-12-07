@@ -84,8 +84,12 @@ class KpiFilter(_FrozenModel):
             return data
         kind = data.get("value_type")
         value = data.get("value")
-        if value is None or kind not in ("date", "datetime", "decimal"):
+        if value is None:
             return data
+        if kind not in ("date", "datetime", "decimal"):
+            # JSON arrays reach this before-validator as lists. Preserve the
+            # strict Python tuple contract without coercing scalar elements.
+            return {**data, "value": tuple(value)} if isinstance(value, list) else data
 
         def decode(item: object) -> object:
             if kind == "date":
