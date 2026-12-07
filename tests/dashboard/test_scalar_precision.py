@@ -29,6 +29,7 @@ from dashboard_api.analytics.semantic_result import (
 from dashboard_api.dashboard.exports import (
     DashboardExportFormat,
     DashboardExportGrant,
+    DashboardExportRequest,
     DashboardExportService,
 )
 from dashboard_api.dashboard.layout import (
@@ -42,6 +43,8 @@ from dashboard_api.dashboard.visualization import (
     ChartPoint,
     ChartStyle,
     ChartWidgetView,
+    DashboardBoundVisualization,
+    DashboardVisualizationRequest,
     TableColumn,
     TableRow,
     TableWidgetView,
@@ -291,7 +294,7 @@ def test_chart_and_export_dtos_keep_decimal_values_typed_and_exact():
         issues=(),
         as_of=AS_OF,
         next_cursor=None,
-        columns=(TableColumn(field_id="field.amount", label_key="measure.amount"),),
+        columns=(TableColumn(field_id="dashboard_value", label_key="measure.amount"),),
         rows=(TableRow(row_id="row.synthetic", cells=(cell,)),),
     )
     restored_table = TableWidgetView.model_validate_json(table.model_dump_json())
@@ -344,7 +347,7 @@ class ExportPolicy:
         assert scope == SCOPE
         return DashboardExportGrant(
             dashboard_id=dashboard_id,
-            allowed_field_ids=("field.amount",),
+            allowed_field_ids=("dashboard_value",),
             allowed_metadata=frozenset({"kpi_id", "kpi_version", "lineage_ids"}),
         )
 
@@ -371,20 +374,44 @@ def test_json_export_boundary_emits_tagged_decimal_without_float_coercion():
             ),
         ),
     )
+    lineage = provenance().model_copy(update={"field_id": "dashboard_value"})
+
+    class TrustedVisualization:
+        async def render(self, *, scope, dashboard_id, request, cancellation,
+                         expected_dashboard_revision=None):
+            assert scope == SCOPE
+            assert dashboard_id == "dashboard.export"
+            assert isinstance(request, DashboardVisualizationRequest)
+            assert request.widget_id == "tile.export"
+            assert expected_dashboard_revision == 2
+            return DashboardBoundVisualization(
+                scope=scope,
+                dashboard_id=dashboard_id,
+                dashboard_revision=expected_dashboard_revision,
+                widget_id=table.widget_id,
+                kpi_id=table.kpi_id,
+                kpi_version=table.kpi_version,
+                semantic_model_id=lineage.model_id,
+                semantic_model_revision=lineage.model_revision,
+                view=table,
+                provenance_by_field=(("dashboard_value", lineage),),
+            )
+
     service = DashboardExportService(
         dashboards=DashboardService(
             authorization=DashboardAuthorization(),
             operations=DashboardOperations(),
         ),
         policy=ExportPolicy(),
+        visualizations=TrustedVisualization(),
     )
     artifact = asyncio.run(
         service.export_table(
             scope=SCOPE,
             dashboard_id="dashboard.export",
-            table=table,
-            lineage=provenance(),
+            request=DashboardExportRequest(widget_id="tile.export"),
             format=DashboardExportFormat.JSON,
+            expected_dashboard_revision=2,
         )
     )
     payload = json.loads(artifact.content)
