@@ -437,8 +437,16 @@ class DashboardChartWidget extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Row(
                       children: [
-                        Expanded(child: _cellContent(context, point.category)),
-                        _cellContent(context, point.value),
+                        Expanded(
+                          child: Semantics(
+                            container: true,
+                            child: _cellContent(context, point.category),
+                          ),
+                        ),
+                        Semantics(
+                          container: true,
+                          child: _cellContent(context, point.value),
+                        ),
                       ],
                     ),
                   ),
