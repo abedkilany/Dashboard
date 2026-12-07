@@ -377,8 +377,21 @@ def test_row_reads_reject_raw_sql_unlisted_objects_columns_and_filters(query) ->
 def test_row_query_builder_rejects_unlisted_or_injected_operator() -> None:
     with pytest.raises(ValidationError):
         RowFilter(column="status", operator="= %s OR 1=1 --", value="open")
-    with pytest.raises(ValidationError):
-        RowReadRequest(table_name="orders; DROP TABLE x", columns=("id",))
+    connection = FakeConnection()
+    connector, resolver, connections = make_row_connector(connection)
+    injected = RowReadRequest(table_name="orders; DROP TABLE x", columns=("id",))
+    with pytest.raises(ConnectorError) as failure:
+        run(read_page(
+            connector,
+            SOURCE,
+            query=injected,
+            page_token=None,
+            limits=ConnectorLimits(),
+        ))
+
+    assert failure.value.code is ConnectorErrorCode.INVALID_REQUEST
+    assert resolver.references == []
+    assert connections == []
 
 
 def test_reserved_and_mixed_case_identifiers_are_quoted_after_allowlist() -> None:
