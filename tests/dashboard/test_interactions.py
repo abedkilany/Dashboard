@@ -1,5 +1,6 @@
 """Synthetic dashboard interaction bounds, binding and authorization cases; NOT_RUN."""
 
+import asyncio
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -304,9 +305,12 @@ def service(*, dashboard_allowed=True, model_revision=7, result=None, limits=Non
     return interaction_service, dashboard_authorization, semantic_operations, dispatcher
 
 
-@pytest.mark.asyncio
-async def test_interaction_maps_typed_filters_drilldown_and_keeps_revision_page_binding():
-    result_page = page(
+def test_interaction_maps_typed_filters_drilldown_and_keeps_revision_page_binding():
+    async def scenario():
+        result_page = page(
+
+    asyncio.run(scenario())
+
         status=AnalyticsQueryStatus.PARTIAL,
         issues=(QueryIssue.INCOMPLETE_SOURCE,),
     )
@@ -336,9 +340,12 @@ async def test_interaction_maps_typed_filters_drilldown_and_keeps_revision_page_
     assert result.page.issues == (QueryIssue.INCOMPLETE_SOURCE,)
 
 
-@pytest.mark.asyncio
-async def test_stale_dashboard_revision_stops_before_semantics_or_query_dispatch():
-    component, dashboard_auth, semantic_ops, dispatcher = service()
+def test_stale_dashboard_revision_stops_before_semantics_or_query_dispatch():
+    async def scenario():
+        component, dashboard_auth, semantic_ops, dispatcher = service()
+
+    asyncio.run(scenario())
+
 
     with pytest.raises(DashboardInteractionConflict):
         await component.execute(
@@ -354,9 +361,12 @@ async def test_stale_dashboard_revision_stops_before_semantics_or_query_dispatch
     assert dispatcher.calls == []
 
 
-@pytest.mark.asyncio
-async def test_denied_dashboard_read_stops_before_semantics_or_dispatch():
-    component, dashboard_auth, semantic_ops, dispatcher = service(dashboard_allowed=False)
+def test_denied_dashboard_read_stops_before_semantics_or_dispatch():
+    async def scenario():
+        component, dashboard_auth, semantic_ops, dispatcher = service(dashboard_allowed=False)
+
+    asyncio.run(scenario())
+
 
     with pytest.raises(DashboardInteractionDenied):
         await component.execute(
@@ -371,9 +381,12 @@ async def test_denied_dashboard_read_stops_before_semantics_or_dispatch():
     assert dispatcher.calls == []
 
 
-@pytest.mark.asyncio
-async def test_changed_semantic_revision_stops_before_dispatch():
-    component, _, _, dispatcher = service(model_revision=8)
+def test_changed_semantic_revision_stops_before_dispatch():
+    async def scenario():
+        component, _, _, dispatcher = service(model_revision=8)
+
+    asyncio.run(scenario())
+
 
     with pytest.raises(DashboardInteractionDenied):
         await component.execute(
@@ -386,9 +399,12 @@ async def test_changed_semantic_revision_stops_before_dispatch():
     assert dispatcher.calls == []
 
 
-@pytest.mark.asyncio
-async def test_unknown_filter_or_drill_dimension_fails_closed_before_dispatch():
-    component, _, _, dispatcher = service()
+def test_unknown_filter_or_drill_dimension_fails_closed_before_dispatch():
+    async def scenario():
+        component, _, _, dispatcher = service()
+
+    asyncio.run(scenario())
+
     unknown_filter = KpiFilter(
         dimension_id="dimension.unknown",
         value_type=SemanticScalarType.TEXT,
@@ -430,9 +446,12 @@ def test_request_rejects_sqlish_identifiers_excessive_depth_values_and_page_size
         )
 
 
-@pytest.mark.asyncio
-async def test_server_limits_and_cancellation_stop_dispatch_and_oversized_result_is_not_truncated():
-    component, _, _, dispatcher = service(
+def test_server_limits_and_cancellation_stop_dispatch_and_oversized_result_is_not_truncated():
+    async def scenario():
+        component, _, _, dispatcher = service(
+
+    asyncio.run(scenario())
+
         limits=DashboardInteractionLimits(max_page_size=10, max_result_bytes=1)
     )
     with pytest.raises(DashboardInteractionLimitExceeded):
