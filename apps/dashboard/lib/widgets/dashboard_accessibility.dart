@@ -42,22 +42,22 @@ class _DashboardAccessibilityRegionState
   @override
   Widget build(BuildContext context) {
     final focusColor = Theme.of(context).colorScheme.primary;
-    return FocusableActionDetector(
-      focusNode: _focusNode,
-      onShowFocusHighlight: (show) {
-        if (_showFocusHighlight != show) {
-          setState(() => _showFocusHighlight = show);
-        }
-      },
-      child: Semantics(
-        container: true,
-        explicitChildNodes: true,
-        focusable: true,
-        focused: _focusNode.hasFocus,
-        label: widget.label,
-        value: widget.value,
-        hint: widget.hint,
-        liveRegion: widget.liveRegion,
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      focusable: true,
+      focused: _focusNode.hasFocus,
+      label: widget.label,
+      value: widget.value,
+      hint: widget.hint,
+      liveRegion: widget.liveRegion,
+      child: FocusableActionDetector(
+        focusNode: _focusNode,
+        onShowFocusHighlight: (show) {
+          if (_showFocusHighlight != show) {
+            setState(() => _showFocusHighlight = show);
+          }
+        },
         child: DecoratedBox(
           decoration: BoxDecoration(
             border: Border.all(
@@ -77,9 +77,20 @@ class _DashboardAccessibilityRegionState
 /// process-wide default or embedding locale-specific presentation strings.
 class DashboardLocaleFormatters {
   DashboardLocaleFormatters(Locale locale)
-    : _localeName = intl.Intl.canonicalizedLocale(locale.toString());
+    : _localeName = _resolveLocaleName(locale);
 
   final String _localeName;
+
+  static String _resolveLocaleName(Locale locale) {
+    final languageTag = intl.Intl.canonicalizedLocale(locale.toString());
+    // The pinned intl data ships Arabic number and date symbols for ar_EG,
+    // but not the language-only `ar` tag. Keep Arabic formatting localized
+    // instead of silently falling back to English symbols.
+    if (locale.languageCode == 'ar' && locale.countryCode.isEmpty) {
+      return 'ar_EG';
+    }
+    return languageTag;
+  }
 
   String number(num value) =>
       intl.NumberFormat.decimalPattern(_localeName).format(value);
