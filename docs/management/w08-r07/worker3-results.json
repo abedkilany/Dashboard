@@ -1,0 +1,336 @@
+{
+  "task_id": "W08-R07-W3",
+  "activation_authorization": "Owner activation in GitHub issue comment 7489847994, 2026-12-07",
+  "worker": "worker3",
+  "requested_model": "gpt-6-luna high",
+  "runtime_model": "RUNTIME_UNVERIFIED",
+  "branch": "codex/w08-r07-worker3",
+  "starting_sha": "9e20b43fca76322821063a973b64d6964b216eba",
+  "historical_sha": "a105264fa7ecf78b91924e8a1b5f737e63eba58b",
+  "cases": [
+    {
+      "id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:370",
+      "name": "multi-tile dashboard never fans a query cursor out to every tile",
+      "current_status": "PASS",
+      "attempts": [
+        {
+          "attempt": 1,
+          "historical_id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:370",
+          "source_sha": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "command": "/workspace/flutter-sdk-3.50.2/bin/flutter test --no-pub test/widget/dashboard_v1_contract_test.dart --plain-name 'multi-tile dashboard never fans a query cursor out to every tile'",
+          "authorization": "Owner activation comment 7489847994; exact individual historical selector",
+          "timeout_seconds": 120,
+          "start_utc": "2026-12-07T17:17:18+00:00",
+          "status": "PASS",
+          "body_count": 1,
+          "log": "docs/management/w08-r07/worker3/evidence/case-01.log",
+          "exit_code": 0,
+          "elapsed_seconds": 27.009,
+          "end_utc": "2026-12-07T17:17:45+00:00",
+          "cwd": "/workspace/Dashboard-worker3/apps/dashboard",
+          "executed_commit": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "executed_tree_sha": "27c5fdf1d339a0258079bca615decdfdd03f8992",
+          "working_tree_note": "Flutter pub get --enforce-lockfile regenerated three tracked localization Dart files and three untracked Windows plugin registrant files before the first test; all tests used this same working-tree snapshot. No application source/test files were changed. Generated side effects were not committed."
+        }
+      ]
+    },
+    {
+      "id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:379",
+      "name": "global filter is unavailable when query tiles have mismatched saved bindings",
+      "current_status": "PASS",
+      "attempts": [
+        {
+          "attempt": 1,
+          "historical_id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:379",
+          "source_sha": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "command": "/workspace/flutter-sdk-3.50.2/bin/flutter test --no-pub test/widget/dashboard_v1_contract_test.dart --plain-name 'global filter is unavailable when query tiles have mismatched saved bindings'",
+          "authorization": "Owner activation comment 7489847994; exact individual historical selector",
+          "timeout_seconds": 120,
+          "start_utc": "2026-12-07T17:17:45+00:00",
+          "status": "PASS",
+          "body_count": 1,
+          "log": "docs/management/w08-r07/worker3/evidence/case-02.log",
+          "exit_code": 0,
+          "elapsed_seconds": 4.135,
+          "end_utc": "2026-12-07T17:17:50+00:00",
+          "cwd": "/workspace/Dashboard-worker3/apps/dashboard",
+          "executed_commit": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "executed_tree_sha": "27c5fdf1d339a0258079bca615decdfdd03f8992",
+          "working_tree_note": "Flutter pub get --enforce-lockfile regenerated three tracked localization Dart files and three untracked Windows plugin registrant files before the first test; all tests used this same working-tree snapshot. No application source/test files were changed. Generated side effects were not committed."
+        }
+      ]
+    },
+    {
+      "id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:421",
+      "name": "global filter is rejected before posts when an unbound KPI shares matching table and chart bindings",
+      "current_status": "PASS",
+      "attempts": [
+        {
+          "attempt": 1,
+          "historical_id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:421",
+          "source_sha": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "command": "/workspace/flutter-sdk-3.50.2/bin/flutter test --no-pub test/widget/dashboard_v1_contract_test.dart --plain-name 'global filter is rejected before posts when an unbound KPI shares matching table and chart bindings'",
+          "authorization": "Owner activation comment 7489847994; exact individual historical selector",
+          "timeout_seconds": 120,
+          "start_utc": "2026-12-07T17:17:50+00:00",
+          "status": "PASS",
+          "body_count": 1,
+          "log": "docs/management/w08-r07/worker3/evidence/case-03.log",
+          "exit_code": 0,
+          "elapsed_seconds": 5.74,
+          "end_utc": "2026-12-07T17:17:55+00:00",
+          "cwd": "/workspace/Dashboard-worker3/apps/dashboard",
+          "executed_commit": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "executed_tree_sha": "27c5fdf1d339a0258079bca615decdfdd03f8992",
+          "working_tree_note": "Flutter pub get --enforce-lockfile regenerated three tracked localization Dart files and three untracked Windows plugin registrant files before the first test; all tests used this same working-tree snapshot. No application source/test files were changed. Generated side effects were not committed."
+        }
+      ]
+    },
+    {
+      "id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:463",
+      "name": "server gateway accepts an API-valid empty layout",
+      "current_status": "PASS",
+      "attempts": [
+        {
+          "attempt": 1,
+          "historical_id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:463",
+          "source_sha": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "command": "/workspace/flutter-sdk-3.50.2/bin/flutter test --no-pub test/widget/dashboard_v1_contract_test.dart --plain-name 'server gateway accepts an API-valid empty layout'",
+          "authorization": "Owner activation comment 7489847994; exact individual historical selector",
+          "timeout_seconds": 120,
+          "start_utc": "2026-12-07T17:17:55+00:00",
+          "status": "PASS",
+          "body_count": 1,
+          "log": "docs/management/w08-r07/worker3/evidence/case-04.log",
+          "exit_code": 0,
+          "elapsed_seconds": 6.238,
+          "end_utc": "2026-12-07T17:18:02+00:00",
+          "cwd": "/workspace/Dashboard-worker3/apps/dashboard",
+          "executed_commit": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "executed_tree_sha": "27c5fdf1d339a0258079bca615decdfdd03f8992",
+          "working_tree_note": "Flutter pub get --enforce-lockfile regenerated three tracked localization Dart files and three untracked Windows plugin registrant files before the first test; all tests used this same working-tree snapshot. No application source/test files were changed. Generated side effects were not committed."
+        }
+      ]
+    },
+    {
+      "id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:482",
+      "name": "server gateway accepts an API-valid KPI-only layout",
+      "current_status": "PASS",
+      "attempts": [
+        {
+          "attempt": 1,
+          "historical_id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:482",
+          "source_sha": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "command": "/workspace/flutter-sdk-3.50.2/bin/flutter test --no-pub test/widget/dashboard_v1_contract_test.dart --plain-name 'server gateway accepts an API-valid KPI-only layout'",
+          "authorization": "Owner activation comment 7489847994; exact individual historical selector",
+          "timeout_seconds": 120,
+          "start_utc": "2026-12-07T17:18:02+00:00",
+          "status": "PASS",
+          "body_count": 1,
+          "log": "docs/management/w08-r07/worker3/evidence/case-05.log",
+          "exit_code": 0,
+          "elapsed_seconds": 4.92,
+          "end_utc": "2026-12-07T17:18:07+00:00",
+          "cwd": "/workspace/Dashboard-worker3/apps/dashboard",
+          "executed_commit": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "executed_tree_sha": "27c5fdf1d339a0258079bca615decdfdd03f8992",
+          "working_tree_note": "Flutter pub get --enforce-lockfile regenerated three tracked localization Dart files and three untracked Windows plugin registrant files before the first test; all tests used this same working-tree snapshot. No application source/test files were changed. Generated side effects were not committed."
+        }
+      ]
+    },
+    {
+      "id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:502",
+      "name": "legacy unbound chart remains readable as unavailable while other tiles load",
+      "current_status": "PASS",
+      "attempts": [
+        {
+          "attempt": 1,
+          "historical_id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:502",
+          "source_sha": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "command": "/workspace/flutter-sdk-3.50.2/bin/flutter test --no-pub test/widget/dashboard_v1_contract_test.dart --plain-name 'legacy unbound chart remains readable as unavailable while other tiles load'",
+          "authorization": "Owner activation comment 7489847994; exact individual historical selector",
+          "timeout_seconds": 120,
+          "start_utc": "2026-12-07T17:18:07+00:00",
+          "status": "PASS",
+          "body_count": 1,
+          "log": "docs/management/w08-r07/worker3/evidence/case-06.log",
+          "exit_code": 0,
+          "elapsed_seconds": 3.879,
+          "end_utc": "2026-12-07T17:18:10+00:00",
+          "cwd": "/workspace/Dashboard-worker3/apps/dashboard",
+          "executed_commit": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "executed_tree_sha": "27c5fdf1d339a0258079bca615decdfdd03f8992",
+          "working_tree_note": "Flutter pub get --enforce-lockfile regenerated three tracked localization Dart files and three untracked Windows plugin registrant files before the first test; all tests used this same working-tree snapshot. No application source/test files were changed. Generated side effects were not committed."
+        }
+      ]
+    },
+    {
+      "id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:521",
+      "name": "server gateway preserves multiple chart and table tiles in a mixed layout",
+      "current_status": "PASS",
+      "attempts": [
+        {
+          "attempt": 1,
+          "historical_id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:521",
+          "source_sha": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "command": "/workspace/flutter-sdk-3.50.2/bin/flutter test --no-pub test/widget/dashboard_v1_contract_test.dart --plain-name 'server gateway preserves multiple chart and table tiles in a mixed layout'",
+          "authorization": "Owner activation comment 7489847994; exact individual historical selector",
+          "timeout_seconds": 120,
+          "start_utc": "2026-12-07T17:18:10+00:00",
+          "status": "PASS",
+          "body_count": 1,
+          "log": "docs/management/w08-r07/worker3/evidence/case-07.log",
+          "exit_code": 0,
+          "elapsed_seconds": 3.877,
+          "end_utc": "2026-12-07T17:18:14+00:00",
+          "cwd": "/workspace/Dashboard-worker3/apps/dashboard",
+          "executed_commit": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "executed_tree_sha": "27c5fdf1d339a0258079bca615decdfdd03f8992",
+          "working_tree_note": "Flutter pub get --enforce-lockfile regenerated three tracked localization Dart files and three untracked Windows plugin registrant files before the first test; all tests used this same working-tree snapshot. No application source/test files were changed. Generated side effects were not committed."
+        }
+      ]
+    },
+    {
+      "id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:564",
+      "name": "page renders every supported tile in a mixed repeated layout",
+      "current_status": "PASS",
+      "attempts": [
+        {
+          "attempt": 1,
+          "historical_id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:564",
+          "source_sha": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "command": "/workspace/flutter-sdk-3.50.2/bin/flutter test --no-pub test/widget/dashboard_v1_contract_test.dart --plain-name 'page renders every supported tile in a mixed repeated layout'",
+          "authorization": "Owner activation comment 7489847994; exact individual historical selector",
+          "timeout_seconds": 120,
+          "start_utc": "2026-12-07T17:18:14+00:00",
+          "status": "PASS",
+          "body_count": 1,
+          "log": "docs/management/w08-r07/worker3/evidence/case-08.log",
+          "exit_code": 0,
+          "elapsed_seconds": 5.868,
+          "end_utc": "2026-12-07T17:18:20+00:00",
+          "cwd": "/workspace/Dashboard-worker3/apps/dashboard",
+          "executed_commit": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "executed_tree_sha": "27c5fdf1d339a0258079bca615decdfdd03f8992",
+          "working_tree_note": "Flutter pub get --enforce-lockfile regenerated three tracked localization Dart files and three untracked Windows plugin registrant files before the first test; all tests used this same working-tree snapshot. No application source/test files were changed. Generated side effects were not committed."
+        }
+      ]
+    },
+    {
+      "id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:598",
+      "name": "server denial and unavailable status map to stable localized keys",
+      "current_status": "PASS",
+      "attempts": [
+        {
+          "attempt": 1,
+          "historical_id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:598",
+          "source_sha": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "command": "/workspace/flutter-sdk-3.50.2/bin/flutter test --no-pub test/widget/dashboard_v1_contract_test.dart --plain-name 'server denial and unavailable status map to stable localized keys'",
+          "authorization": "Owner activation comment 7489847994; exact individual historical selector",
+          "timeout_seconds": 120,
+          "start_utc": "2026-12-07T17:18:20+00:00",
+          "status": "PASS",
+          "body_count": 1,
+          "log": "docs/management/w08-r07/worker3/evidence/case-09.log",
+          "exit_code": 0,
+          "elapsed_seconds": 5.912,
+          "end_utc": "2026-12-07T17:18:26+00:00",
+          "cwd": "/workspace/Dashboard-worker3/apps/dashboard",
+          "executed_commit": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "executed_tree_sha": "27c5fdf1d339a0258079bca615decdfdd03f8992",
+          "working_tree_note": "Flutter pub get --enforce-lockfile regenerated three tracked localization Dart files and three untracked Windows plugin registrant files before the first test; all tests used this same working-tree snapshot. No application source/test files were changed. Generated side effects were not committed."
+        }
+      ]
+    },
+    {
+      "id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:616",
+      "name": "stale export revision maps safely and export bytes reach injected sink",
+      "current_status": "PASS",
+      "attempts": [
+        {
+          "attempt": 1,
+          "historical_id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:616",
+          "source_sha": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "command": "/workspace/flutter-sdk-3.50.2/bin/flutter test --no-pub test/widget/dashboard_v1_contract_test.dart --plain-name 'stale export revision maps safely and export bytes reach injected sink'",
+          "authorization": "Owner activation comment 7489847994; exact individual historical selector",
+          "timeout_seconds": 120,
+          "start_utc": "2026-12-07T17:18:26+00:00",
+          "status": "PASS",
+          "body_count": 1,
+          "log": "docs/management/w08-r07/worker3/evidence/case-10.log",
+          "exit_code": 0,
+          "elapsed_seconds": 4.507,
+          "end_utc": "2026-12-07T17:18:31+00:00",
+          "cwd": "/workspace/Dashboard-worker3/apps/dashboard",
+          "executed_commit": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "executed_tree_sha": "27c5fdf1d339a0258079bca615decdfdd03f8992",
+          "working_tree_note": "Flutter pub get --enforce-lockfile regenerated three tracked localization Dart files and three untracked Windows plugin registrant files before the first test; all tests used this same working-tree snapshot. No application source/test files were changed. Generated side effects were not committed."
+        }
+      ]
+    },
+    {
+      "id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:643",
+      "name": "missing app configuration renders unavailable without sample data",
+      "current_status": "PASS",
+      "attempts": [
+        {
+          "attempt": 1,
+          "historical_id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:643",
+          "source_sha": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "command": "/workspace/flutter-sdk-3.50.2/bin/flutter test --no-pub test/widget/dashboard_v1_contract_test.dart --plain-name 'missing app configuration renders unavailable without sample data'",
+          "authorization": "Owner activation comment 7489847994; exact individual historical selector",
+          "timeout_seconds": 120,
+          "start_utc": "2026-12-07T17:18:31+00:00",
+          "status": "PASS",
+          "body_count": 1,
+          "log": "docs/management/w08-r07/worker3/evidence/case-11.log",
+          "exit_code": 0,
+          "elapsed_seconds": 4.934,
+          "end_utc": "2026-12-07T17:18:36+00:00",
+          "cwd": "/workspace/Dashboard-worker3/apps/dashboard",
+          "executed_commit": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "executed_tree_sha": "27c5fdf1d339a0258079bca615decdfdd03f8992",
+          "working_tree_note": "Flutter pub get --enforce-lockfile regenerated three tracked localization Dart files and three untracked Windows plugin registrant files before the first test; all tests used this same working-tree snapshot. No application source/test files were changed. Generated side effects were not committed."
+        }
+      ]
+    },
+    {
+      "id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:650",
+      "name": "server gateway keeps region filtering disabled without a trusted binding",
+      "current_status": "PASS",
+      "attempts": [
+        {
+          "attempt": 1,
+          "historical_id": "apps/dashboard/test/widget/dashboard_v1_contract_test.dart:650",
+          "source_sha": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "command": "/workspace/flutter-sdk-3.50.2/bin/flutter test --no-pub test/widget/dashboard_v1_contract_test.dart --plain-name 'server gateway keeps region filtering disabled without a trusted binding'",
+          "authorization": "Owner activation comment 7489847994; exact individual historical selector",
+          "timeout_seconds": 120,
+          "start_utc": "2026-12-07T17:18:36+00:00",
+          "status": "PASS",
+          "body_count": 1,
+          "log": "docs/management/w08-r07/worker3/evidence/case-12.log",
+          "exit_code": 0,
+          "elapsed_seconds": 13.489,
+          "end_utc": "2026-12-07T17:18:49+00:00",
+          "cwd": "/workspace/Dashboard-worker3/apps/dashboard",
+          "executed_commit": "6bb16db46b944e07e16f397deb7f554c3bb16d96",
+          "executed_tree_sha": "27c5fdf1d339a0258079bca615decdfdd03f8992",
+          "working_tree_note": "Flutter pub get --enforce-lockfile regenerated three tracked localization Dart files and three untracked Windows plugin registrant files before the first test; all tests used this same working-tree snapshot. No application source/test files were changed. Generated side effects were not committed."
+        }
+      ]
+    }
+  ],
+  "execution_environment": {
+    "flutter": "3.50.2 stable; revision 7ba05ddf9b7af365a5d690bd7c42718d74a17a75",
+    "dart": "3.14.2",
+    "flutter_archive_sha256": "7a625ddf6a3370342e36e9a8b81092150f02455457ba81a17286e1ad0fd71462",
+    "dependency_setup": "flutter pub get --enforce-lockfile succeeded; dependencies came from committed apps/dashboard/pubspec.lock",
+    "runtime_model": "RUNTIME_UNVERIFIED (agent was configured with gpt-6-luna, high)",
+    "branch": "codex/w08-r07-worker3",
+    "worker": "worker3",
+    "scope": "Only the 12 assigned historical selectors from dashboard_v1_contract_test.dart; one individual command per case; no reruns",
+    "retry_count": 0,
+    "application_code_changes": 0
+  }
+}
