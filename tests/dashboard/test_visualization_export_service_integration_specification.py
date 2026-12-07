@@ -16,10 +16,11 @@ from dashboard_api.dashboard.interactions import DashboardInteractionDenied
 from dashboard_api.dashboard.layout import DashboardLayout, DashboardRecord, DashboardTile
 from dashboard_api.dashboard.service import DashboardDenied
 from dashboard_api.dashboard.exports import DashboardExportFormat, DashboardExportRequest
-from dashboard_api.analytics.kpi import KpiFilter
+from dashboard_api.analytics.kpi import KpiCompatibilityPolicy, KpiDefinition, KpiFilter
 from dashboard_api.analytics.contracts import FilterOperator
 from dashboard_api.analytics.semantic import SemanticScalarType
 
+import test_w06_integration_specification as w06_fixture
 from test_w06_integration_specification import (
     NeverCancelled,
     SCOPE,
@@ -152,7 +153,21 @@ def test_interaction_service_denies_unbound_filter_before_query_dispatch():
     assert dispatcher.calls == []
 
 
-def test_kpi_visualization_rejects_dashboard_filter_instead_of_silently_dropping_it():
+def test_kpi_visualization_rejects_dashboard_filter_instead_of_silently_dropping_it(monkeypatch):
+    base_definition = w06_fixture.kpi_definition()
+    valid_total_definition = KpiDefinition.model_validate(
+        base_definition.model_dump(mode="python")
+        | {
+            "kpi_id": "kpi.total",
+            "version": 1,
+            "compatibility_policy": KpiCompatibilityPolicy.INITIAL,
+        }
+    )
+    monkeypatch.setattr(
+        w06_fixture,
+        "total_kpi_definition",
+        lambda: valid_total_definition,
+    )
     _, _, dispatcher, _, visualizations, _ = build_services()
     selected_filter = interaction_request().filters
 
