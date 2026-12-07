@@ -88,7 +88,7 @@ CASES = (
         "synthetic derived targets metric-a and metric-b form a proposed cycle through edges e-a and e-b",
         "validate or materialize the lineage graph",
         "cycle is reported as invalid with stable identifiers; no cyclic effective graph is published",
-        "cycle reporting is tenant-scoped and does not expose unrelated graph nodes",
+        "cycle reporting is scoped to the authorized tenant and does not expose unrelated graph nodes",
     ),
     LineageCase(
         "parallel-valid-edges-preserved",
