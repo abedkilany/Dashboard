@@ -171,6 +171,7 @@ def service(
     max_concurrent_per_tenant=2,
     max_concurrent_per_source=2,
     max_concurrent_total=16,
+    cancellation_grace_seconds=0.1,
 ):
     return BoundedAnalyticsQueryService(
         authorization=authorization or FakeAuthorization(),
@@ -179,6 +180,7 @@ def service(
         max_concurrent_per_tenant=max_concurrent_per_tenant,
         max_concurrent_per_source=max_concurrent_per_source,
         max_concurrent_total=max_concurrent_total,
+        cancellation_grace_seconds=cancellation_grace_seconds,
     )
 
 
