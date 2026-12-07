@@ -1,12 +1,12 @@
 # W08 — lead-only readiness checkpoint
 
-Checkpoint timestamp: `2026-12-07T19:03:06Z`.
+Checkpoint timestamp: `2026-12-07T19:03:44Z`.
 
 Manager status: awaiting lead review of individual validation; W08-R07 team stopped; W08-R08 lead corrections integrated. No active manager or workers.
 
-- Current integration head: `fab3bbd32c5ce20826e9fff929c9efaaf1e32f8d`.
+- Current integration head: `df59cb0f44efadb06cd0dfc4e5a0abbcf50fa98e`.
 - Current reviewed W08 progress: 25/100 mission points.
-- Product/test source candidate: `fab3bbd32c5ce20826e9fff929c9efaaf1e32f8d`; R08 scoped corrections integrated, NOT_RUN.
+- Product/test source candidate: `df59cb0f44efadb06cd0dfc4e5a0abbcf50fa98e`; R08 scoped corrections integrated, NOT_RUN.
 - Tracking issue #100; stacked PR #101 remains open, draft and unmerged. No product code was merged into `main`.
 - R04 exact case ledger: [W08-R04-CASE-TRIAGE.jsonl](W08-R04-CASE-TRIAGE.jsonl); engineering report: [W08-R04-ENGINEERING-REPORT.md](W08-R04-ENGINEERING-REPORT.md).
 - R04 triage covers 55 unique exact IDs: 54 historical FAIL/ERROR IDs (53 FAIL, 1 ERROR) plus one directly R03-affected Flutter selector without a historical failure record. All remain `NOT_RUN` at R04 head. W1 reviewed 13, W2 reviewed 38, W3 reviewed three Python historical failures and one directly affected Flutter selector. No R02 PASS was transferred or overwritten.
@@ -46,4 +46,4 @@ Owner activation was the exact-case instruction in [issue #100 comment 748984799
 
 ## W08-R08 lead corrections
 
-Lead review #100 comment 7492959150. PR #110 restores English-first generator configuration and generated locale order; initializes locale date symbols in standalone test; scopes heading finder and vertical scrolling to intended widgets and asserts exact dataset revision. Existing accessibility assertions unchanged. The 10 R07 initial FAILs and 10 zero-body retry errors remain historical evidence; no current candidate PASS claim. Pending explicit owner authorization for ten individual Flutter invocations on `fab3bbd32c5ce20826e9fff929c9efaaf1e32f8d`; no successful tests repeated, no new credit or main product merge. R07 remains stopped; deferred cases and collection blockers unchanged.
+Lead review #100 comment 7492959150. PR #110 restores English-first generator configuration and generated locale order; initializes locale date symbols in standalone test; scopes heading finder to the actual Orders by region table (not the Order trend chart) and vertical scrolling to intended widgets and asserts exact dataset revision. Existing accessibility assertions unchanged. The 10 R07 initial FAILs and 10 zero-body retry errors remain historical evidence; no current candidate PASS claim. Pending explicit owner authorization for ten individual Flutter invocations on `df59cb0f44efadb06cd0dfc4e5a0abbcf50fa98e`; no successful tests repeated, no new credit or main product merge. R07 remains stopped; deferred cases and collection blockers unchanged.
