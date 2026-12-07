@@ -76,11 +76,13 @@ void main() {
     expect(find.byType(DashboardKpiWidget), findsNWidgets(2));
     expect(find.byType(DashboardChartWidget), findsOneWidget);
     expect(find.byType(DashboardTableWidget), findsOneWidget);
+    await tester.scrollUntilVisible(find.textContaining('Missing'), 300);
+    expect(find.textContaining('Missing'), findsWidgets);
+    await tester.scrollUntilVisible(find.textContaining('Unavailable'), 300);
+    expect(find.textContaining('Unavailable'), findsWidgets);
     await tester.scrollUntilVisible(find.textContaining('dataset.sample'), 300);
     await tester.pumpAndSettle();
     expect(find.textContaining('dataset.sample'), findsOneWidget);
-    expect(find.textContaining('Missing'), findsWidgets);
-    expect(find.textContaining('Unavailable'), findsWidgets);
   });
 
   testWidgets('filter and export submit bounded selectors through the gateway', (tester) async {
