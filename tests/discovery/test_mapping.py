@@ -265,10 +265,11 @@ class MemoryMappingRepository:
         keys = [(row.tenant_id, row.mapping_id) for row in revisions]
         if len(keys) != len(set(keys)) or any(key in self.rows for key in keys):
             return None
-        for row, event in zip(revisions, events, strict=True):
-            self.rows[(row.tenant_id, row.mapping_id)] = [row]
-            self.states[(row.tenant_id, row.mapping_id)] = row.initial_state
-            self.events.append(event)
+        if revisions:
+            for row, event in zip(revisions, events, strict=True):
+                self.rows[(row.tenant_id, row.mapping_id)] = [row]
+                self.states[(row.tenant_id, row.mapping_id)] = row.initial_state
+                self.events.append(event)
         self.events.extend(events[len(revisions):])
         self.receipts[receipt_key] = MappingCreateReceipt(
             tenant_id=tenant_id,
@@ -1309,9 +1310,13 @@ def test_repository_conflict_or_storage_failure_cannot_partially_decide():
     repository.force_conflict = False
     repository.fail_mutation = True
     with pytest.raises(MappingServiceError) as create_failure:
-        create_manual(service, target_id="synthetic.metric.new")
+        create_manual(
+            service,
+            target_id=TARGET_B,
+            request_id="synthetic-storage-failure-request-2",
+        )
     assert create_failure.value.code is MappingErrorCode.CONFLICT
-    assert not any(row.target_id == "synthetic.metric.new" for rows in repository.rows.values() for row in rows)
+    assert not any(row.target_id == TARGET_B for rows in repository.rows.values() for row in rows)
 
 
 def test_invalid_provider_candidates_fail_as_a_batch_without_partial_records():
