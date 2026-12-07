@@ -756,3 +756,28 @@ def test_forged_operation_limits_fail_closed_before_authorization():
         assert executor.requests == []
 
     asyncio.run(scenario())
+
+
+def test_malformed_cancellation_signal_fails_closed_before_authorization():
+    class MalformedSignal:
+        def is_set(self):
+            return 1
+
+    executor = FakeExecutor(page(rows=(row("row-1"),)))
+    authorization = FakeAuthorization()
+    query_service = service(executor, authorization=authorization)
+
+    async def scenario():
+        with pytest.raises(ContractViolation) as raised:
+            await query_service.execute_page(
+                scope=TENANT_A,
+                request=request(),
+                control=AnalyticsOperationControl(
+                    limits=limits(), cancellation=MalformedSignal()
+                ),
+            )
+        assert raised.value.code is ContractViolationCode.REQUEST_LIMIT
+        assert authorization.calls == []
+        assert executor.requests == []
+
+    asyncio.run(scenario())
