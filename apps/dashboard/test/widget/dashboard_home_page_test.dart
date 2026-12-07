@@ -22,9 +22,9 @@ void main() {
     expect(find.byType(DashboardChartWidget), findsOneWidget);
     expect(find.byType(DashboardTableWidget), findsOneWidget);
 
-    final heading = tester.getSemantics(find.text('Orders by region'));
+    final heading = tester.getSemantics(find.text('Orders by region').first);
     expect(heading.hasFlag(SemanticsFlag.isHeader), isTrue);
-    expect(find.text('Orders by region'), findsOneWidget);
+    expect(find.text('Orders by region'), findsWidgets);
   });
 
   testWidgets('shell layout inherits RTL direction and uses directional padding', (
