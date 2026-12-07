@@ -257,12 +257,23 @@ def test_secret_rotation_updates_only_reference_and_audit_excludes_reference() -
 
 
 def test_stale_revision_conflict_does_not_append_audit_event() -> None:
-    store, _, lifecycle = make_lifecycle()
+    class StaleReadStore(MemorySourceStore):
+        stale_snapshot: SourceConfiguration | None = None
+
+        async def get(self, *, tenant_id: UUID, source_id: str) -> SourceConfiguration | None:
+            if self.stale_snapshot is not None:
+                snapshot, self.stale_snapshot = self.stale_snapshot, None
+                return snapshot
+            return await super().get(tenant_id=tenant_id, source_id=source_id)
+
+    store = StaleReadStore()
+    _, _, lifecycle = make_lifecycle(store)
     created = run(lifecycle.create(scope=scope(), identity=identity()))
     stored = store.configurations[(TENANT_A, "synthetic-source")]
     store.configurations[(TENANT_A, "synthetic-source")] = SourceConfiguration(
         tenant_id=TENANT_A, identity=stored.identity, revision=created.revision + 1
     )
+    store.stale_snapshot = created
     event_count = len(store.events)
 
     with pytest.raises(SourceRevisionConflict):

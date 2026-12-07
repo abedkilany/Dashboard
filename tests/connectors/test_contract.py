@@ -1,6 +1,7 @@
 """Connector contract behavior coverage; authored only, execution NOT_RUN."""
 
 import asyncio
+from contextlib import ExitStack
 from uuid import UUID
 
 import pytest
@@ -44,6 +45,18 @@ def test_contract_version_rejects_unknown_or_malformed_versions(version: str) ->
         ConnectorErrorCode.INVALID_REQUEST,
         ConnectorErrorCode.UNSUPPORTED_CAPABILITY,
     }
+
+
+def test_connector_error_propagates_through_context_manager_without_traceback_failure() -> None:
+    error = ConnectorError(ConnectorErrorCode.RESULT_LIMIT_EXCEEDED)
+
+    with pytest.raises(ConnectorError) as failure:
+        with ExitStack() as stack:
+            stack.callback(lambda: None)
+            raise error
+
+    assert failure.value is error
+    assert failure.value.code is ConnectorErrorCode.RESULT_LIMIT_EXCEEDED
 
 
 def test_source_identity_keeps_credentials_as_opaque_secret_reference() -> None:

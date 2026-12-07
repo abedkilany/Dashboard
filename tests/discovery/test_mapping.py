@@ -78,7 +78,7 @@ class FakeCatalog:
 
 class FakeTargets:
     def __init__(self, allowed=None):
-        self.allowed = set(allowed or {TARGET_A, TARGET_B})
+        self.allowed = set({TARGET_A, TARGET_B} if allowed is None else allowed)
         self.calls = []
 
     async def is_target_authorized(self, *, scope, target_id):
@@ -265,10 +265,11 @@ class MemoryMappingRepository:
         keys = [(row.tenant_id, row.mapping_id) for row in revisions]
         if len(keys) != len(set(keys)) or any(key in self.rows for key in keys):
             return None
-        for row, event in zip(revisions, events, strict=True):
-            self.rows[(row.tenant_id, row.mapping_id)] = [row]
-            self.states[(row.tenant_id, row.mapping_id)] = row.initial_state
-            self.events.append(event)
+        if revisions:
+            for row, event in zip(revisions, events, strict=True):
+                self.rows[(row.tenant_id, row.mapping_id)] = [row]
+                self.states[(row.tenant_id, row.mapping_id)] = row.initial_state
+                self.events.append(event)
         self.events.extend(events[len(revisions):])
         self.receipts[receipt_key] = MappingCreateReceipt(
             tenant_id=tenant_id,
@@ -596,10 +597,11 @@ def test_malformed_create_lease_fails_closed():
                 reservation = await super().reserve_create_request(**kwargs)
                 return replace(reservation, lease_expires_at=expiry)
 
-        service, _, _, _, _ = make_service(repository=MalformedLeaseRepository())
+        service, _, _, repository, _ = make_service(repository=MalformedLeaseRepository())
         with pytest.raises(MappingServiceError) as failure:
             create_manual(service)
         assert failure.value.code is MappingErrorCode.PERSISTENCE_FAILED
+        assert not repository.reservations
 
 
 
@@ -1242,7 +1244,7 @@ def test_tenant_qualified_list_and_history_never_expose_foreign_rows():
     history_a = run(service.history(scope=scope(), mapping_id=mapping_a.mapping_id))
     assert {row.revision.tenant_id for row in listed_a} == {TENANT_A}
     assert {row.revision.mapping_id for row in listed_a} == {mapping_a.mapping_id}
-    assert tuple(row.revision for row in history_a) == (mapping_a, child_a)
+    assert history_a == (mapping_a, child_a)
     assert repository.rows[(TENANT_B, mapping_b.mapping_id)] == [mapping_b]
 
     with pytest.raises(MappingServiceError) as foreign_history:
@@ -1260,7 +1262,9 @@ def test_rejection_reason_is_code_only_and_raw_text_is_rejected():
     assert decision.reason_code == "semantic_mismatch"
     assert repository.events[-1].reason_code == "semantic_mismatch"
 
-    another = create_manual(service, target_id=TARGET_B)
+    another = create_manual(
+        service, target_id=TARGET_B, request_id="synthetic-rejection-reason-request-2"
+    )
     with pytest.raises(MappingServiceError) as failure:
         decide(
             service, another, action=MappingAction.REJECT,
@@ -1307,9 +1311,13 @@ def test_repository_conflict_or_storage_failure_cannot_partially_decide():
     repository.force_conflict = False
     repository.fail_mutation = True
     with pytest.raises(MappingServiceError) as create_failure:
-        create_manual(service, target_id="synthetic.metric.new")
+        create_manual(
+            service,
+            target_id=TARGET_B,
+            request_id="synthetic-storage-failure-request-2",
+        )
     assert create_failure.value.code is MappingErrorCode.CONFLICT
-    assert not any(row.target_id == "synthetic.metric.new" for rows in repository.rows.values() for row in rows)
+    assert not any(row.target_id == TARGET_B for rows in repository.rows.values() for row in rows)
 
 
 def test_invalid_provider_candidates_fail_as_a_batch_without_partial_records():
