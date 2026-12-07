@@ -76,6 +76,8 @@ void main() {
     expect(find.byType(DashboardKpiWidget), findsNWidgets(2));
     expect(find.byType(DashboardChartWidget), findsOneWidget);
     expect(find.byType(DashboardTableWidget), findsOneWidget);
+    await tester.scrollUntilVisible(find.textContaining('dataset.sample'), 300);
+    await tester.pumpAndSettle();
     expect(find.textContaining('dataset.sample'), findsOneWidget);
     expect(find.textContaining('Missing'), findsWidgets);
     expect(find.textContaining('Unavailable'), findsWidgets);
