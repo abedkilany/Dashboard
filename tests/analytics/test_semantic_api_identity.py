@@ -166,7 +166,12 @@ def test_model_read_rejects_wrong_or_malformed_provider_identity(provider_value)
 
 @pytest.mark.parametrize(
     "provider_value",
-    [kpi("kpi.other", 3), kpi("kpi.revenue", 2), kpi().model_copy(update={"version": True}), object()],
+    [
+        kpi(kpi_id="kpi.other", version=3),
+        kpi(kpi_id="kpi.revenue", version=2),
+        kpi().model_copy(update={"version": True}),
+        object(),
+    ],
 )
 def test_kpi_read_rejects_wrong_id_version_or_malformed_provider(provider_value) -> None:
     operations = Operations()
@@ -233,7 +238,12 @@ def test_kpi_definition_requires_pinned_model_context_and_exact_saved_identity()
 
 @pytest.mark.parametrize(
     "provider_value",
-    [kpi("kpi.other", 3), kpi("kpi.revenue", 2), kpi().model_copy(update={"version": True}), object()],
+    [
+        kpi(kpi_id="kpi.other", version=3),
+        kpi(kpi_id="kpi.revenue", version=2),
+        kpi().model_copy(update={"version": True}),
+        object(),
+    ],
 )
 def test_kpi_definition_rejects_provider_response_for_another_revision(provider_value) -> None:
     operations = Operations()
