@@ -2,11 +2,11 @@
 
 Checkpoint timestamp: `2026-12-07T21:01:43Z`.
 
-Manager status: awaiting lead review of final individual validation; W08-R07 team stopped; R09 chart correction integrated. No active manager or workers.
+Manager status: awaiting lead review of readiness gates; W08-R07 team stopped; R09 individual validation passed. No active manager or workers.
 
 - Current integration head: `c5780c204a354654206246968616f26746867bb4`.
 - Current reviewed W08 progress: 25/100 mission points.
-- Product/test source candidate: `c5780c204a354654206246968616f26746867bb4`; R09 chart correction NOT_RUN.
+- Product/test source candidate: `c5780c204a354654206246968616f26746867bb4`; R09 chart correction individually verified PASS.
 - Tracking issue #100; stacked PR #101 remains open, draft and unmerged. No product code was merged into `main`.
 - R04 exact case ledger: [W08-R04-CASE-TRIAGE.jsonl](W08-R04-CASE-TRIAGE.jsonl); engineering report: [W08-R04-ENGINEERING-REPORT.md](W08-R04-ENGINEERING-REPORT.md).
 - R04 triage covers 55 unique exact IDs: 54 historical FAIL/ERROR IDs (53 FAIL, 1 ERROR) plus one directly R03-affected Flutter selector without a historical failure record. All remain `NOT_RUN` at R04 head. W1 reviewed 13, W2 reviewed 38, W3 reviewed three Python historical failures and one directly affected Flutter selector. No R02 PASS was transferred or overwritten.
@@ -50,4 +50,8 @@ Lead review #100 comment 7492959150. PR #110 restores English-first generator co
 
 ## W08-R08 validation / R09 correction
 
-Authorized R08 run https://github.com/abedkilany/Dashboard/actions/runs/47904578695 completed all ten independent jobs on `df59cb0f44efadb06cd0dfc4e5a0abbcf50fa98e`: nine PASS, case-04 FAIL. Failed log explicitly shows chart category and value text merged with other text into one semantic label instead of separate labels. PR #112 wraps chart point category and value in separate Semantics containers, retaining all original assertions and no change to focus or live status. Corrected source `c5780c204a354654206246968616f26746867bb4` awaits the single authorized R09 manual check. No other tests rerun, no PASS transfer or acceptance credit. Environment-deferred cases and unknown collection modules remain open.
+Authorized R08 run https://github.com/abedkilany/Dashboard/actions/runs/47904578695 completed all ten independent jobs on `df59cb0f44efadb06cd0dfc4e5a0abbcf50fa98e`: nine PASS, case-04 FAIL. Failed log explicitly shows chart category and value text merged with other text into one semantic label instead of separate labels. PR #112 wraps chart point category and value in separate Semantics containers, retaining all original assertions and no change to focus or live status. Corrected source `c5780c204a354654206246968616f26746867bb4` passed the single authorized R09 manual check. No other tests rerun, no PASS transfer or acceptance credit. Environment-deferred cases and unknown collection modules remain open.
+
+## W08-R09 validation complete
+
+GitHub Actions run https://github.com/abedkilany/Dashboard/actions/runs/47918428386, job 146974586238, verified exact checkout `c5780c204a354654206246968616f26746867bb4` and exactly one passing body: RTL directionality is inherited without hiding chart details. R07/R08/R09 cumulative historical Flutter dispositions now 46/46 have a passing result on their recorded revisions; all ten R07 residuals have a subsequent PASS. Across the historical 115 FAIL/ERROR inventory the targeted remediation has passing evidence or restored reporting equivalents; do not equate this with an all-green final snapshot. The 23 deferred cases and nine unknown collection modules remain open, as do Windows packaging and final acceptance gates. No successful tests repeated, no scope or acceptance credit. No product main merge.
