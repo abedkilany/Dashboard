@@ -1,0 +1,3 @@
+00:00 +0: loading /workspace/Dashboard-worker1/apps/dashboard/test/dashboard_app_configuration_regression_test.dart
+00:00 +0: unconfigured startup fails closed and localizes unavailable state in Arabic RTL
+00:03 +1: All tests passed!

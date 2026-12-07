@@ -1,0 +1,32 @@
+00:00 +0: loading /workspace/Dashboard-worker1/apps/dashboard/test/widget/dashboard_accessibility_test.dart
+00:00 +0: KPI visualization is keyboard focusable and exposes localized status
+══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+The following TestFailure was thrown running a test:
+Expected: 'KPI: Revenue'
+  Actual: ''
+   Which: is different. Both strings start the same, but the actual value is missing the following
+trailing characters: KPI: Reven ...
+
+When the exception was thrown, this was the stack:
+#4      main.<anonymous closure> (file:///workspace/Dashboard-worker1/apps/dashboard/test/widget/dashboard_accessibility_test.dart:53:7)
+<asynchronous suspension>
+#5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+<asynchronous suspension>
+#6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+<asynchronous suspension>
+<asynchronous suspension>
+(elided one frame from package:stack_trace)
+
+This was caught by the test expectation on the following line:
+  file:///workspace/Dashboard-worker1/apps/dashboard/test/widget/dashboard_accessibility_test.dart line 53
+The test description was:
+  KPI visualization is keyboard focusable and exposes localized status
+════════════════════════════════════════════════════════════════════════════════════════════════════
+00:01 +0 -1: KPI visualization is keyboard focusable and exposes localized status [E]
+  Test failed. See exception logs above.
+  The test description was: KPI visualization is keyboard focusable and exposes localized status
+  
+00:01 +0 -1: Some tests failed.
+
+Failing tests:
+  /workspace/Dashboard-worker1/apps/dashboard/test/widget/dashboard_accessibility_test.dart: KPI visualization is keyboard focusable and exposes localized status

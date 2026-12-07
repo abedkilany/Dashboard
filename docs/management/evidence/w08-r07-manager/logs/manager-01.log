@@ -1,0 +1,29 @@
+00:00 +0: loading /workspace/work/w08-r07/checkout/apps/dashboard/test/widget/dashboard_home_page_test.dart
+00:00 +0: app shell renders the integrated product dashboard
+══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+The following StateError was thrown running a test:
+Bad state: Finder returned more than one element.
+
+When the exception was thrown, this was the stack:
+#0      SemanticsController.find (package:flutter_test/src/controller.dart:102:7)
+#1      WidgetController.getSemantics (package:flutter_test/src/controller.dart:2363:79)
+#2      main.<anonymous closure> (file:///workspace/work/w08-r07/checkout/apps/dashboard/test/widget/dashboard_home_page_test.dart:25:28)
+<asynchronous suspension>
+#3      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+<asynchronous suspension>
+#4      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+<asynchronous suspension>
+<asynchronous suspension>
+(elided one frame from package:stack_trace)
+
+The test description was:
+  app shell renders the integrated product dashboard
+════════════════════════════════════════════════════════════════════════════════════════════════════
+00:03 +0 -1: app shell renders the integrated product dashboard [E]
+  Test failed. See exception logs above.
+  The test description was: app shell renders the integrated product dashboard
+  
+00:03 +0 -1: Some tests failed.
+
+Failing tests:
+  /workspace/work/w08-r07/checkout/apps/dashboard/test/widget/dashboard_home_page_test.dart: app shell renders the integrated product dashboard
