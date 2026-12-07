@@ -1,12 +1,12 @@
 # W08 — lead-only readiness checkpoint
 
-Checkpoint timestamp: `2026-12-07T21:01:43Z`.
+Checkpoint timestamp: `2026-12-07T21:10:48Z`.
 
-Manager status: awaiting lead review of readiness gates; W08-R07 team stopped; R09 individual validation passed. No active manager or workers.
+Manager status: awaiting lead review of remaining backend checks; R10 async test runner correction delivered. No active manager or workers.
 
-- Current integration head: `c5780c204a354654206246968616f26746867bb4`.
+- Current integration head: `3e10f1585f031f9244e940c53840f38fac3409d3`.
 - Current reviewed W08 progress: 25/100 mission points.
-- Product/test source candidate: `c5780c204a354654206246968616f26746867bb4`; R09 chart correction individually verified PASS.
+- Product/test source candidate: `3e10f1585f031f9244e940c53840f38fac3409d3`; R10 eight async runner corrections NOT_RUN.
 - Tracking issue #100; stacked PR #101 remains open, draft and unmerged. No product code was merged into `main`.
 - R04 exact case ledger: [W08-R04-CASE-TRIAGE.jsonl](W08-R04-CASE-TRIAGE.jsonl); engineering report: [W08-R04-ENGINEERING-REPORT.md](W08-R04-ENGINEERING-REPORT.md).
 - R04 triage covers 55 unique exact IDs: 54 historical FAIL/ERROR IDs (53 FAIL, 1 ERROR) plus one directly R03-affected Flutter selector without a historical failure record. All remain `NOT_RUN` at R04 head. W1 reviewed 13, W2 reviewed 38, W3 reviewed three Python historical failures and one directly affected Flutter selector. No R02 PASS was transferred or overwritten.
@@ -55,3 +55,7 @@ Authorized R08 run https://github.com/abedkilany/Dashboard/actions/runs/47904578
 ## W08-R09 validation complete
 
 GitHub Actions run https://github.com/abedkilany/Dashboard/actions/runs/47918428386, job 146974586238, verified exact checkout `c5780c204a354654206246968616f26746867bb4` and exactly one passing body: RTL directionality is inherited without hiding chart details. R07/R08/R09 cumulative historical Flutter dispositions now 46/46 have a passing result on their recorded revisions; all ten R07 residuals have a subsequent PASS. Across the historical 115 FAIL/ERROR inventory the targeted remediation has passing evidence or restored reporting equivalents; do not equate this with an all-green final snapshot. The 23 deferred cases and nine unknown collection modules remain open, as do Windows packaging and final acceptance gates. No successful tests repeated, no scope or acceptance credit. No product main merge.
+
+## W08-R10 async test runner correction
+
+PR #114 removes the missing pytest-asyncio dependency from exactly eight deferred cases (six in tests/dashboard/test_interactions.py, two in tests/dashboard/test_interaction_result_validation.py) by wrapping the complete original asynchronous bodies in synchronous tests using asyncio.run(scenario()), consistent with existing analytics tests. Exact node IDs, all await operations and assertions preserved. Only two test files changed; no product or lockfile change. Source candidate `3e10f1585f031f9244e940c53840f38fac3409d3`; NOT_RUN until separately owner-authorized individual execution. Eight cases now source-ready rather than requiring plugin provisioning; 15 infrastructure cases still deferred. Nine historical collection modules need verified enumeration; estimated case counts are not executed evidence. No new progress/acceptance credit, suite run or product main merge.
