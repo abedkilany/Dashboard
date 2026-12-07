@@ -86,7 +86,7 @@ class DashboardLocaleFormatters {
     // The pinned intl data ships Arabic number and date symbols for ar_EG,
     // but not the language-only `ar` tag. Keep Arabic formatting localized
     // instead of silently falling back to English symbols.
-    if (locale.languageCode == 'ar' && locale.countryCode.isEmpty) {
+    if (locale.languageCode == 'ar' && (locale.countryCode?.isEmpty ?? true)) {
       return 'ar_EG';
     }
     return languageTag;
