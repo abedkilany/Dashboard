@@ -76,13 +76,25 @@ void main() {
     expect(find.byType(DashboardKpiWidget), findsNWidgets(2));
     expect(find.byType(DashboardChartWidget), findsOneWidget);
     expect(find.byType(DashboardTableWidget), findsOneWidget);
-    await tester.scrollUntilVisible(find.textContaining('Missing').first, 300);
-    expect(find.textContaining('Missing'), findsWidgets);
-    await tester.scrollUntilVisible(find.textContaining('Unavailable').first, 300);
-    expect(find.textContaining('Unavailable'), findsWidgets);
-    await tester.scrollUntilVisible(find.textContaining('dataset.sample').first, 300);
+    final verticalScroll = find.descendant(
+      of: find.byType(ListView),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Scrollable &&
+            widget.axisDirection == AxisDirection.down,
+      ),
+    );
+    expect(verticalScroll, findsOneWidget);
+    final table = find.byType(DashboardTableWidget);
+    final missing = find.descendant(of: table, matching: find.text('Missing'));
+    final unavailable = find.descendant(of: table, matching: find.text('Unavailable'));
+    await tester.scrollUntilVisible(missing.first, 200, scrollable: verticalScroll);
+    expect(missing, findsWidgets);
+    await tester.scrollUntilVisible(unavailable.first, 200, scrollable: verticalScroll);
+    expect(unavailable, findsWidgets);
+    final dataset = find.text('dataset.sample@4');
+    await tester.scrollUntilVisible(dataset, 200, scrollable: verticalScroll);
     await tester.pumpAndSettle();
-    expect(find.textContaining('dataset.sample'), findsOneWidget);
+    expect(dataset, findsOneWidget);
   });
 
   testWidgets('filter and export submit bounded selectors through the gateway', (tester) async {
