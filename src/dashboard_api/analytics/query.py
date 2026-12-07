@@ -278,7 +278,10 @@ class BoundedAnalyticsQueryService:
         control: AnalyticsOperationControl,
     ) -> AnalyticsQueryPage:
         started_at = time.monotonic()
+        if type(control) is not AnalyticsOperationControl:
+            raise ContractViolation(ContractViolationCode.REQUEST_LIMIT)
         validated_limits = _validated_limits(control.limits)
+        _validate_cancellation_signal(control.cancellation)
         validated_request = _validated_request(request)
         if not isinstance(scope, TenantScope):
             raise AuthorizationDenied("analytics access denied")
@@ -604,6 +607,16 @@ def _validated_limits(limits: AnalyticsOperationLimits) -> AnalyticsOperationLim
             raise ValueError
         return AnalyticsOperationLimits.model_validate(limits.model_dump(), strict=True)
     except (TypeError, ValueError, ValidationError):
+        raise ContractViolation(ContractViolationCode.REQUEST_LIMIT) from None
+
+
+def _validate_cancellation_signal(signal) -> None:
+    """Reject malformed cancellation ports before reserving capacity or I/O."""
+    try:
+        is_set = getattr(signal, "is_set", None)
+        if not callable(is_set) or type(is_set()) is not bool:
+            raise ValueError
+    except Exception:
         raise ContractViolation(ContractViolationCode.REQUEST_LIMIT) from None
 
 

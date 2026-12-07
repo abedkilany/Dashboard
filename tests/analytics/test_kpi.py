@@ -80,6 +80,15 @@ def test_typed_filters_accept_well_typed_values_and_null_predicates() -> None:
         value_type=SemanticScalarType.DATETIME,
         operator=FilterOperator.IS_NULL,
     ).value is None
+    exact_decimal = Decimal("1234567890.1234567890123456789")
+    decimal_filter = KpiFilter(
+        dimension_id="dimension.amount",
+        value_type=SemanticScalarType.DECIMAL,
+        operator=FilterOperator.EQ,
+        value=exact_decimal,
+    )
+    assert type(decimal_filter.value) is Decimal
+    assert decimal_filter.value.as_tuple() == exact_decimal.as_tuple()
 
 
 @pytest.mark.parametrize(
@@ -90,6 +99,8 @@ def test_typed_filters_accept_well_typed_values_and_null_predicates() -> None:
         (SemanticScalarType.INTEGER, FilterOperator.EQ, True),
         (SemanticScalarType.DATE, FilterOperator.EQ, datetime(2026, 1, 1)),
         (SemanticScalarType.DATETIME, FilterOperator.EQ, datetime(2026, 1, 1)),
+        (SemanticScalarType.DECIMAL, FilterOperator.EQ, 0.1),
+        (SemanticScalarType.DECIMAL, FilterOperator.EQ, 1),
         (SemanticScalarType.TEXT, FilterOperator.IN, ()),
         (SemanticScalarType.TEXT, FilterOperator.IS_NULL, "unexpected"),
         (SemanticScalarType.TEXT, FilterOperator.EQ, ("multiple", "values")),

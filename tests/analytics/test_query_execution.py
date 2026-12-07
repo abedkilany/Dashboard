@@ -171,6 +171,7 @@ def service(
     max_concurrent_per_tenant=2,
     max_concurrent_per_source=2,
     max_concurrent_total=16,
+    cancellation_grace_seconds=0.1,
 ):
     return BoundedAnalyticsQueryService(
         authorization=authorization or FakeAuthorization(),
@@ -179,6 +180,7 @@ def service(
         max_concurrent_per_tenant=max_concurrent_per_tenant,
         max_concurrent_per_source=max_concurrent_per_source,
         max_concurrent_total=max_concurrent_total,
+        cancellation_grace_seconds=cancellation_grace_seconds,
     )
 
 
@@ -750,6 +752,31 @@ def test_forged_operation_limits_fail_closed_before_authorization():
                 scope=TENANT_A,
                 request=request(),
                 control=AnalyticsOperationControl(limits=forged, cancellation=asyncio.Event()),
+            )
+        assert raised.value.code is ContractViolationCode.REQUEST_LIMIT
+        assert authorization.calls == []
+        assert executor.requests == []
+
+    asyncio.run(scenario())
+
+
+def test_malformed_cancellation_signal_fails_closed_before_authorization():
+    class MalformedSignal:
+        def is_set(self):
+            return 1
+
+    executor = FakeExecutor(page(rows=(row("row-1"),)))
+    authorization = FakeAuthorization()
+    query_service = service(executor, authorization=authorization)
+
+    async def scenario():
+        with pytest.raises(ContractViolation) as raised:
+            await query_service.execute_page(
+                scope=TENANT_A,
+                request=request(),
+                control=AnalyticsOperationControl(
+                    limits=limits(), cancellation=MalformedSignal()
+                ),
             )
         assert raised.value.code is ContractViolationCode.REQUEST_LIMIT
         assert authorization.calls == []
