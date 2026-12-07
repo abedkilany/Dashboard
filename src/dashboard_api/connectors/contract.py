@@ -145,7 +145,7 @@ _RETRYABLE_FAILURES = {
 }
 
 
-@dataclass(frozen=True)
+@dataclass
 class ConnectorError(Exception):
     """Safe, stable error classification; diagnostics never belong in public details."""
 
