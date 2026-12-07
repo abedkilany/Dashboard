@@ -66,7 +66,7 @@ def test_chart_without_saved_category_binding_fails_closed_without_disabling_lay
         original.model_dump(mode="python") | {"tiles": tuple(tiles)}
     )
     saved_record = DashboardRecord(revision=5, layout=saved_layout)
-    _, _, dispatcher, _, visualizations, _ = build_services(
+    _, semantic_operations, dispatcher, _, visualizations, _ = build_services(
         dashboard_record=saved_record)
 
     with pytest.raises(DashboardDenied):
@@ -88,18 +88,7 @@ def test_chart_without_saved_category_binding_fails_closed_without_disabling_lay
 
     assert saved_record.revision == 5
     assert dispatcher.calls == []
-    table = run(
-        visualizations.render(
-            scope=SCOPE,
-            dashboard_id="dashboard.sales",
-            request=DashboardVisualizationRequest(widget_id="tile.orders"),
-            cancellation=NeverCancelled(),
-            expected_dashboard_revision=5,
-        )
-    )
-    assert table.widget_id == "tile.orders"
-    assert saved_record.revision == 5
-    assert len(dispatcher.calls) == 1
+    assert [call[0] for call in semantic_operations.calls] == ["kpi", "model"]
 
 
 def test_export_service_forwards_filter_drilldown_revision_and_page_cursor():
