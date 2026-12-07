@@ -399,12 +399,15 @@ class QueryAuthorization:
 
 
 class ExportPolicy:
+    def __init__(self, *, allowed_field_ids=("dashboard_value",)):
+        self.allowed_field_ids = allowed_field_ids
+
     async def authorize_export(self, *, scope, dashboard_id):
         assert scope == SCOPE
         assert dashboard_id == "dashboard.sales"
         return DashboardExportGrant(
             dashboard_id=dashboard_id,
-            allowed_field_ids=("dashboard_value",),
+            allowed_field_ids=self.allowed_field_ids,
             allowed_metadata=frozenset(
                 {
                     "dashboard_revision",
@@ -431,6 +434,7 @@ def build_services(
     interaction_limits=None,
     kpi_result=None,
     dashboard_record=None,
+    export_allowed_field_ids=("dashboard_value",),
 ):
     dashboard_authorization = DashboardAuthorization(dashboard_allowed)
     dashboard_service = DashboardService(
@@ -461,7 +465,7 @@ def build_services(
     )
     export_service = DashboardExportService(
         dashboards=dashboard_service,
-        policy=ExportPolicy(),
+        policy=ExportPolicy(allowed_field_ids=export_allowed_field_ids),
         visualizations=visualization_service,
     )
     return (
@@ -700,7 +704,9 @@ def test_tenant_and_revision_denials_and_lowered_page_bounds_prevent_dispatch():
         )
     assert bounded_dispatcher.calls == []
 
-    _, _, _, _, export_visualizations, exports = build_services()
+    _, _, _, _, export_visualizations, exports = build_services(
+        export_allowed_field_ids=()
+    )
     with pytest.raises(DashboardExportDenied):
         run(
             exports.export_table(
