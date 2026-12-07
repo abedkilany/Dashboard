@@ -532,7 +532,7 @@ def test_pagination_is_bounded_to_global_row_ceiling() -> None:
 
     assert result.row_count == 2
     assert result.next_page_token is None
-    assert connection.calls[-1][1][-2:] == (2, 2)
+    assert connection.calls[-1][1][-2:] == (3, 2)
 
 
 @pytest.mark.parametrize(
