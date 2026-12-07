@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsFlag;
+
 import 'package:dashboard/widgets/dashboard_accessibility.dart';
 import 'package:dashboard/widgets/dashboard_visualizations.dart';
 import 'package:flutter/material.dart';

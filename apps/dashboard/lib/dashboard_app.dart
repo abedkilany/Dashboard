@@ -46,7 +46,7 @@ class DashboardGatewayConfiguration {
       throw StateError('A server-backed gateway and session policy are required.');
     }
     if (configured is! DashboardSessionBoundGateway ||
-        !identical(configured.sessionPolicy, policy)) {
+        !identical((configured as DashboardSessionBoundGateway).sessionPolicy, policy)) {
       throw StateError('The gateway is not bound to the configured session policy.');
     }
     return configured;
@@ -73,7 +73,7 @@ class DashboardApp extends StatelessWidget {
           key: key,
         );
 
-  const DashboardApp.serverBacked({
+  DashboardApp.serverBacked({
     required DashboardScreenGateway gateway,
     required DashboardSessionPolicy sessionPolicy,
     required String dashboardId,

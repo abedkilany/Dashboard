@@ -273,7 +273,7 @@ class DashboardScreenSnapshot {
     required List<DashboardKpiWidgetData> kpis,
     List<DashboardChartWidgetData> charts = const [],
     List<DashboardTableWidgetData> tables = const [],
-    required this.exportProvenance,
+    required DashboardExportProvenance? exportProvenance,
     List<DashboardFilterSelection> filters = const [],
     List<String> drilldown = const [],
     List<String>? tableDrilldown,
@@ -283,7 +283,8 @@ class DashboardScreenSnapshot {
     this.filterValueType,
     this.filterLabelKey,
     List<DashboardScreenProvenance> sourceProvenance = const [],
-  })  : kpis = List.unmodifiable(kpis),
+  })  : exportProvenance = exportProvenance,
+        kpis = List.unmodifiable(kpis),
         charts = List.unmodifiable(charts),
         tables = List.unmodifiable(tables),
         filters = List.unmodifiable(filters),
@@ -561,7 +562,7 @@ class SyntheticDashboardScreenGateway
           ),
         DashboardTableRow(
           rowId: 'row.sample-missing',
-          cells: const [
+          cells: [
             DashboardVisualizationCell(state: VisualizationValueState.missing),
             DashboardVisualizationCell(state: VisualizationValueState.unavailable),
           ],
@@ -737,7 +738,7 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
                             tile,
                             snapshot,
                             resolveMessage,
-                            _formatScalar(formatters, resolver),
+                            _formatScalar(formatters, resolveMessage),
                           ),
                         ),
                     ],

@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsFlag;
+
 import 'package:dashboard/dashboard_app.dart';
 import 'package:dashboard/l10n/generated/app_localizations.dart';
 import 'package:dashboard/screens/dashboard_home_page.dart';

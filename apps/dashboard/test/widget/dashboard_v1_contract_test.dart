@@ -710,8 +710,8 @@ class _DashboardTransport implements DashboardV1Transport {
     this.visualizationStatus,
     this.binaryStatus = 200,
     this.layoutRecord = _layoutRecord,
-    this.visualizationRecords = _visualizations,
-  });
+    Map<String, Map<String, Object?>>? visualizationRecords,
+  }) : visualizationRecords = visualizationRecords ?? _visualizations;
 
   final int getStatus;
   final int? visualizationStatus;
