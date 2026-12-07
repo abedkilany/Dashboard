@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 from datetime import date, datetime
 from decimal import Decimal
@@ -152,9 +151,7 @@ class KpiFilter(_FrozenModel):
             valid = all(type(item) is int for item in values)
         elif self.value_type is SemanticScalarType.DECIMAL:
             valid = all(
-                type(item) in {int, float, Decimal}
-                and (not isinstance(item, float) or math.isfinite(item))
-                and (not isinstance(item, Decimal) or item.is_finite())
+                type(item) is Decimal and item.is_finite()
                 for item in values
             )
         else:
