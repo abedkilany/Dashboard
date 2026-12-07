@@ -73,6 +73,43 @@ void main() {
     );
   });
 
+  test('v1 layout mapping rejects placements outside the shared grid bounds', () {
+    final rowPastLimit = _tile('tile.orders-table', 'table', 0)
+      ..['placement'] = {
+        'column': 0,
+        'row': 9999,
+        'column_span': 1,
+        'row_span': 2,
+      };
+    final wideColumn = _tile('tile.orders-table', 'table', 0)
+      ..['placement'] = {
+        'column': 0,
+        'row': 0,
+        'column_span': 25,
+        'row_span': 1,
+      };
+
+    expect(
+      () => DashboardV1LayoutRecord.fromJson(_layoutFor([rowPastLimit])),
+      throwsArgumentError,
+    );
+    expect(
+      () => DashboardV1LayoutRecord.fromJson(_layoutFor([wideColumn])),
+      throwsArgumentError,
+    );
+  });
+
+  test('v1 layout mapping rejects invalid saved dimension identifiers', () {
+    final invalidDimension = Map<String, Object?>.from(
+      _tile('tile.orders-table', 'table', 0),
+    )..['drilldown_dimension_ids'] = ['dimension.region', 'dimension.region'];
+
+    expect(
+      () => DashboardV1LayoutRecord.fromJson(_layoutFor([invalidDimension])),
+      throwsArgumentError,
+    );
+  });
+
   test('v1 visualization mapping preserves exact revisions, tagged view and lineage', () {
     final response = DashboardV1VisualizationResponse.fromJson({
       'dashboard_id': 'dashboard.orders',
@@ -148,6 +185,30 @@ void main() {
     );
   });
 
+  test('export commands reject stale identity and unbounded page selectors', () {
+    expect(
+      () => DashboardExportCommand(
+        dashboardId: 'dashboard.orders',
+        expectedDashboardRevision: 0,
+        widgetId: 'tile.orders-table',
+        kpiId: 'kpi.orders',
+        kpiVersion: 3,
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => DashboardExportCommand(
+        dashboardId: 'dashboard.orders',
+        expectedDashboardRevision: 7,
+        widgetId: 'tile.orders-table',
+        kpiId: 'kpi.orders',
+        kpiVersion: 3,
+        pageSize: 1001,
+      ),
+      throwsArgumentError,
+    );
+  });
+
   test('typed requests do not serialize tenant identity or secrets', () {
     final command = DashboardInteractionCommand(
       dashboardId: 'dashboard.orders',
@@ -183,7 +244,7 @@ void main() {
     expect(request.keys, isNot(contains('secret')));
 
     final exportRequest = DashboardV1ExportRequest.fromCommand(
-      const DashboardExportCommand(
+      DashboardExportCommand(
         dashboardId: 'dashboard.orders',
         expectedDashboardRevision: 7,
         widgetId: 'tile.orders-table',
@@ -373,6 +434,21 @@ void main() {
       sessionPolicy: _DashboardSession(), exportSink: _DashboardSink());
     await expectLater(gateway.loadDashboard(dashboardId: 'dashboard.orders', cursor: 'one-query-only'),
       throwsA(isA<DashboardGatewayException>()));
+    expect(transport.visualizationRequests, isEmpty);
+  });
+
+  test('server gateway rejects unbounded page selectors before visualization requests', () async {
+    final transport = _DashboardTransport();
+    final gateway = DashboardV1Gateway(
+      transport: transport,
+      sessionPolicy: _DashboardSession(),
+      exportSink: _DashboardSink(),
+    );
+
+    await expectLater(
+      gateway.loadDashboard(dashboardId: 'dashboard.orders', pageSize: 1001),
+      throwsA(isA<DashboardGatewayException>()),
+    );
     expect(transport.visualizationRequests, isEmpty);
   });
 
@@ -670,7 +746,7 @@ void main() {
   });
 }
 
-DashboardExportCommand _exportCommand() => const DashboardExportCommand(
+DashboardExportCommand _exportCommand() => DashboardExportCommand(
       dashboardId: 'dashboard.orders',
       expectedDashboardRevision: 7,
       widgetId: 'tile.orders-table',

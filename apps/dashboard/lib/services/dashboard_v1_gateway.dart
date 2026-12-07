@@ -85,6 +85,11 @@ class DashboardV1Gateway
     String? cursor,
   }) async {
     try {
+      if (pageSize < 1 ||
+          pageSize > 1000 ||
+          (cursor?.length ?? 0) > 4096) {
+        throw const DashboardGatewayException('dashboardInteractionUnavailable');
+      }
       await sessionPolicy.requireAuthenticatedSession();
       final path = '/api/v1/dashboards/${Uri.encodeComponent(dashboardId)}';
       final response = await _transport.getJson(path);

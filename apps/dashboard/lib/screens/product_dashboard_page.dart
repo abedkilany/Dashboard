@@ -6,6 +6,9 @@ import '../widgets/dashboard_accessibility.dart';
 import '../widgets/dashboard_provenance.dart';
 import '../widgets/dashboard_visualizations.dart';
 
+final _opaqueIdentifier = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$');
+final _messageKey = RegExp(r'^[A-Za-z][A-Za-z0-9_.-]{0,127}$');
+
 /// Client boundary for the approved dashboard API/service composition.
 ///
 /// Implementations resolve the trusted session and current authorization on
@@ -109,7 +112,7 @@ class DashboardInteractionCommand {
 }
 
 class DashboardExportCommand {
-  const DashboardExportCommand({
+  DashboardExportCommand({
     required this.dashboardId,
     required this.expectedDashboardRevision,
     required this.widgetId,
@@ -119,7 +122,18 @@ class DashboardExportCommand {
     this.drilldown = const [],
     this.pageSize = 100,
     this.cursor,
-  });
+  }) {
+    if (!_opaqueDashboardId.hasMatch(dashboardId) ||
+        !_opaqueDashboardId.hasMatch(widgetId) ||
+        !_opaqueDashboardId.hasMatch(kpiId) ||
+        expectedDashboardRevision < 1 ||
+        kpiVersion < 1 ||
+        pageSize < 1 ||
+        pageSize > 1000 ||
+        (cursor?.length ?? 0) > 4096) {
+      throw ArgumentError('Dashboard export is outside its allowed bounds.');
+    }
+  }
 
   final String dashboardId;
   final int expectedDashboardRevision;
@@ -192,23 +206,45 @@ class DashboardScreenLayout {
     required this.gridColumns,
     required List<DashboardScreenTile> tiles,
   }) : tiles = List.unmodifiable(tiles) {
-    if (revision < 1 || gridColumns < 1 || gridColumns > 24 || tiles.length > 100) {
+    if (!_opaqueIdentifier.hasMatch(dashboardId) ||
+        !_messageKey.hasMatch(titleKey) ||
+        revision < 1 ||
+        gridColumns < 1 ||
+        gridColumns > 24 ||
+        tiles.length > 100) {
       throw ArgumentError('Dashboard layout is outside its allowed bounds.');
     }
     if (tiles.map((tile) => tile.tileId).toSet().length != tiles.length) {
       throw ArgumentError('Dashboard layout requires stable unique widget identifiers.');
     }
     for (final tile in tiles) {
-      if (!{'kpi', 'chart', 'table'}.contains(tile.visualizationKey) ||
+      final categoryDimensionId = tile.chartCategoryDimensionId;
+      final filterDimensionId = tile.filterDimensionId;
+      if (!_opaqueIdentifier.hasMatch(tile.tileId) ||
+          (tile.kpiId != null && !_opaqueIdentifier.hasMatch(tile.kpiId!)) ||
+          !{'kpi', 'chart', 'table'}.contains(tile.visualizationKey) ||
           (tile.kpiId == null) != (tile.kpiVersion == null) ||
           (tile.kpiId != null && tile.kpiId!.isEmpty) ||
           (tile.kpiVersion != null && tile.kpiVersion! < 1) ||
-          (tile.visualizationKey != 'chart' && tile.chartCategoryDimensionId != null) ||
+          (categoryDimensionId != null &&
+              !_opaqueIdentifier.hasMatch(categoryDimensionId)) ||
+          (filterDimensionId != null &&
+              !_opaqueIdentifier.hasMatch(filterDimensionId)) ||
+          (tile.visualizationKey != 'chart' && categoryDimensionId != null) ||
+          tile.drilldownDimensionIds.length > 5 ||
+          tile.drilldownDimensionIds.toSet().length !=
+              tile.drilldownDimensionIds.length ||
+          tile.drilldownDimensionIds.any(
+              (dimensionId) => !_opaqueIdentifier.hasMatch(dimensionId)) ||
           tile.column < 0 ||
           tile.row < 0 ||
           tile.columnSpan < 1 ||
+          tile.columnSpan > 24 ||
           tile.rowSpan < 1 ||
-          tile.column + tile.columnSpan > gridColumns) {
+          tile.rowSpan > 100 ||
+          tile.column + tile.columnSpan > gridColumns ||
+          tile.row > 10000 ||
+          tile.row + tile.rowSpan > 10000) {
         throw ArgumentError('Dashboard tile placement or visualization is invalid.');
       }
     }
