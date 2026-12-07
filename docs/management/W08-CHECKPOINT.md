@@ -1,13 +1,13 @@
 # W08 — lead-only readiness checkpoint
 
-Checkpoint timestamp: `2026-12-06T14:31:50Z`.
-- Current integration head: `1ba971b043f3c855e8a0d659c1ec779a74fe1ee2`.
+Checkpoint timestamp: `2026-12-07T02:08:45Z`.
+- Current integration head: `fd9409e0f0cc6b33e5557173bfd2891b37f7f256`.
 - Current reviewed W08 progress: 25/100 mission points.
 
-Manager status: no manager or workers assigned; lead-only T01 delivered and reviewed; next work requires owner direction.
+Manager status: cloud campaign completed; lead-only focused repairs delivered; awaiting owner-authorized next repair and validation window. No manager or workers currently assigned.
 
 Tracking issue #100; stacked PR #101; frozen W07 base `5c90e96e02fe4bf2d29f1e26274cda0a6658972e`.
-Only P09-T01 was authorized. All 52 leaves mapped in [completion matrix](../roadmap/P09-COMPLETION-MATRIX.md). No scope changes, execution, product build, main merge, or live data. All prior product tests remain NOT_RUN; documentation-only T01 is not applicable to functional tests. Final acceptance remains 25/1000. Reviewed implementation target 925/1000.
+P09-T01 was completed before the separately authorized comprehensive cloud campaign. All 52 leaves mapped in [completion matrix](../roadmap/P09-COMPLETION-MATRIX.md). Historical [campaign](W08-COMPREHENSIVE-TEST-REPORT.md) tested exact source `a105264fa7ecf78b91924e8a1b5f737e63eba58b`: 702 known IDs/scenarios, 564 PASS, 68 FAIL, 47 ERROR, 18 SKIPPED, 5 BLOCKED_ENVIRONMENT; nine collection errors have unknown counts. Subsequent lead repair source `fd9409e0f0cc6b33e5557173bfd2891b37f7f256` is NOT_RUN; historical results are not new revision evidence. No scope changes, product build, main merge, or live data. T01 remains documentation-only, final acceptance 25/1000, implementation 925/1000.
 
 | Leaf | Points | Status | Dependencies / gate |
 |---|---:|---|---|
@@ -17,4 +17,6 @@ Only P09-T01 was authorized. All 52 leaves mapped in [completion matrix](../road
 | P09-T04-L01 | 15 | deferred | T01–T03 and separate owner readiness decision |
 | P09-T05-L01 | 15 | deferred | T03/T04 and final acceptance evidence |
 
-W02-DEBT-01–04 OPEN. Engine undecided. Production identity, durable auth/audit, deployment and operational prerequisites remain open. No actual manager or worker is active. Stop after T01. Next: owner-approved bounded environment preparation; execution approval is separate.
+W02-DEBT-01–04 OPEN. Engine undecided. Production identity, durable auth/audit, deployment and operational prerequisites remain open. No actual manager or worker is active. Next: focused repair of remaining connector/discovery, query cancellation, synchronization, security and integration contracts; cloud infrastructure/dependency prerequisites and exact-SHA execution only with owner authorization.
+
+[Focused repair review](W08-LEAD-QUICK-REPAIRS.md). No additional implementation credit or test-pass claim.
