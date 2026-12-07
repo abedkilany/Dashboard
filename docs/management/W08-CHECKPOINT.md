@@ -1,12 +1,12 @@
 # W08 — lead-only readiness checkpoint
 
-Checkpoint timestamp: `2026-12-07T17:45:13Z`.
+Checkpoint timestamp: `2026-12-07T17:45:44Z`.
 
 Manager status: W08-R07 individual campaign delivered; all three workers and the manager are stopped. The 46 authorized test bodies ran once: 36 PASS and 10 FAIL on their recorded source snapshots. The one additional invocation for each failed body ended in compile/setup ERROR with zero bodies, so all ten fixes remain unverified by a post-fix body run. Requested model was Luna 6 High (`gpt-6-luna`, high); manager and worker runtime identity is `RUNTIME_UNVERIFIED` because the execution platform does not expose it.
 
-- Current integration head: `b63561beff2f3753d216bf25c11d034fd8033226` (report and final case ledger are being committed next; this checkpoint will receive a file-only SHA update).
+- Current integration head: `6e98105002b7a9ad74815bc5dec4f6ba622db3ba` (report, case ledger, raw worker ledgers and retained manager/worker1 transcripts are committed).
 - Current reviewed W08 progress: 25/100 mission points.
-- Product/test source candidate: `b63561beff2f3753d216bf25c11d034fd8033226`; W08-R07 report and exact 46-case ledger are the final documentation delta.
+- Product/test source candidate: `b63561beff2f3753d216bf25c11d034fd8033226`; W08-R07 report, exact 46-case ledger and individual transcripts are committed documentation evidence.
 - Tracking issue #100; stacked PR #101 remains open, draft and unmerged. No product code was merged into `main`.
 - R04 exact case ledger: [W08-R04-CASE-TRIAGE.jsonl](W08-R04-CASE-TRIAGE.jsonl); engineering report: [W08-R04-ENGINEERING-REPORT.md](W08-R04-ENGINEERING-REPORT.md).
 - R04 triage covers 55 unique exact IDs: 54 historical FAIL/ERROR IDs (53 FAIL, 1 ERROR) plus one directly R03-affected Flutter selector without a historical failure record. All remain `NOT_RUN` at R04 head. W1 reviewed 13, W2 reviewed 38, W3 reviewed three Python historical failures and one directly affected Flutter selector. No R02 PASS was transferred or overwritten.
