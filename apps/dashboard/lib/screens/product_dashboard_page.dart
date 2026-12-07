@@ -123,9 +123,9 @@ class DashboardExportCommand {
     this.pageSize = 100,
     this.cursor,
   }) {
-    if (!_opaqueDashboardId.hasMatch(dashboardId) ||
-        !_opaqueDashboardId.hasMatch(widgetId) ||
-        !_opaqueDashboardId.hasMatch(kpiId) ||
+    if (!_opaqueIdentifier.hasMatch(dashboardId) ||
+        !_opaqueIdentifier.hasMatch(widgetId) ||
+        !_opaqueIdentifier.hasMatch(kpiId) ||
         expectedDashboardRevision < 1 ||
         kpiVersion < 1 ||
         pageSize < 1 ||
