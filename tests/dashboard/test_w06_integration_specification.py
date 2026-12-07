@@ -172,7 +172,7 @@ def total_kpi_definition() -> KpiDefinition:
         aggregation=AggregateOperation.SUM,
         unit=KpiUnit(kind=KpiUnitKind.COUNT),
         filters=(),
-        compatibility_policy=KpiCompatibilityPolicy.BREAKING,
+        compatibility_policy=KpiCompatibilityPolicy.INITIAL,
     )
 
 
