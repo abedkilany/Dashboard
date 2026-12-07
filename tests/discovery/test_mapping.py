@@ -413,6 +413,12 @@ def test_manual_create_retry_is_idempotent_and_reused_request_id_conflicts_on_ch
     assert len(repository.rows[(TENANT_A, first.mapping_id)]) == 1
     assert len(repository.events) == event_count
 
+    with pytest.raises(MappingServiceError) as conflict:
+        create_manual(service, target_id=TARGET_B)
+    assert conflict.value.code is MappingErrorCode.CONFLICT
+    assert len(repository.rows) == 1
+    assert len(repository.events) == event_count
+
 
 def test_concurrent_identical_suggestion_request_dispatches_provider_once():
     class BlockingProvider(FakeProvider):
@@ -595,11 +601,6 @@ def test_malformed_create_lease_fails_closed():
             create_manual(service)
         assert failure.value.code is MappingErrorCode.PERSISTENCE_FAILED
 
-    with pytest.raises(MappingServiceError) as conflict:
-        create_manual(service, target_id=TARGET_B)
-    assert conflict.value.code is MappingErrorCode.CONFLICT
-    assert len(repository.rows) == 1
-    assert len(repository.events) == event_count
 
 
 def test_suggestions_use_only_minimized_metadata_and_remain_untrusted_drafts():

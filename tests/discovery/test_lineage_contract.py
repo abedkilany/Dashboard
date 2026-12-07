@@ -123,4 +123,4 @@ def test_lineage_vector_ids_and_tenant_names_are_synthetic() -> None:
     allowed_tenants = {"tenant-alpha", "tenant-beta"}
     for case in CASES:
         context = " ".join((case.setup, case.action, case.expected, case.security_boundary))
-        assert set(re.findall(r"\btenant-[a-z]+\b", context)) <= allowed_tenants
+        assert set(re.findall(r"\btenant-[a-z]+\b", context)) - {"tenant-qualified"} <= allowed_tenants

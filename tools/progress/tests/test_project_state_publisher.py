@@ -44,6 +44,7 @@ class ReconciliationTests(unittest.TestCase):
             "integration_sha": OLD, "integration_ref": ref, "head_sha": OLD,
             "pr_number": 21, "manager_review_status": "reviewed",
             "manager_review_evidence": review_url,
+            "evidence": p.WEB + "issues/10#issuecomment-902",
         }
         review = {
             "type": "manager_review", "scope_id": "scope", "leaf_id": leaf,
