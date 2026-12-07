@@ -726,7 +726,7 @@ def test_unauthorized_catalog_request_is_denied_before_grant_details() -> None:
         run(connector.discover_catalog(
             SOURCE,
             scope=SCOPE,
-            source_revision=SOURCE_REVISION,
+            source_revision=1,
             request=CatalogRequest(schema_name="private_schema"),
             page_token=None,
             limits=ConnectorLimits(),
