@@ -5,6 +5,7 @@ import 'package:dashboard/widgets/dashboard_visualizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 const _messages = <String, String>{
   'visualization.type.kpi': 'KPI',
@@ -185,7 +186,9 @@ void main() {
     expect(tester.getSemantics(find.text('Missing')).label, 'Missing');
   });
 
-  test('number and date formatting use the injected locale', () {
+  test('number and date formatting use the injected locale', () async {
+    await initializeDateFormatting('en');
+    await initializeDateFormatting('ar_EG');
     final english = DashboardLocaleFormatters(const Locale('en'));
     final arabic = DashboardLocaleFormatters(const Locale('ar'));
 
