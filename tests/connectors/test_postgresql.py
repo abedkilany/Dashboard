@@ -435,13 +435,17 @@ def test_reserved_and_mixed_case_identifiers_are_quoted_after_allowlist() -> Non
 
 
 def test_row_result_pagination_respects_page_and_total_row_caps() -> None:
-    rows = [(1, "a"), (2, "b"), (3, "c"), (4, "d")]
+    rows = [(1, "a"), (2, "b"), (3, "c")]
 
     class RowConnection(FakeConnection):
         async def execute(self, query: str, params=()):
             self.calls.append((query, tuple(params)))
             if query.startswith('SELECT "id", "label"'):
-                return FakeCursor(description=("id", "label"), rows=rows)
+                fetch_count, offset = params
+                return FakeCursor(
+                    description=("id", "label"),
+                    rows=rows[offset : offset + fetch_count],
+                )
             return FakeCursor()
 
     connection = RowConnection()
