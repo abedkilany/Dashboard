@@ -1,0 +1,89 @@
+name: W08-R08 - ten individual Flutter checks
+on:
+  workflow_dispatch:
+    inputs:
+      authorization:
+        description: 'Authorize exactly the ten R07 residual checks (issue 100 comment 7493040296)'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+env:
+  TARGET_SHA: df59cb0f44efadb06cd0dfc4e5a0abbcf50fa98e
+jobs:
+  flutter-residual:
+    if: ${{ inputs.authorization && github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    name: ${{ matrix.id }} - ${{ matrix.selector }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - id: case-01
+            file: "test/l10n/dashboard_localization_test.dart"
+            selector: "Arabic locale loads Arabic resources and uses RTL direction"
+          - id: case-02
+            file: "test/l10n/dashboard_localization_test.dart"
+            selector: "unsupported locales retain the English fallback"
+          - id: case-03
+            file: "test/widget/dashboard_accessibility_test.dart"
+            selector: "KPI visualization is keyboard focusable and exposes localized status"
+          - id: case-04
+            file: "test/widget/dashboard_accessibility_test.dart"
+            selector: "RTL directionality is inherited without hiding chart details"
+          - id: case-05
+            file: "test/widget/dashboard_accessibility_test.dart"
+            selector: "table headings and tagged values stay discoverable"
+          - id: case-06
+            file: "test/widget/dashboard_accessibility_test.dart"
+            selector: "number and date formatting use the injected locale"
+          - id: case-07
+            file: "test/widget/dashboard_home_page_test.dart"
+            selector: "app shell renders the integrated product dashboard"
+          - id: case-08
+            file: "test/widget/dashboard_w06_accessibility_test.dart"
+            selector: "Tab and reverse Tab traverse stable KPI and table focus targets in RTL"
+          - id: case-09
+            file: "test/widget/dashboard_w06_accessibility_test.dart"
+            selector: "RTL table exposes status and all tagged states without collapsing zero"
+          - id: case-10
+            file: "test/widget/product_dashboard_page_test.dart"
+            selector: "application composes versioned layout with KPI, chart, table and provenance"
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+      TEST_FILE: ${{ matrix.file }}
+      TEST_NAME: ${{ matrix.selector }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          persist-credentials: false
+      - name: Prepare pinned SDK and locked dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          archive="$RUNNER_TEMP/flutter.tar.xz"
+          curl --fail --location --retry 2 --output "$archive" https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.2-stable.tar.xz
+          echo "7a625ddf6a3370342e36e9a8b81092150f02455457ba81a17286e1ad0fd71462  $archive" | sha256sum --check
+          tar -xJf "$archive" -C "$RUNNER_TEMP"
+          sdk="$RUNNER_TEMP/flutter"
+          test "$(git -C "$sdk" rev-parse HEAD)" = "7ba05ddf9b7af365a5d690bd7c42718d74a17a75"
+          "$sdk/bin/flutter" --version
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+          cd apps/dashboard
+          "$sdk/bin/flutter" pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock lib/l10n/generated/
+          test -f .dart_tool/package_config.json
+      - name: Execute one exact Flutter test
+        working-directory: apps/dashboard
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Target: $TARGET_SHA"
+          printf 'File: %s\nSelector: %s\n' "$TEST_FILE" "$TEST_NAME"
+          test -f "$TEST_FILE"
+          timeout 120s flutter test --no-pub "$TEST_FILE" --plain-name "$TEST_NAME"
