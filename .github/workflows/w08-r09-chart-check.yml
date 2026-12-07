@@ -1,0 +1,49 @@
+name: W08-R09 - one chart accessibility check
+on:
+  workflow_dispatch:
+    inputs:
+      authorization:
+        description: 'Owner authorization: sole R08 failed case (issue 100 comment 7496011962)'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+env:
+  TARGET_SHA: c5780c204a354654206246968616f26746867bb4
+jobs:
+  chart-accessibility:
+    if: ${{ inputs.authorization && github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          persist-credentials: false
+      - name: Prepare pinned SDK and locked dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          archive="$RUNNER_TEMP/flutter.tar.xz"
+          curl --fail --location --retry 2 --output "$archive" https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.2-stable.tar.xz
+          echo "7a625ddf6a3370342e36e9a8b81092150f02455457ba81a17286e1ad0fd71462  $archive" | sha256sum --check
+          tar -xJf "$archive" -C "$RUNNER_TEMP"
+          sdk="$RUNNER_TEMP/flutter"
+          test "$(git -C "$sdk" rev-parse HEAD)" = "7ba05ddf9b7af365a5d690bd7c42718d74a17a75"
+          "$sdk/bin/flutter" --version
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+          cd apps/dashboard
+          "$sdk/bin/flutter" pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock lib/l10n/generated/
+          test -f .dart_tool/package_config.json
+      - name: Execute sole failed chart accessibility case
+        working-directory: apps/dashboard
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Target: $TARGET_SHA"
+          timeout 120s flutter test --no-pub test/widget/dashboard_accessibility_test.dart --plain-name 'RTL directionality is inherited without hiding chart details'
