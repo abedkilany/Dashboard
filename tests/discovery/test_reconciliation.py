@@ -159,7 +159,8 @@ def test_unavailable_preserves_effectiveness_and_is_not_missing():
     unavailable = reconcile_mapping(binding, None, scope=SCOPE)
     assert unavailable.state is ReconciliationState.UNAVAILABLE
     assert unavailable.effective is True
-    assert reconcile_mapping(binding, page(binding, state=DiscoveryState.UNAVAILABLE), scope=SCOPE).state is ReconciliationState.UNAVAILABLE
+    unavailable_page = CatalogPage(TENANT, SOURCE, 4, (), None, DiscoveryState.UNAVAILABLE)
+    assert reconcile_mapping(binding, unavailable_page, scope=SCOPE).state is ReconciliationState.UNAVAILABLE
     assert reconcile_mapping(binding, unsupported_page(binding), scope=SCOPE).state is ReconciliationState.UNSUPPORTED
     assert reconcile_mapping(binding, page(binding, revision=5), scope=SCOPE).state is ReconciliationState.SOURCE_REVISION_CHANGED
     field = CatalogField(name="status", native_type="text", nullable=True, field_id=binding.field_id)
