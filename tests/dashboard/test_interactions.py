@@ -308,122 +308,117 @@ def service(*, dashboard_allowed=True, model_revision=7, result=None, limits=Non
 def test_interaction_maps_typed_filters_drilldown_and_keeps_revision_page_binding():
     async def scenario():
         result_page = page(
+            status=AnalyticsQueryStatus.PARTIAL,
+            issues=(QueryIssue.INCOMPLETE_SOURCE,),
+        )
+        component, _, _, dispatcher = service(result=result_page)
+
+        result = await component.execute(
+            scope=SCOPE,
+            dashboard_id="dashboard.sales",
+            request=request(cursor="opaque.cursor.synthetic"),
+            cancellation=NeverCancelled(),
+            expected_dashboard_revision=9,
+        )
+
+        assert len(dispatcher.calls) == 1
+        dispatched_scope, plan, grant, _ = dispatcher.calls[0]
+        assert dispatched_scope == SCOPE
+        assert grant.dataset.dataset_id == "dataset.synthetic"
+        assert plan.dashboard_revision == 9
+        assert plan.kpi_id == "kpi.orders" and plan.kpi_version == 3
+        assert plan.semantic_model_id == "model.sales" and plan.semantic_model_revision == 7
+        assert plan.group_by == ("field.region",)
+        assert plan.cursor == "opaque.cursor.synthetic" and plan.page_size == 25
+        assert {item.field_id for item in plan.filters} == {"field.active", "field.region"}
+        assert result.page.dataset.source_revision == 4
+        assert result.page.dataset.dataset_revision == 11
+        assert result.page.status is AnalyticsQueryStatus.PARTIAL
+        assert result.page.issues == (QueryIssue.INCOMPLETE_SOURCE,)
 
     asyncio.run(scenario())
-
-        status=AnalyticsQueryStatus.PARTIAL,
-        issues=(QueryIssue.INCOMPLETE_SOURCE,),
-    )
-    component, _, _, dispatcher = service(result=result_page)
-
-    result = await component.execute(
-        scope=SCOPE,
-        dashboard_id="dashboard.sales",
-        request=request(cursor="opaque.cursor.synthetic"),
-        cancellation=NeverCancelled(),
-        expected_dashboard_revision=9,
-    )
-
-    assert len(dispatcher.calls) == 1
-    dispatched_scope, plan, grant, _ = dispatcher.calls[0]
-    assert dispatched_scope == SCOPE
-    assert grant.dataset.dataset_id == "dataset.synthetic"
-    assert plan.dashboard_revision == 9
-    assert plan.kpi_id == "kpi.orders" and plan.kpi_version == 3
-    assert plan.semantic_model_id == "model.sales" and plan.semantic_model_revision == 7
-    assert plan.group_by == ("field.region",)
-    assert plan.cursor == "opaque.cursor.synthetic" and plan.page_size == 25
-    assert {item.field_id for item in plan.filters} == {"field.active", "field.region"}
-    assert result.page.dataset.source_revision == 4
-    assert result.page.dataset.dataset_revision == 11
-    assert result.page.status is AnalyticsQueryStatus.PARTIAL
-    assert result.page.issues == (QueryIssue.INCOMPLETE_SOURCE,)
 
 
 def test_stale_dashboard_revision_stops_before_semantics_or_query_dispatch():
     async def scenario():
         component, dashboard_auth, semantic_ops, dispatcher = service()
 
+        with pytest.raises(DashboardInteractionConflict):
+            await component.execute(
+                scope=SCOPE,
+                dashboard_id="dashboard.sales",
+                request=request(),
+                cancellation=NeverCancelled(),
+                expected_dashboard_revision=8,
+            )
+
+        assert dashboard_auth.calls == 1
+        assert semantic_ops.reads == []
+        assert dispatcher.calls == []
+
     asyncio.run(scenario())
-
-
-    with pytest.raises(DashboardInteractionConflict):
-        await component.execute(
-            scope=SCOPE,
-            dashboard_id="dashboard.sales",
-            request=request(),
-            cancellation=NeverCancelled(),
-            expected_dashboard_revision=8,
-        )
-
-    assert dashboard_auth.calls == 1
-    assert semantic_ops.reads == []
-    assert dispatcher.calls == []
 
 
 def test_denied_dashboard_read_stops_before_semantics_or_dispatch():
     async def scenario():
         component, dashboard_auth, semantic_ops, dispatcher = service(dashboard_allowed=False)
 
+        with pytest.raises(DashboardInteractionDenied):
+            await component.execute(
+                scope=SCOPE,
+                dashboard_id="dashboard.sales",
+                request=request(),
+                cancellation=NeverCancelled(),
+            )
+
+        assert dashboard_auth.calls == 1
+        assert semantic_ops.reads == []
+        assert dispatcher.calls == []
+
     asyncio.run(scenario())
-
-
-    with pytest.raises(DashboardInteractionDenied):
-        await component.execute(
-            scope=SCOPE,
-            dashboard_id="dashboard.sales",
-            request=request(),
-            cancellation=NeverCancelled(),
-        )
-
-    assert dashboard_auth.calls == 1
-    assert semantic_ops.reads == []
-    assert dispatcher.calls == []
 
 
 def test_changed_semantic_revision_stops_before_dispatch():
     async def scenario():
         component, _, _, dispatcher = service(model_revision=8)
 
+        with pytest.raises(DashboardInteractionDenied):
+            await component.execute(
+                scope=SCOPE,
+                dashboard_id="dashboard.sales",
+                request=request(),
+                cancellation=NeverCancelled(),
+            )
+
+        assert dispatcher.calls == []
+
     asyncio.run(scenario())
-
-
-    with pytest.raises(DashboardInteractionDenied):
-        await component.execute(
-            scope=SCOPE,
-            dashboard_id="dashboard.sales",
-            request=request(),
-            cancellation=NeverCancelled(),
-        )
-
-    assert dispatcher.calls == []
 
 
 def test_unknown_filter_or_drill_dimension_fails_closed_before_dispatch():
     async def scenario():
         component, _, _, dispatcher = service()
+        unknown_filter = KpiFilter(
+            dimension_id="dimension.unknown",
+            value_type=SemanticScalarType.TEXT,
+            operator=FilterOperator.EQ,
+            value="synthetic",
+        )
+        for invalid_request in (
+            request(filters=(unknown_filter,)),
+            request(drilldown=("dimension.unknown",)),
+        ):
+            with pytest.raises(DashboardInteractionDenied):
+                await component.execute(
+                    scope=SCOPE,
+                    dashboard_id="dashboard.sales",
+                    request=invalid_request,
+                    cancellation=NeverCancelled(),
+                )
+
+        assert dispatcher.calls == []
 
     asyncio.run(scenario())
-
-    unknown_filter = KpiFilter(
-        dimension_id="dimension.unknown",
-        value_type=SemanticScalarType.TEXT,
-        operator=FilterOperator.EQ,
-        value="synthetic",
-    )
-    for invalid_request in (
-        request(filters=(unknown_filter,)),
-        request(drilldown=("dimension.unknown",)),
-    ):
-        with pytest.raises(DashboardInteractionDenied):
-            await component.execute(
-                scope=SCOPE,
-                dashboard_id="dashboard.sales",
-                request=invalid_request,
-                cancellation=NeverCancelled(),
-            )
-
-    assert dispatcher.calls == []
 
 
 def test_request_rejects_sqlish_identifiers_excessive_depth_values_and_page_size():
@@ -449,64 +444,63 @@ def test_request_rejects_sqlish_identifiers_excessive_depth_values_and_page_size
 def test_server_limits_and_cancellation_stop_dispatch_and_oversized_result_is_not_truncated():
     async def scenario():
         component, _, _, dispatcher = service(
+            limits=DashboardInteractionLimits(max_page_size=10, max_result_bytes=1)
+        )
+        with pytest.raises(DashboardInteractionLimitExceeded):
+            await component.execute(
+                scope=SCOPE,
+                dashboard_id="dashboard.sales",
+                request=request(page_size=11),
+                cancellation=NeverCancelled(),
+            )
+        assert dispatcher.calls == []
+
+        cancelled_component, _, _, cancelled_dispatcher = service()
+        with pytest.raises(DashboardInteractionCancelled):
+            await cancelled_component.execute(
+                scope=SCOPE,
+                dashboard_id="dashboard.sales",
+                request=request(),
+                cancellation=Cancelled(),
+            )
+        assert cancelled_dispatcher.calls == []
+
+        bounded_component, _, _, result_dispatcher = service(
+            result=page(status=AnalyticsQueryStatus.UNAVAILABLE, issues=(QueryIssue.SOURCE_UNAVAILABLE,)),
+            limits=DashboardInteractionLimits(max_result_bytes=1),
+        )
+        with pytest.raises(DashboardInteractionLimitExceeded):
+            await bounded_component.execute(
+                scope=SCOPE,
+                dashboard_id="dashboard.sales",
+                request=request(),
+                cancellation=NeverCancelled(),
+            )
+        assert len(result_dispatcher.calls) == 1
+        assert result_dispatcher.calls[0][1].page_size == 25
+
+        row = StoredAnalyticsRow(
+            row_id="row.synthetic",
+            fields=(
+                AnalyticsFieldValue(
+                    field_id="field.region",
+                    cell=AnalyticsCell(state=AnalyticsValueState.VALUE, value="synthetic-west"),
+                ),
+                AnalyticsFieldValue(
+                    field_id="dashboard_value",
+                    cell=AnalyticsCell(state=AnalyticsValueState.VALUE, value=1),
+                ),
+            ),
+        )
+        row_component, _, _, _ = service(
+            result=page(rows=(row, row.model_copy(update={"row_id": "row.synthetic.2"})))
+        )
+        with pytest.raises(DashboardInteractionLimitExceeded):
+            await row_component.execute(
+                scope=SCOPE,
+                dashboard_id="dashboard.sales",
+                request=request(page_size=1),
+                cancellation=NeverCancelled(),
+            )
 
     asyncio.run(scenario())
-
-        limits=DashboardInteractionLimits(max_page_size=10, max_result_bytes=1)
-    )
-    with pytest.raises(DashboardInteractionLimitExceeded):
-        await component.execute(
-            scope=SCOPE,
-            dashboard_id="dashboard.sales",
-            request=request(page_size=11),
-            cancellation=NeverCancelled(),
-        )
-    assert dispatcher.calls == []
-
-    cancelled_component, _, _, cancelled_dispatcher = service()
-    with pytest.raises(DashboardInteractionCancelled):
-        await cancelled_component.execute(
-            scope=SCOPE,
-            dashboard_id="dashboard.sales",
-            request=request(),
-            cancellation=Cancelled(),
-        )
-    assert cancelled_dispatcher.calls == []
-
-    bounded_component, _, _, result_dispatcher = service(
-        result=page(status=AnalyticsQueryStatus.UNAVAILABLE, issues=(QueryIssue.SOURCE_UNAVAILABLE,)),
-        limits=DashboardInteractionLimits(max_result_bytes=1),
-    )
-    with pytest.raises(DashboardInteractionLimitExceeded):
-        await bounded_component.execute(
-            scope=SCOPE,
-            dashboard_id="dashboard.sales",
-            request=request(),
-            cancellation=NeverCancelled(),
-        )
-    assert len(result_dispatcher.calls) == 1
-    assert result_dispatcher.calls[0][1].page_size == 25
-
-    row = StoredAnalyticsRow(
-        row_id="row.synthetic",
-        fields=(
-            AnalyticsFieldValue(
-                field_id="field.region",
-                cell=AnalyticsCell(state=AnalyticsValueState.VALUE, value="synthetic-west"),
-            ),
-            AnalyticsFieldValue(
-                field_id="dashboard_value",
-                cell=AnalyticsCell(state=AnalyticsValueState.VALUE, value=1),
-            ),
-        ),
-    )
-    row_component, _, _, _ = service(
-        result=page(rows=(row, row.model_copy(update={"row_id": "row.synthetic.2"})))
-    )
-    with pytest.raises(DashboardInteractionLimitExceeded):
-        await row_component.execute(
-            scope=SCOPE,
-            dashboard_id="dashboard.sales",
-            request=request(page_size=1),
-            cancellation=NeverCancelled(),
-        )
