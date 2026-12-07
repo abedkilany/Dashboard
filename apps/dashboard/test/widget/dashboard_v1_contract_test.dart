@@ -351,6 +351,29 @@ void main() {
     expect(snapshot.tableDrilldown, ['dimension.region']);
   });
 
+  test('server gateway rejects visualization data from a stale layout revision', () async {
+    final staleVisualization = _visualizationFor('tile.orders-kpi', 'kpi')
+      ..['dashboard_revision'] = 8;
+    final transport = _DashboardTransport(
+      visualizationRecords: {'tile.orders-kpi': staleVisualization},
+    );
+    final gateway = DashboardV1Gateway(
+      transport: transport,
+      sessionPolicy: _DashboardSession(),
+      exportSink: _DashboardSink(),
+    );
+
+    await expectLater(
+      gateway.loadDashboard(dashboardId: 'dashboard.orders'),
+      throwsA(isA<DashboardGatewayException>().having(
+        (error) => error.messageKey,
+        'messageKey',
+        'dashboardLoadUnavailable',
+      )),
+    );
+    expect(transport.visualizationRequests, hasLength(1));
+  });
+
   test('server gateway preserves exact filter, drilldown, revision and page cursor context', () async {
     final transport = _DashboardTransport(layoutRecord: _layoutFor([_tile('tile.orders-table', 'table', 0)]));
     final gateway = DashboardV1Gateway(
