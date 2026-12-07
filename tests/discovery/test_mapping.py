@@ -597,10 +597,11 @@ def test_malformed_create_lease_fails_closed():
                 reservation = await super().reserve_create_request(**kwargs)
                 return replace(reservation, lease_expires_at=expiry)
 
-        service, _, _, _, _ = make_service(repository=MalformedLeaseRepository())
+        service, _, _, repository, _ = make_service(repository=MalformedLeaseRepository())
         with pytest.raises(MappingServiceError) as failure:
             create_manual(service)
         assert failure.value.code is MappingErrorCode.PERSISTENCE_FAILED
+        assert not repository.reservations
 
 
 
