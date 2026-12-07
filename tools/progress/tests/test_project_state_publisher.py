@@ -65,6 +65,19 @@ class ReconciliationTests(unittest.TestCase):
         progress,errors=p.reconcile(scope,[{"type":"delivery","leaf_id":"P01-T01-L01","scope_id":"scope","status":"implemented","timestamp_utc":"2026-12-05T05:00:00Z"}],lambda _:self.fail("unexpected lookup"))
         self.assertEqual(progress["implemented"],0)
         self.assertEqual(progress["accepted"],0)
+    def test_missing_or_malformed_delivery_evidence_fails_closed(self):
+        leaf = "P01-T01-L01"
+        scope = {"status":"approved","approval":{"state":"approved"},"scope_id":"scope","denominator_points":10,
+                 "phases":[{"id":"P01","name":"Foundation","points":10,"leaves":[{"id":leaf,"points":10}]}]}
+        row = {"type":"delivery","leaf_id":leaf,"scope_id":"scope","status":"implemented",
+               "timestamp_utc":"2026-12-05T05:00:00Z","test_authoring":"reviewed","pr_number":21,
+               "integration_sha":OLD,"head_sha":OLD,"integration_ref":"integration/w01-foundation"}
+        for evidence in ({}, {"evidence":None}, {"evidence":"https://example.invalid/issue"}):
+            with self.subTest(evidence=evidence):
+                progress, warnings = p.reconcile(scope,[{**row,**evidence}],lambda _:self.fail("unexpected lookup"))
+                self.assertEqual(progress["implemented"],0)
+                self.assertEqual(progress["accepted"],0)
+                self.assertIn("Missing or malformed delivery evidence: "+leaf,warnings)
     def test_queue_distinguishes_registered_active_blocked_and_review_states(self):
         scope={"phases":[{"id":"P02","name":"Connectors","points":1,"leaves":[
             {"id":"P02-T01-L01","points":1,"depends_on":[]}]}]}
