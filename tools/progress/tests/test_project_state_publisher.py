@@ -98,3 +98,76 @@ class ReconciliationTests(unittest.TestCase):
             {"id":"P02-T02-L01","worker_id":"w","status":"assigned","timestamp_utc":"2026-12-05T11:05:00Z"}]}
         result=p.queue(scope,{"evidence":[]},[],{"mission":mission,"currentTaskId":None},1796452800000)
         self.assertEqual([x["status"] for x in result["tasks"]],["active","registered"])
+
+    def _reviewed_delivery_fixture(self):
+        leaf="P01-T03-L01"
+        ref="integration/w01-final"
+        review_url=p.WEB+"issues/11#issuecomment-900"
+        delivery={"type":"delivery","scope_id":"scope","leaf_id":leaf,"status":"implemented",
+                  "test_authoring":"reviewed","timestamp_utc":"2026-12-05T05:00:00Z",
+                  "integration_sha":OLD,"integration_ref":ref,"head_sha":OLD,"pr_number":21,
+                  "manager_review_status":"reviewed","manager_review_evidence":review_url,
+                  "evidence":p.WEB+"issues/10#issuecomment-902"}
+        review={"type":"manager_review","scope_id":"scope","leaf_id":leaf,"status":"reviewed",
+                "timestamp_utc":"2026-12-05T05:00:00Z","integration_sha":OLD,"integration_ref":ref,
+                "manager_review_evidence":review_url}
+        scope={"scope_id":"scope","status":"approved","approval":{"state":"approved"},
+               "denominator_points":10,"phases":[{"id":"P01","name":"Foundation","points":10,
+                                                   "leaves":[{"id":leaf,"points":10}]}]}
+        notes={"/issues/comments/900":{"user":{"login":"abedkilany"},"html_url":review_url,
+                                      "issue_url":p.API+"/issues/11",
+                                      "body":f"MANAGER REVIEW: REVIEWED\n{leaf}\n{OLD}"}}
+        pull={"state":"open","base":{"ref":"main","repo":{"full_name":p.REPO}},
+              "head":{"repo":{"full_name":p.REPO},"ref":ref,"sha":OLD}}
+        def get(url):
+            if url in notes:
+                return notes[url]
+            if url=="/pulls/21":
+                return pull
+            if url=="/branches/integration%2Fw01-final":
+                return {"commit":{"sha":OLD}}
+            self.fail("unexpected lookup: "+url)
+        return scope,[delivery,review],notes,pull,get
+
+    def test_verified_reviewed_open_pr_counts_implementation_but_not_acceptance(self):
+        scope,rows,_,_,get=self._reviewed_delivery_fixture()
+        progress,warnings=p.reconcile(scope,rows,get,{"stacked_pr_bases":[]})
+        self.assertEqual((progress["implemented"],progress["accepted"]),(10,0))
+        self.assertEqual(warnings,[])
+
+    def test_open_pr_must_match_main_base_repository_and_integration_ref(self):
+        for change in (
+            {"base":{"ref":"develop","repo":{"full_name":p.REPO}}},
+            {"base":{"ref":"main","repo":{"full_name":"fork/Dashboard"}}},
+            {"head":{"repo":{"full_name":"fork/Dashboard"},"ref":"integration/w01-final","sha":OLD}},
+            {"head":{"repo":{"full_name":p.REPO},"ref":"integration/other","sha":OLD}},
+            {"head":{"repo":{"full_name":p.REPO},"ref":"integration/w01-final","sha":HEAD}},
+        ):
+            with self.subTest(change=change):
+                scope,rows,_,pull,get=self._reviewed_delivery_fixture()
+                pull.update(change)
+                def lookup(url):
+                    if url=="/branches/develop":
+                        return {"commit":{"sha":OLD}}
+                    return get(url)
+                progress,warnings=p.reconcile(scope,rows,lookup,{"stacked_pr_bases":[]})
+                self.assertEqual((progress["implemented"],progress["accepted"]),(0,0))
+                self.assertTrue(any("Pull request" in w or "integration" in w for w in warnings))
+
+    def test_acceptance_requires_separate_owner_record_for_exact_integration_sha(self):
+        scope,rows,notes,_,get=self._reviewed_delivery_fixture()
+        url=p.WEB+"issues/11#issuecomment-901"
+        leaf="P01-T03-L01"
+        notes["/issues/comments/901"]={"user":{"login":"abedkilany"},"html_url":url,
+                                      "issue_url":p.API+"/issues/11",
+                                      "body":f"LEAD ACCEPTANCE\n{leaf}\n{OLD}"}
+        acceptance={"type":"acceptance","scope_id":"scope","leaf_id":leaf,"status":"accepted",
+                    "timestamp_utc":"2026-12-05T05:01:00Z","integration_sha":OLD,"lead_evidence":url}
+        cfg={"stacked_pr_bases":[]}
+        for invalid in ({**acceptance,"integration_sha":HEAD},
+                        {**acceptance,"scope_id":"other"}):
+            progress,_=p.reconcile(scope,rows+[invalid],get,cfg)
+            self.assertEqual((progress["implemented"],progress["accepted"]),(10,0))
+        progress,warnings=p.reconcile(scope,rows+[acceptance],get,cfg)
+        self.assertEqual((progress["implemented"],progress["accepted"]),(10,10))
+        self.assertEqual(warnings,[])

@@ -181,3 +181,30 @@ class CheckpointEvidenceTests(unittest.TestCase):
         bad,errors,_=p.reviewed_checkpoint(mission,{"phases":[{"leaves":[{"id":leaf,"points":20}]}]},get)
         self.assertEqual(bad,{})
         self.assertTrue(errors)
+
+    def test_future_worker_and_checkpoint_reports_do_not_enter_mission_counts(self):
+        future="2026-12-05T15:00:00Z"
+        rows=[checkpoint("W01-FINAL",T1),
+              worker("W01-FINAL",ROLES[0],"W01F-W1","reviewed",T2),
+              worker("W01-FINAL",ROLES[1],"W01F-W2","in_progress",future),
+              checkpoint("W01-FINAL",future,"completed")]
+        mission=p.mission_state(rows,NOW,W01_CONFIG)
+        workers,events,activity=p.team(rows,NOW,W01_CONFIG)
+        self.assertEqual((mission["checkpoint_status"],mission["registered"],mission["delivered"]),("active",1,1))
+        self.assertEqual([w["worker_id"] for w in workers],[ROLES[0]])
+        self.assertEqual([e["task_id"] for e in events],["W01F-W1"])
+        self.assertEqual(activity["managerCheckpoint"]["status"],"active")
+
+    def test_future_dated_in_progress_worker_is_not_active(self):
+        leaf="P01-T03-L01"
+        scope={"scope_id":"scope","phases":[{"id":"P01","name":"Foundation","leaves":[
+            {"id":leaf,"points":10,"depends_on":[]}]}]}
+        future=worker("W01-FINAL",ROLES[0],leaf,"in_progress","2026-12-05T15:00:00Z")
+        activity={"currentTaskId":None,"mission":{"active_phase_ids":["P01"]}}
+        task=p.queue(scope,{"evidence":[]},[future],activity,NOW)["tasks"][0]
+        self.assertEqual(task["status"],"stale")
+        self.assertTrue(task["worker_stale"])
+        observed=worker("W01-FINAL",ROLES[0],leaf,"reviewed",T2)
+        task=p.queue(scope,{"evidence":[]},[observed,future],activity,NOW)["tasks"][0]
+        self.assertEqual(task["status"],"pending_lead_review")
+        self.assertEqual(task["report_time"],T2)
