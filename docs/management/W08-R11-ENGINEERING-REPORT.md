@@ -65,7 +65,7 @@ Manager collected 46 IDs rather than the estimated 29 because the listed `test_i
 
 All three workers returned final status and stopped. Manager session model selection is recorded as `OWNER_SELECTION / RUNTIME_UNVERIFIED`. Workers were launched with requested model `gpt-6-luna`, high reasoning; runtime identity was not exposed, so it is `RUNTIME_UNVERIFIED` for all.
 
-The campaign began at `2026-12-07 21:30:34 UTC`; the total elapsed duration is measured through the final GitHub checkpoint/report publication recorded on Issue #100 and in the final checkpoint section below. Worker execution windows are preserved in the case ledger. Manager per-command wall-clock timestamps were not exposed by the command tool and remain explicitly null; pytest durations and ordered command output were retained instead.
+The campaign began at `2026-12-07 21:30:34 UTC`. Engineering, individual test execution, review, integration and the first GitHub report/checkpoint publication completed at `2026-12-07 21:53:03 UTC`: **22 minutes 29 seconds elapsed**. The Issue #100 and Issue #10 status comments were published immediately afterward. Worker execution windows are preserved in the case ledger. Manager per-command wall-clock timestamps were not exposed by the command tool and remain explicitly null; pytest durations and ordered command output were retained instead.
 
 ## Deferred scope and project state
 
