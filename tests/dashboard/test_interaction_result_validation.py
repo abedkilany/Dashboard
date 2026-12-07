@@ -418,50 +418,48 @@ def execution_request():
 def test_current_grant_is_resolved_after_semantics_and_passed_to_dispatch():
     async def scenario():
         events = []
+        dispatcher = _QueryDispatcher(events=events)
+        service = _PlanPinnedService(
+            dashboards=_DashboardReader(),
+            semantics=_SemanticReader(),
+            query_authorization=_QueryAuthorizer(events=events),
+            dispatcher=dispatcher,
+        )
 
-    asyncio.run(scenario())
-
-    dispatcher = _QueryDispatcher(events=events)
-    service = _PlanPinnedService(
-        dashboards=_DashboardReader(),
-        semantics=_SemanticReader(),
-        query_authorization=_QueryAuthorizer(events=events),
-        dispatcher=dispatcher,
-    )
-
-    result = await service.execute(
-        scope=SCOPE,
-        dashboard_id="dashboard.sales",
-        request=execution_request(),
-        cancellation=SimpleNamespace(is_set=lambda: False),
-    )
-
-    assert events == ["authorize", "dispatch"]
-    assert dispatcher.grants == [grant()]
-    assert result.page.dataset == DATASET
-
-
-def test_query_authorization_denial_prevents_dispatch():
-    async def scenario():
-        events = []
-
-    asyncio.run(scenario())
-
-    dispatcher = _QueryDispatcher(events=events)
-    service = _PlanPinnedService(
-        dashboards=_DashboardReader(),
-        semantics=_SemanticReader(),
-        query_authorization=_QueryAuthorizer(events=events, should_deny=True),
-        dispatcher=dispatcher,
-    )
-
-    with pytest.raises(DashboardInteractionDenied):
-        await service.execute(
+        result = await service.execute(
             scope=SCOPE,
             dashboard_id="dashboard.sales",
             request=execution_request(),
             cancellation=SimpleNamespace(is_set=lambda: False),
         )
 
-    assert events == ["authorize"]
-    assert dispatcher.grants == []
+        assert events == ["authorize", "dispatch"]
+        assert dispatcher.grants == [grant()]
+        assert result.page.dataset == DATASET
+
+    asyncio.run(scenario())
+
+
+def test_query_authorization_denial_prevents_dispatch():
+    async def scenario():
+        events = []
+        dispatcher = _QueryDispatcher(events=events)
+        service = _PlanPinnedService(
+            dashboards=_DashboardReader(),
+            semantics=_SemanticReader(),
+            query_authorization=_QueryAuthorizer(events=events, should_deny=True),
+            dispatcher=dispatcher,
+        )
+
+        with pytest.raises(DashboardInteractionDenied):
+            await service.execute(
+                scope=SCOPE,
+                dashboard_id="dashboard.sales",
+                request=execution_request(),
+                cancellation=SimpleNamespace(is_set=lambda: False),
+            )
+
+        assert events == ["authorize"]
+        assert dispatcher.grants == []
+
+    asyncio.run(scenario())
