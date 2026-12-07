@@ -669,7 +669,7 @@ def team(rows, now, config=None):
             and timestamp(r["timestamp_utc"])>=timestamp(current["activated_at"]) and timestamp(r["timestamp_utc"])*1000<=now] if current else []
     workers=[{k:v for k,v in r.items() if k in allowed} for r in latest(scoped,"worker","worker_id").values()]
     # Keep unregistered-scope events as history only; registered missions are role-filtered.
-    event_rows=sorted((r for r in worker_rows if r.get("type")=="worker"),key=lambda r:timestamp(r["timestamp_utc"]))
+    event_rows=sorted((r for r in worker_rows if r.get("type")=="worker" and timestamp(r["timestamp_utc"])*1000<=now),key=lambda r:timestamp(r["timestamp_utc"]))
     deduplicated={}
     for row in event_rows:
         key=(row.get("scope_id"),row.get("worker_id"),row.get("task_id"),row.get("status"),row.get("timestamp_utc"))
@@ -703,7 +703,10 @@ def queue(scope, progress, workers, activity, now):
     for p in scope["phases"]:
         for l in p["leaves"]:
             ident=l["id"]
-            w=max((w for w in task_reports if w.get("task_id",w.get("id"))==ident),
+            reports=[w for w in task_reports if w.get("task_id",w.get("id"))==ident]
+            observed=[w for w in reports if timestamp(w.get("timestamp_utc",w.get("at")))*1000<=now]
+            # A future report must not hide a genuine earlier assignment.
+            w=max(observed or reports,
                   key=lambda x:timestamp(x.get("timestamp_utc",x.get("at"))),default=None)
             report_at=w.get("timestamp_utc",w.get("at")) if w else None
             fresh=bool(w and 0<=now-int(timestamp(report_at)*1000)<=7200000)
