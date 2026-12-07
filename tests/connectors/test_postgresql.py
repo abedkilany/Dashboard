@@ -474,7 +474,7 @@ def test_row_result_pagination_respects_page_and_total_row_caps() -> None:
     )
     assert second.row_count == 1
     assert second.next_page_token is None
-    assert connection.calls[-1][1] == (1, 2)
+    assert connection.calls[-1][1] == (2, 2)
 
 
 def test_global_row_ceiling_detects_one_extra_row_without_silent_truncation() -> None:
