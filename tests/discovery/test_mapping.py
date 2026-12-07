@@ -430,9 +430,9 @@ def test_concurrent_identical_suggestion_request_dispatches_provider_once():
 
         async def suggest(self, request):
             self.requests.append(request)
-            self.order.append("provider")
+            self.timeline.append("provider")
             self.started.set()
-            await self.release.wait()
+            await asyncio.wait_for(self.release.wait(), timeout=5)
             return self.response
 
     provider = BlockingProvider()
@@ -446,17 +446,25 @@ def test_concurrent_identical_suggestion_request_dispatches_provider_once():
             object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
             request_id=REQUEST_ID,
         ))
-        await provider.started.wait()
-        with pytest.raises(MappingServiceError) as duplicate:
-            await service.create_suggestion_drafts(
-                scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
-                object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
-                request_id=REQUEST_ID,
-            )
-        assert duplicate.value.code is MappingErrorCode.CONFLICT
-        provider.release.set()
-        result = await first
-        return result
+        try:
+            await asyncio.wait_for(provider.started.wait(), timeout=5)
+            with pytest.raises(MappingServiceError) as duplicate:
+                await asyncio.wait_for(
+                    service.create_suggestion_drafts(
+                        scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
+                        object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
+                        request_id=REQUEST_ID,
+                    ),
+                    timeout=5,
+                )
+            assert duplicate.value.code is MappingErrorCode.CONFLICT
+            provider.release.set()
+            return await asyncio.wait_for(first, timeout=5)
+        finally:
+            provider.release.set()
+            if not first.done():
+                first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
 
     result = run(scenario())
     assert len(result) == 2
