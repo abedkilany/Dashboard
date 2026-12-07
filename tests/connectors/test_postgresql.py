@@ -505,7 +505,19 @@ def test_global_row_ceiling_detects_one_extra_row_without_silent_truncation() ->
 
 def test_pagination_is_bounded_to_global_row_ceiling() -> None:
     rows = [("public", "t", "table", f"c{i}", i + 1, "text", True) for i in range(4)]
-    connection = FakeConnection(rows=rows)
+
+    class PaginatedMetadataConnection(FakeConnection):
+        async def execute(self, query: str, params=()):
+            self.calls.append((query, tuple(params)))
+            if "information_schema.columns" in query:
+                _, fetch_count, offset = params
+                return FakeCursor(
+                    description=COLUMN_NAMES,
+                    rows=rows[offset : offset + fetch_count],
+                )
+            return FakeCursor()
+
+    connection = PaginatedMetadataConnection(rows=rows)
     connector, _, _ = make_connector(connection)
 
     result = run(
