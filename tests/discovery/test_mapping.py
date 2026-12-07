@@ -595,7 +595,10 @@ def test_malformed_create_lease_fails_closed():
         class MalformedLeaseRepository(MemoryMappingRepository):
             async def reserve_create_request(self, **kwargs):
                 reservation = await super().reserve_create_request(**kwargs)
-                return replace(reservation, lease_expires_at=expiry)
+                malformed = replace(reservation, lease_expires_at=expiry)
+                key = (malformed.tenant_id, malformed.source_id, malformed.request_id)
+                self.reservations[key] = malformed
+                return malformed
 
         service, _, _, repository, _ = make_service(repository=MalformedLeaseRepository())
         with pytest.raises(MappingServiceError) as failure:
