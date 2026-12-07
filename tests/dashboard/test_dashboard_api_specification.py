@@ -195,7 +195,11 @@ def test_export_requires_and_forwards_exact_dashboard_revision():
 
 
 def test_visualization_requires_expected_revision():
-    response = _client(with_scope=True).post(
+    services = DashboardServices(
+        dashboards=object(), interactions=object(), visualizations=object(),
+        exports=object(),
+    )
+    response = _client(with_scope=True, services=services).post(
         "/api/v1/dashboards/dashboard.synthetic/visualizations",
         json={"widget_id": "tile.synthetic"},
     )
