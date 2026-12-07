@@ -19,7 +19,6 @@ from dashboard_api.dashboard.exports import DashboardExportFormat, DashboardExpo
 from dashboard_api.analytics.kpi import KpiFilter
 from dashboard_api.analytics.contracts import FilterOperator
 from dashboard_api.analytics.semantic import SemanticScalarType
-from dashboard_api.analytics.semantic_result import SemanticResult, SemanticValueState, SemanticFreshness
 
 from test_w06_integration_specification import (
     NeverCancelled,
@@ -27,7 +26,6 @@ from test_w06_integration_specification import (
     build_services,
     interaction_request,
     layout,
-    semantic_provenance,
     run,
 )
 
@@ -68,12 +66,8 @@ def test_chart_without_saved_category_binding_fails_closed_without_disabling_lay
         original.model_dump(mode="python") | {"tiles": tuple(tiles)}
     )
     saved_record = DashboardRecord(revision=5, layout=saved_layout)
-    result = SemanticResult(kpi_id="kpi.total", kpi_version=1,
-                            state=SemanticValueState.VALUE, value=0,
-                            freshness=SemanticFreshness.CURRENT,
-                            provenance=semantic_provenance(field_id="field.order_count"))
     _, _, dispatcher, _, visualizations, _ = build_services(
-        dashboard_record=saved_record, kpi_result=result)
+        dashboard_record=saved_record)
 
     with pytest.raises(DashboardDenied):
         run(
@@ -94,16 +88,18 @@ def test_chart_without_saved_category_binding_fails_closed_without_disabling_lay
 
     assert saved_record.revision == 5
     assert dispatcher.calls == []
-    kpi = run(
+    table = run(
         visualizations.render(
             scope=SCOPE,
             dashboard_id="dashboard.sales",
-            request=DashboardVisualizationRequest(widget_id="tile.total"),
+            request=DashboardVisualizationRequest(widget_id="tile.orders"),
             cancellation=NeverCancelled(),
             expected_dashboard_revision=5,
         )
     )
-    assert kpi.widget_id == "tile.total"
+    assert table.widget_id == "tile.orders"
+    assert saved_record.revision == 5
+    assert len(dispatcher.calls) == 1
 
 
 def test_export_service_forwards_filter_drilldown_revision_and_page_cursor():
