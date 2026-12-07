@@ -22,12 +22,12 @@ void main() {
     expect(find.byType(DashboardChartWidget), findsOneWidget);
     expect(find.byType(DashboardTableWidget), findsOneWidget);
 
-    final chartTitle = find.descendant(
-      of: find.byType(DashboardChartWidget),
+    final tableTitle = find.descendant(
+      of: find.byType(DashboardTableWidget),
       matching: find.text('Orders by region'),
     );
-    expect(chartTitle, findsOneWidget);
-    final heading = tester.getSemantics(chartTitle);
+    expect(tableTitle, findsOneWidget);
+    final heading = tester.getSemantics(tableTitle);
     expect(heading.hasFlag(SemanticsFlag.isHeader), isTrue);
     expect(find.text('Orders by region'), findsWidgets);
   });
