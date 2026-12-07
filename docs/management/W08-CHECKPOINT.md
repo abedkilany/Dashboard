@@ -1,12 +1,12 @@
 # W08 — lead-only readiness checkpoint
 
-Checkpoint timestamp: `2026-12-07T17:45:44Z`.
+Checkpoint timestamp: `2026-12-07T19:03:06Z`.
 
-Manager status: W08-R07 individual campaign delivered; all three workers and the manager are stopped. The 46 authorized test bodies ran once: 36 PASS and 10 FAIL on their recorded source snapshots. The one additional invocation for each failed body ended in compile/setup ERROR with zero bodies, so all ten fixes remain unverified by a post-fix body run. Requested model was Luna 6 High (`gpt-6-luna`, high); manager and worker runtime identity is `RUNTIME_UNVERIFIED` because the execution platform does not expose it.
+Manager status: awaiting lead review of individual validation; W08-R07 team stopped; W08-R08 lead corrections integrated. No active manager or workers.
 
-- Current integration head: `6e98105002b7a9ad74815bc5dec4f6ba622db3ba` (report, case ledger, raw worker ledgers and retained manager/worker1 transcripts are committed).
+- Current integration head: `fab3bbd32c5ce20826e9fff929c9efaaf1e32f8d`.
 - Current reviewed W08 progress: 25/100 mission points.
-- Product/test source candidate: `b63561beff2f3753d216bf25c11d034fd8033226`; W08-R07 report, exact 46-case ledger and individual transcripts are committed documentation evidence.
+- Product/test source candidate: `fab3bbd32c5ce20826e9fff929c9efaaf1e32f8d`; R08 scoped corrections integrated, NOT_RUN.
 - Tracking issue #100; stacked PR #101 remains open, draft and unmerged. No product code was merged into `main`.
 - R04 exact case ledger: [W08-R04-CASE-TRIAGE.jsonl](W08-R04-CASE-TRIAGE.jsonl); engineering report: [W08-R04-ENGINEERING-REPORT.md](W08-R04-ENGINEERING-REPORT.md).
 - R04 triage covers 55 unique exact IDs: 54 historical FAIL/ERROR IDs (53 FAIL, 1 ERROR) plus one directly R03-affected Flutter selector without a historical failure record. All remain `NOT_RUN` at R04 head. W1 reviewed 13, W2 reviewed 38, W3 reviewed three Python historical failures and one directly affected Flutter selector. No R02 PASS was transferred or overwritten.
@@ -29,7 +29,7 @@ W02-DEBT-01–04 remain OPEN. Engine remains undecided. Production identity, dur
 
 ## R05/R06 historical follow-up (superseded by R07)
 
-R05 delivered 50 executed Python bodies: 44 PASS and one FAIL at source `e40d00d930b06d64c633c1430414e2c7b1eb94e4`, plus five PASS at reporting main `c1a35fd48c89ff224df0d3f61934994a6f2f86bc`. Flutter selector returned no tests; NOT_RUN. Evidence: #100 comment 7488865526. No transfer of PASS across SHA. R06 PR #108 corrected the descriptive lineage wording without relaxing assertions. Flutter selector correction is command-only: remove regex anchors from literal --plain-name and use the exact source-declared name. Both outstanding cases await owner-authorized single-case verification; no new tests run by lead. Nine unknown collection modules, other historical Flutter errors, deferred environment cases and final release gates remain open. No product merge to main or additional credit.
+R05 delivered 50 executed Python bodies: 44 PASS and one FAIL at source `e40d00d930b06d64c633c1430414e2c7b1eb94e4`, plus five PASS at reporting main `c1a35fd48c89ff224df0d3f61934994a6f2f86bc`. Flutter selector returned no tests; NOT_RUN. Evidence: #100 comment 7488865526. No transfer of PASS across SHA. R06 PR #108 corrected the descriptive lineage wording without relaxing assertions. Flutter selector correction is command-only: remove regex anchors from literal --plain-name and use the exact source-declared name. Both R06 cases passed in authorized GitHub Actions run 47872634364 at 1fc00a90c6811dd395ea38856d3562880ec71003. No result transfer to later SHAs. Nine unknown collection modules, other historical Flutter errors, deferred environment cases and final release gates remain open. No product merge to main or additional credit.
 
 
 ## W08-R07 final checkpoint
@@ -43,3 +43,7 @@ Owner activation was the exact-case instruction in [issue #100 comment 748984799
 - 24 corrected path invocations followed selector errors with zero bodies. No successful body was run twice. No suite, build, lint, CI, database, container or live-data task ran.
 - Flutter 3.50.2 / Dart 3.14.2 was installed from the official pinned archive and checksum verified. Locked dependencies resolved successfully. Later dependency setup succeeded after the manager retry invocations, but no test body was launched afterward.
 - Development remains 925/1000; acceptance remains 25/1000. W08 mission progress remains 25/100. No new points or acceptance. PR #101 stays open/unmerged; all workers stopped.
+
+## W08-R08 lead corrections
+
+Lead review #100 comment 7492959150. PR #110 restores English-first generator configuration and generated locale order; initializes locale date symbols in standalone test; scopes heading finder and vertical scrolling to intended widgets and asserts exact dataset revision. Existing accessibility assertions unchanged. The 10 R07 initial FAILs and 10 zero-body retry errors remain historical evidence; no current candidate PASS claim. Pending explicit owner authorization for ten individual Flutter invocations on `fab3bbd32c5ce20826e9fff929c9efaaf1e32f8d`; no successful tests repeated, no new credit or main product merge. R07 remains stopped; deferred cases and collection blockers unchanged.
