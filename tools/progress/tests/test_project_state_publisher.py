@@ -111,6 +111,16 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(progress["accepted"], 0)
         self.assertEqual(warnings, [])
 
+    def test_missing_delivery_evidence_fails_closed(self):
+        scope, rows, _, _, get = self._valid_evidence()
+        del rows[0]["evidence"]
+
+        progress, warnings = p.reconcile(scope, rows, get)
+
+        self.assertEqual(progress["implemented"], 0)
+        self.assertEqual(progress["accepted"], 0)
+        self.assertEqual(warnings, ["Delivery evidence not verified: P01-T03-L01"])
+
     def test_manager_review_requires_owner_authored_note(self):
         scope, rows, notes, _, get = self._valid_evidence()
         notes["/issues/comments/900"]["user"]["login"] = "different-user"
