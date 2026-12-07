@@ -700,13 +700,10 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
           future: _snapshotFuture,
           builder: (context, state) {
             if (state.hasError) {
-              return _safeError(
+              return _safeError(_localizedStatus(
                 strings,
-                _localizedStatus(
-                  strings,
-                  _failureMessageKey(state.error, 'dashboardLoadUnavailable'),
-                ),
-              );
+                _failureMessageKey(state.error, 'dashboardLoadUnavailable'),
+              ));
             }
             if (!state.hasData) {
               return const Center(child: CircularProgressIndicator());
@@ -996,26 +993,10 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
     }
   }
 
-  Widget _safeError(AppLocalizations strings, String text) => Center(
+  Widget _safeError(String text) => Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  strings.welcomeHeading,
-                  style: Theme.of(context).textTheme.headlineMedium,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(strings.welcomeBody),
-              const SizedBox(height: 24),
-              Semantics(liveRegion: true, child: Text(text)),
-            ],
-          ),
+          child: Semantics(liveRegion: true, child: Text(text)),
         ),
       );
 
