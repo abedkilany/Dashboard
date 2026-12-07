@@ -366,7 +366,9 @@ def test_json_export_boundary_emits_tagged_decimal_without_float_coercion():
         issues=(),
         as_of=AS_OF,
         next_cursor=None,
-        columns=(TableColumn(field_id="field.amount", label_key="measure.amount"),),
+        # The export boundary joins this policy field to provenance's trusted
+        # dashboard_value binding; keep the synthetic column on that same ID.
+        columns=(TableColumn(field_id="dashboard_value", label_key="measure.amount"),),
         rows=(
             TableRow(
                 row_id="row.synthetic",
