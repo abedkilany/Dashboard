@@ -509,8 +509,9 @@ def test_pagination_is_bounded_to_global_row_ceiling() -> None:
     class PaginatedMetadataConnection(FakeConnection):
         async def execute(self, query: str, params=()):
             self.calls.append((query, tuple(params)))
-            if "information_schema.columns" in query:
-                _, fetch_count, offset = params
+            if "FROM pg_catalog.pg_class" in query:
+                schema_grant, fetch_count, offset = params
+                assert schema_grant == "public"
                 return FakeCursor(
                     description=COLUMN_NAMES,
                     rows=rows[offset : offset + fetch_count],
