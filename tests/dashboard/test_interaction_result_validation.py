@@ -1,5 +1,6 @@
 """Synthetic query receipt, dataset, projection and row validation cases; NOT_RUN."""
 
+import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import UUID
@@ -414,9 +415,12 @@ def execution_request():
     )
 
 
-@pytest.mark.asyncio
-async def test_current_grant_is_resolved_after_semantics_and_passed_to_dispatch():
-    events = []
+def test_current_grant_is_resolved_after_semantics_and_passed_to_dispatch():
+    async def scenario():
+        events = []
+
+    asyncio.run(scenario())
+
     dispatcher = _QueryDispatcher(events=events)
     service = _PlanPinnedService(
         dashboards=_DashboardReader(),
@@ -437,9 +441,12 @@ async def test_current_grant_is_resolved_after_semantics_and_passed_to_dispatch(
     assert result.page.dataset == DATASET
 
 
-@pytest.mark.asyncio
-async def test_query_authorization_denial_prevents_dispatch():
-    events = []
+def test_query_authorization_denial_prevents_dispatch():
+    async def scenario():
+        events = []
+
+    asyncio.run(scenario())
+
     dispatcher = _QueryDispatcher(events=events)
     service = _PlanPinnedService(
         dashboards=_DashboardReader(),
