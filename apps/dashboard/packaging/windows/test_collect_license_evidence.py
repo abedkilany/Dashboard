@@ -1,5 +1,8 @@
 """Source-level unit tests authored for R17; not executed without owner approval."""
 import hashlib
+import io
+import zipfile
+from unittest.mock import patch
 import importlib.util
 from pathlib import Path
 import tempfile
@@ -48,6 +51,28 @@ class NoticeCollectorTests(unittest.TestCase):
             self.assertTrue(collector.is_notice(name))
         self.assertFalse(collector.is_notice("lib/main.dart"))
         self.assertFalse(collector.root_license("example/LICENSE"))
+
+
+    def test_shared_framework_notice_only_for_reviewed_packages(self):
+        header = b"Copyright The Flutter Authors.\nBSD-style license\nfound in the LICENSE file."
+        raw = b"original reviewed framework license"
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            archive_bytes = io.BytesIO()
+            with zipfile.ZipFile(archive_bytes, "w") as archive:
+                archive.writestr("flutter/LICENSE", raw)
+                for name in ("flutter_localizations", "flutter_test"):
+                    archive.writestr(collector.SDK_PATHS[name] + f"lib/{name}.dart", header)
+            with zipfile.ZipFile(archive_bytes) as archive:
+                with patch.object(collector, "digest", return_value="a3a9fd82f800a47377f7d3f60c60a5c91cae0495be8f329031e1448ce0f5dab9"):
+                    for name in ("flutter_localizations", "flutter_test"):
+                        entry = collector.sdk_notices(archive, collector.SDK_PATHS[name], root / name)[0]
+                        self.assertEqual(entry["source_archive_path"], "flutter/LICENSE")
+                        self.assertEqual((root / name / entry["path"]).read_bytes(), raw)
+                    with self.assertRaises(ValueError):
+                        collector.sdk_notices(archive, collector.SDK_PATHS["sky_engine"], root / "sky_engine")
+                with self.assertRaises(ValueError):
+                    collector.sdk_notices(archive, collector.SDK_PATHS["flutter_test"], root / "unreviewed")
 
 
 if __name__ == "__main__":
