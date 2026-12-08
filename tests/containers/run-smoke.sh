@@ -228,7 +228,7 @@ if selected C5; then
   db_id="$(compose "$healthy_project" ps --quiet db)"
   secret_source="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/run/secrets/postgres_admin_password"}}{{.Source}}{{end}}{{end}}' "$db_id")"
   if [[ "$secret_source" != "$password_file" ]] || ! compose "$healthy_project" exec --no-TTY db test -r /run/secrets/postgres_admin_password; then
-    printf 'C5 failed: Postgres secret is not mounted from this run's temporary file.\n' >&2
+    printf 'C5 failed: Postgres secret is not mounted from the temporary file for this run.\n' >&2
     exit 1
   fi
   printf 'C5 passed: only loopback ports are published and the DB secret is file-backed; API has no DB/secret environment keys.\n'
