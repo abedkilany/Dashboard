@@ -2,11 +2,11 @@
 
 Checkpoint timestamp: `2026-12-07T21:10:48Z`.
 
-Manager status: awaiting lead review of remaining backend checks; R10 async test runner correction delivered. No active manager or workers.
+Manager status: W08-R11/R12 targeted backend recovery closed; awaiting lead/owner decision on remaining infrastructure and Windows readiness. No active manager or workers.
 
-- Current integration head: `3e10f1585f031f9244e940c53840f38fac3409d3`.
+- Current integration head: `20cb2895ef68c19da45044f46d3c9a61f9fa9891` (subsequent checkpoint-only delta).
 - Current reviewed W08 progress: 25/100 mission points.
-- Product/test source candidate: `3e10f1585f031f9244e940c53840f38fac3409d3`; R10 eight async runner corrections NOT_RUN.
+- Product/test source candidate: `20cb2895ef68c19da45044f46d3c9a61f9fa9891`; R12 sole residual PASS at this exact SHA; other historical results remain tied to their execution revisions.
 - Tracking issue #100; stacked PR #101 remains open, draft and unmerged. No product code was merged into `main`.
 - R04 exact case ledger: [W08-R04-CASE-TRIAGE.jsonl](W08-R04-CASE-TRIAGE.jsonl); engineering report: [W08-R04-ENGINEERING-REPORT.md](W08-R04-ENGINEERING-REPORT.md).
 - R04 triage covers 55 unique exact IDs: 54 historical FAIL/ERROR IDs (53 FAIL, 1 ERROR) plus one directly R03-affected Flutter selector without a historical failure record. All remain `NOT_RUN` at R04 head. W1 reviewed 13, W2 reviewed 38, W3 reviewed three Python historical failures and one directly affected Flutter selector. No R02 PASS was transferred or overwritten.
@@ -74,3 +74,8 @@ Engineering, case execution, review, integration, and the first GitHub report/ch
 - Workers 1, 2 and 3 all returned final status and stopped. Manager status: stopped after review, integration and reporting. Model: manager `OWNER_SELECTION / RUNTIME_UNVERIFIED`; workers were launched with requested `gpt-6-luna` high, runtime identity unverified.
 - The 10 PostgreSQL metadata/migration tests and five Docker C2–C6 scenarios remain untouched and deferred. Development progress remains 925/1000; acceptance remains 25/1000. No manual progress board edits, Windows copy, or merge to `main`.
 - PR #101 remains open/draft. Next action is a separate authorized verification for the blocked exact case after restoring its original assertions; no additional case retries from this campaign are pending.
+
+
+## W08-R12 — targeted backend recovery closed (2026-12-08)
+
+Owner authorization: issue #100 comment 7510651984. Workflow-only PR #115 merged to main; no product merge. GitHub Actions [run 48018632781](https://github.com/abedkilany/Dashboard/actions/runs/48018632781), [job 147313853111](https://github.com/abedkilany/Dashboard/actions/runs/48018632781/job/147313853111), independently reviewed: exact checkout `20cb2895ef68c19da45044f46d3c9a61f9fa9891`, Python 3.12.14, pytest 8.3.5, locked dependencies, exact node `tests/dashboard/test_visualization_export_service_integration_specification.py::test_chart_without_saved_category_binding_fails_closed_without_disabling_layout_read`, one PASS in 0.66s, JUnit one-case success guard passed. Original assertions retained; accepted fixture correction e61ed87 resolves the previous failure. One nonblocking Starlette/AnyIO deprecation warning; Actions Node runtime deprecation also noted. No further tests or retries. R11/R12 cumulative distinct case disposition: 137/137 PASS on their respective executed SHAs, 0 outstanding in this campaign; not a full final-snapshot pass. R11 ledger remains historical, including excluded unauthorized retry. Fifteen infrastructure cases (10 PostgreSQL and five Docker) remain deferred, not waived. Development 925/1000 and acceptance 25/1000 unchanged. No Windows build or final acceptance. PR #101 remains open/draft. All workers stopped. Next gate: owner decision on deferred infrastructure and Windows packaging readiness.
