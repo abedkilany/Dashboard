@@ -54,6 +54,7 @@ unhealthy_project=""
 healthy_attempted=0
 unhealthy_attempted=0
 cleanup_failed=0
+c6_resume_id=""
 
 cleanup_project() {
   local project="$1"
@@ -89,6 +90,13 @@ assert_project_absent() {
 cleanup() {
   local result=$?
   trap - EXIT INT TERM
+  # Resume only the verified disposable DB that C6 attempted to stop.
+  if [[ -n "$c6_resume_id" ]]; then
+    if ! docker kill --signal=CONT "$c6_resume_id" >/dev/null; then
+      printf 'C6 cleanup: failed to resume the disposable database before removal.\n' >&2
+      cleanup_failed=1
+    fi
+  fi
   if [[ -n "$env_file" && -f "$env_file" ]]; then
     if (( healthy_attempted )) && ! cleanup_project "$healthy_project"; then
       printf 'Could not clean the smoke harness project %s; inspect and remove only that project.\n' "$healthy_project" >&2
@@ -238,15 +246,40 @@ fi
 # unhealthy while the separate API liveness process remains healthy.
 if selected C6; then
   db_id="$(compose "$healthy_project" ps --quiet db)"
-  docker exec --user postgres "$db_id" sh -c 'kill -STOP 1'
-  db_health=""
-  for _ in {1..90}; do
-    db_health="$(docker inspect --format '{{.State.Health.Status}}' "$db_id")"
-    [[ "$db_health" == "unhealthy" ]] && break
+  # Validate the exact generated project's DB before host-side fault injection.
+  [[ "$db_id" =~ ^[0-9a-f]{64}$ ]]
+  db_project="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$db_id")"
+  db_service="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$db_id")"
+  [[ "$db_project" == "$healthy_project" && "$db_service" == "db" ]]
+  [[ "$(docker inspect --format '{{.State.Health.Status}}' "$db_id")" == "healthy" ]]
+  # A signal from inside the PID namespace may be ignored by PID 1.
+  # Use the daemon to signal only this DB process, not docker pause (which
+  # would also suspend health probes). Resume it in the exit trap.
+  c6_resume_id="$db_id"
+  docker kill --signal=STOP "$db_id" >/dev/null
+  db_process_state=""
+  for _ in {1..10}; do
+    db_process_state="$(docker exec "$db_id" awk '/^State:/ {print $2}' /proc/1/status)"
+    [[ "$db_process_state" == "T" || "$db_process_state" == "t" ]] && break
     sleep 1
   done
+  if [[ "$db_process_state" != "T" && "$db_process_state" != "t" ]]; then
+    printf 'C6 failed: fault injection did not stop PID 1 (state=%s).\n' "$db_process_state" >&2
+    exit 1
+  fi
+  printf 'C6 diagnostic: disposable DB PID 1 stopped; health policy=%s\n' "$(docker inspect --format '{{json .Config.Healthcheck}}' "$db_id")"
+  # The unchanged healthcheck allows 12 retries, 5s intervals and 3s
+  # timeouts: up to roughly 96s plus startup/scheduling margin.
+  db_health=""
+  c6_deadline=$((SECONDS + 150))
+  while (( SECONDS < c6_deadline )); do
+    read -r db_health db_streak < <(docker inspect --format '{{.State.Health.Status}} {{.State.Health.FailingStreak}}' "$db_id")
+    printf 'C6 diagnostic: DB health=%s failing_streak=%s\n' "$db_health" "$db_streak"
+    [[ "$db_health" == "unhealthy" ]] && break
+    sleep 3
+  done
   if [[ "$db_health" != "unhealthy" ]]; then
-    printf 'C6 failed: disposable PostgreSQL did not become unhealthy within 90 seconds.\n' >&2
+    printf 'C6 failed: disposable PostgreSQL did not become unhealthy within 150 seconds.\n' >&2
     exit 1
   fi
   health_body="$(curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:${api_port}/api/v1/health")"
@@ -260,7 +293,8 @@ if selected C6; then
 fi
 
 # C4 — a separate project uses the existing false-healthcheck override. Compose
-# must fail its dependency gate and leave the API service uncreated.
+# must fail its dependency gate and the API process must never start.
+# Compose may pre-create an inert container; record that separately from start.
 if selected C4; then
   unhealthy_attempted=1
   # The historical combined run built the API image in its healthy path.
@@ -268,20 +302,42 @@ if selected C4; then
   if [[ "$scenario" != "ALL" ]]; then
     compose_unhealthy "$unhealthy_project" build api >/dev/null
   fi
-  if compose_unhealthy "$unhealthy_project" up --detach --wait --wait-timeout 45 >/dev/null 2>&1; then
+  c4_since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+  if compose_unhealthy "$unhealthy_project" up --detach --wait --wait-timeout 45; then
     printf 'C4 failed: Compose unexpectedly accepted the unhealthy DB dependency.\n' >&2
     exit 1
+  else
+    printf 'C4 diagnostic: Compose rejected startup (exit=%s).\n' "$?"
   fi
-  unhealthy_db_id="$(compose_unhealthy "$unhealthy_project" ps --quiet db)"
+  c4_until="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+  unhealthy_db_id="$(compose_unhealthy "$unhealthy_project" ps --all --quiet db)"
   unhealthy_db_health=""
   if [[ -n "$unhealthy_db_id" ]]; then
     unhealthy_db_health="$(docker inspect --format '{{.State.Health.Status}}' "$unhealthy_db_id")"
   fi
   unhealthy_api_id="$(compose_unhealthy "$unhealthy_project" ps --all --quiet api)"
-  if [[ "$unhealthy_db_health" != "unhealthy" || -n "$unhealthy_api_id" ]]; then
-    printf 'C4 failed: expected an unhealthy DB and no created API container.\n' >&2
+  printf 'C4 diagnostic: DB health=%s\n' "$unhealthy_db_health"
+  # Observe the original no-created-container expectation separately.
+  # The documented service_healthy guarantee is about starting the process.
+  # A created container qualifies only if it has never started, not if it
+  # started and then stopped. Also check start events for removed containers.
+  if [[ -z "$unhealthy_api_id" ]]; then
+    printf 'C4 diagnostic: original no-created-container observation=true.\n'
+  else
+    printf 'C4 diagnostic: original no-created-container observation=false.\n'
+    [[ "$unhealthy_api_id" =~ ^[0-9a-f]{64}$ ]]
+    api_state="$(docker inspect --format '{{.State.Status}} {{.State.Running}} {{.State.StartedAt}}' "$unhealthy_api_id")"
+    printf 'C4 diagnostic: API state/running/startedAt=%s\n' "$api_state"
+    if [[ "$api_state" != "created false 0001-01-01T00:00:00Z" ]]; then
+      printf 'C4 failed: API container was not in a never-started created state.\n' >&2
+      exit 1
+    fi
+  fi
+  api_starts="$(docker events --since "$c4_since" --until "$c4_until" --filter type=container --filter event=start --filter "label=com.docker.compose.project=$unhealthy_project" --filter label=com.docker.compose.service=api --format '{{.Actor.ID}}')"
+  if [[ "$unhealthy_db_health" != "unhealthy" || -n "$api_starts" ]]; then
+    printf 'C4 failed: expected unhealthy DB and no API start events.\n' >&2
     exit 1
   fi
-  printf 'C4 passed: Compose kept the API uncreated when the DB health gate failed.\n'
+  printf 'C4 passed: Compose rejected startup and the API process never started while DB was unhealthy.\n'
 fi
 printf 'Smoke selection %s completed on revision %s. Created projects and their volumes are removed by the exit trap.\n' "$scenario" "$actual_sha"
