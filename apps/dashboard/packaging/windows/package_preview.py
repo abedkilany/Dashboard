@@ -21,6 +21,10 @@ SDK = "66e36808bef44e7eea605e13cb18e809ff6529d4fbda8bb330a0a1e6603775e8"
 EVIDENCE = "8839eaabb80b421dab708957984f3d6cae716927f5739851a4b33ff69830c82b"
 TOOLCHAIN = "e5a54e9f872a912efe34aa41eb662e9b79485524f1b65d604d4a1ce72cd456b6"
 NAME = "Dashboard-Preview-v0.1.0-win-x64"
+REVIEWED_NOTICE_SHA = "2b585deeaa610ac76dfad085003db3ab005012c90921af5d8d83be02103691ab"
+MATERIAL_ICONS_LICENSE_BLOB = "7a4a3ea2424c09fbe48d455aed1eaa94d9124835"
+MATERIAL_ICONS_SOURCE = "https://github.com/google/material-design-icons/blob/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/LICENSE"
+REVIEWED_FONT_SHA = "82bd4d5b7fecee22e3101d544b138794a1ea1b3c6045acbf6cc601c2ad5cfffa"
 MAX_NOTICE = 32 * 1024 * 1024
 NOTICE_PATH = "data/flutter_assets/NOTICES.Z"
 EXPECTED_OUTPUT = {
@@ -47,6 +51,9 @@ No Microsoft redistributable installers are included.
 
 Third-party licenses: see third-party-notices/ and NOTICES.txt.
 The original Flutter NOTICES.Z remains in data/flutter_assets/.
+Material Icons by Google is licensed under Apache License 2.0.
+The shipped MaterialIcons-Regular.otf is subsetted by Flutter for this app.
+See third-party-notices/material-icons/LICENSE.txt and ATTRIBUTION.txt.
 This software is based in part on the work of the FreeType Team.
 This software is based in part on the work of the Independent JPEG Group.
 Third-party notices grant no rights to Dashboard's own proprietary source.
@@ -137,6 +144,28 @@ def decode_notices(data):
     return raw
 
 
+def material_icons_notice(font):
+    if sha(font) != REVIEWED_FONT_SHA:
+        raise ValueError("Material Icons font differs from reviewed build")
+    license_bytes = Path(__file__).with_name("material-icons-LICENSE.txt").read_bytes()
+    # Git checkout on Windows may convert line endings; recover the exact
+    # upstream LF document only if its Git blob identity matches.
+    license_bytes = license_bytes.replace(b"\r\n", b"\n")
+    blob = hashlib.sha1(f"blob {len(license_bytes)}\0".encode() + license_bytes).hexdigest()
+    if blob != MATERIAL_ICONS_LICENSE_BLOB:
+        raise ValueError("Material Icons upstream license blob mismatch")
+    attribution = (
+        "Material Icons by Google. Apache License, Version 2.0.\n"
+        "MaterialIcons-Regular.otf was subsetted by Flutter for Dashboard Preview.\n"
+        "Source license: " + MATERIAL_ICONS_SOURCE + "\n"
+        "Pinned Flutter fonts archive: flutter_infra_release/flutter/fonts/"
+        "3012db47f3130e62f7cc0beabff968a33cbec8d8/fonts.zip\n"
+        "Reviewed subset SHA-256: " + REVIEWED_FONT_SHA + "\n"
+    ).encode("utf-8")
+    return {"material-icons/LICENSE.txt": license_bytes,
+            "material-icons/ATTRIBUTION.txt": attribution}
+
+
 def make_preview(release, evidence, output, operation, approved):
     originals = verified_evidence(evidence)
     files = release_files(release)
@@ -162,8 +191,12 @@ def make_preview(release, evidence, output, operation, approved):
     if operation == "review":
         print("NOTICE_REVIEW_ONLY; no executable uploaded")
         return
-    if operation != "package" or not re.fullmatch(r"[0-9a-f]{64}", approved) or approved != notice_hash:
+    if operation != "package" or approved != REVIEWED_NOTICE_SHA or approved != notice_hash:
         raise ValueError("Generated notice content has not been approved; no executable archive")
+    originals.update(material_icons_notice(files["data/flutter_assets/fonts/MaterialIcons-Regular.otf"]))
+    metadata["material_icons_license_blob"] = MATERIAL_ICONS_LICENSE_BLOB
+    metadata["material_icons_license_source"] = MATERIAL_ICONS_SOURCE
+    metadata["material_icons_font_sha256"] = REVIEWED_FONT_SHA
     payload = dict(files)
     payload["NOTICES.txt"] = notices
     payload["README.txt"] = README.encode("utf-8")
