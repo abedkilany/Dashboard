@@ -263,6 +263,11 @@ fi
 # must fail its dependency gate and leave the API service uncreated.
 if selected C4; then
   unhealthy_attempted=1
+  # The historical combined run built the API image in its healthy path.
+  # An isolated C4 run must provision that same image before the health gate.
+  if [[ "$scenario" != "ALL" ]]; then
+    compose_unhealthy "$unhealthy_project" build api >/dev/null
+  fi
   if compose_unhealthy "$unhealthy_project" up --detach --wait --wait-timeout 45 >/dev/null 2>&1; then
     printf 'C4 failed: Compose unexpectedly accepted the unhealthy DB dependency.\n' >&2
     exit 1
