@@ -34,9 +34,12 @@ class PreviewPackagingTests(unittest.TestCase):
             self.assertFalse((out / "delivery").exists())
 
     def test_approved_package_preserves_notices_and_executable(self):
-        files = {"dashboard.exe": b"synthetic", preview.NOTICE_PATH: gzip.compress(b"license")}
+        files = {"dashboard.exe": b"synthetic", preview.NOTICE_PATH: gzip.compress(b"license"),
+                 "data/flutter_assets/fonts/MaterialIcons-Regular.otf": b"synthetic font"}
         with tempfile.TemporaryDirectory() as d, \
                 patch.object(preview, "verified_evidence", return_value={"LICENSE": b"original"}), \
+                patch.object(preview, "REVIEWED_NOTICE_SHA", preview.sha(b"license")), \
+                patch.object(preview, "REVIEWED_FONT_SHA", preview.sha(b"synthetic font")), \
                 patch.object(preview, "release_files", return_value=files):
             out = Path(d) / "out"
             preview.make_preview(Path(d), Path(d), out, "package", preview.sha(b"license"))
@@ -48,6 +51,12 @@ class PreviewPackagingTests(unittest.TestCase):
                 self.assertEqual(archive.read(root + preview.NOTICE_PATH), files[preview.NOTICE_PATH])
                 self.assertEqual(archive.read(root + "NOTICES.txt"), b"license")
                 self.assertIn(root + "SHA256SUMS.txt", archive.namelist())
+                self.assertIn(b"Apache License", archive.read(root + "third-party-notices/material-icons/LICENSE.txt"))
+                self.assertIn(b"subsetted", archive.read(root + "third-party-notices/material-icons/ATTRIBUTION.txt"))
+
+    def test_material_icons_font_drift_blocks_packaging(self):
+        with self.assertRaises(ValueError):
+            preview.material_icons_notice(b"unreviewed font")
 
     def test_reject_unreviewed_artifact_and_unexpected_release_file(self):
         with tempfile.TemporaryDirectory() as d:
