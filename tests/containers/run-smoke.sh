@@ -1,19 +1,30 @@
 #!/usr/bin/env bash
-# Owner-authorized, synthetic-only T06 smoke harness. Never called by CI.
+# Owner-authorized, synthetic-only T06 smoke harness. Manual execution only;
+# a manually dispatched CI job must be scoped to a single authorized scenario.
 set -Eeuo pipefail
 umask 077
 
 usage() {
-  printf 'Usage: %s --authorized-sha <full-40-character-commit-sha>\n' "$0" >&2
+  printf 'Usage: %s --authorized-sha <full-40-character-commit-sha> [--scenario C2|C3|C4|C5|C6]\n' "$0" >&2
   printf 'The flag binds the run to a revision; it is not owner authorization.\n' >&2
 }
 
-if [[ $# -ne 2 || "$1" != "--authorized-sha" || ! "$2" =~ ^[0-9a-f]{40}$ ]]; then
+if [[ ( $# -ne 2 && $# -ne 4 ) || "$1" != "--authorized-sha" || ! "$2" =~ ^[0-9a-f]{40}$ ]]; then
   usage
   exit 2
 fi
 
 authorized_sha="$2"
+scenario="ALL"
+if [[ $# -eq 4 ]]; then
+  if [[ "$3" != "--scenario" || ! "$4" =~ ^C[2-6]$ ]]; then
+    usage
+    exit 2
+  fi
+  scenario="$4"
+fi
+# ALL is the historical harness mode and requires its own explicit owner scope.
+selected() { [[ "$scenario" == "ALL" || "$scenario" == "$1" ]]; }
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd -- "$script_dir/../.." && pwd)"
 actual_sha="$(git -C "$repo_root" rev-parse HEAD)"
@@ -153,14 +164,16 @@ compose_unhealthy() {
 
 # C1 — assert immutable image/dependency references and the file-backed secret
 # contract from source, then ask Compose to render the temporary configuration.
-grep -Fq 'postgres:17.6-bookworm@sha256:f3bd19c606e442c3d7bdfa8002e03fe260a1023351e0ea4598032022b68dd6e3' "$compose_file"
-grep -Fq 'ghcr.io/astral-sh/uv:0.8.22@sha256:9874eb7afe5ca16c363fe80b294fe700e460df29a55532bbfea234a0f12eddb1' "$repo_root/Dockerfile"
-grep -Fq 'python:3.12.11-slim-bookworm@sha256:519591d6871b7bc437060736b9f7456b8731f1499a57e22e6c285135ae657bf7' "$repo_root/Dockerfile"
-grep -Fq 'RUN uv sync --frozen --no-dev' "$repo_root/Dockerfile"
-grep -Fq 'condition: service_healthy' "$compose_file"
-grep -Fq 'file: ${DASHBOARD_POSTGRES_ADMIN_PASSWORD_FILE:-./.secrets/postgres-admin-password}' "$compose_file"
-compose "$healthy_project" config --quiet
-printf 'C1 passed: pinned inputs and rendered file-backed-secret configuration.\n'
+if selected C1; then
+  grep -Fq 'postgres:17.6-bookworm@sha256:f3bd19c606e442c3d7bdfa8002e03fe260a1023351e0ea4598032022b68dd6e3' "$compose_file"
+  grep -Fq 'ghcr.io/astral-sh/uv:0.8.22@sha256:9874eb7afe5ca16c363fe80b294fe700e460df29a55532bbfea234a0f12eddb1' "$repo_root/Dockerfile"
+  grep -Fq 'python:3.12.11-slim-bookworm@sha256:519591d6871b7bc437060736b9f7456b8731f1499a57e22e6c285135ae657bf7' "$repo_root/Dockerfile"
+  grep -Fq 'RUN uv sync --frozen --no-dev' "$repo_root/Dockerfile"
+  grep -Fq 'condition: service_healthy' "$compose_file"
+  grep -Fq 'file: ${DASHBOARD_POSTGRES_ADMIN_PASSWORD_FILE:-./.secrets/postgres-admin-password}' "$compose_file"
+  compose "$healthy_project" config --quiet
+  printf 'C1 passed: pinned inputs and rendered file-backed-secret configuration.\n'
+fi
 
 # Check the selected Docker/Compose toolchain against the documented target.
 docker_version="$(docker version --format '{{.Server.Version}}')"
@@ -177,80 +190,98 @@ assert_project_absent "$healthy_project"
 assert_project_absent "$unhealthy_project"
 
 # C2/C3/C5/C6 healthy path — all resources belong to the generated project.
-healthy_attempted=1
-compose "$healthy_project" up --build --detach --wait --wait-timeout 120 >/dev/null
-compose "$healthy_project" exec --no-TTY db pg_isready --username=dashboard_dev_admin --dbname=dashboard_dev >/dev/null
-roles="$(compose "$healthy_project" exec --no-TTY db psql --username=dashboard_dev_admin --dbname=dashboard_dev --no-align --tuples-only --command "SELECT rolname || ':' || rolcanlogin::text FROM pg_roles WHERE rolname IN ('dashboard_app', 'dashboard_migrator') ORDER BY rolname")"
-if [[ "$roles" != $'dashboard_app:false\ndashboard_migrator:false' ]]; then
-  printf 'C2 failed: expected the two T05 group roles to exist with LOGIN disabled.\n' >&2
-  exit 1
+if selected C2 || selected C3 || selected C5 || selected C6; then
+  healthy_attempted=1
+  compose "$healthy_project" up --build --detach --wait --wait-timeout 120 >/dev/null
 fi
-printf 'C2 passed: PostgreSQL is ready and both T05 group roles are NOLOGIN.\n'
+if selected C2; then
+  compose "$healthy_project" exec --no-TTY db pg_isready --username=dashboard_dev_admin --dbname=dashboard_dev >/dev/null
+  roles="$(compose "$healthy_project" exec --no-TTY db psql --username=dashboard_dev_admin --dbname=dashboard_dev --no-align --tuples-only --command "SELECT rolname || ':' || rolcanlogin::text FROM pg_roles WHERE rolname IN ('dashboard_app', 'dashboard_migrator') ORDER BY rolname")"
+  if [[ "$roles" != $'dashboard_app:false\ndashboard_migrator:false' ]]; then
+    printf 'C2 failed: expected the two T05 group roles to exist with LOGIN disabled.\n' >&2
+    exit 1
+  fi
+  printf 'C2 passed: PostgreSQL is ready and both T05 group roles are NOLOGIN.\n'
+fi
 
-health_body="$(curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:${api_port}/api/v1/health")"
-if [[ "$health_body" != '{"status":"ok"}' ]]; then
-  printf 'C3 failed: API liveness returned an unexpected response.\n' >&2
-  exit 1
+if selected C3; then
+  health_body="$(curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:${api_port}/api/v1/health")"
+  if [[ "$health_body" != '{"status":"ok"}' ]]; then
+    printf 'C3 failed: API liveness returned an unexpected response.\n' >&2
+    exit 1
+  fi
+  printf 'C3 passed: API liveness responds after the healthy DB startup dependency.\n'
 fi
-printf 'C3 passed: API liveness responds after the healthy DB startup dependency.\n'
 
-api_binding="$(compose "$healthy_project" port api 8000)"
-db_binding="$(compose "$healthy_project" port db 5432)"
-if [[ "$api_binding" != "127.0.0.1:${api_port}" || "$db_binding" != "127.0.0.1:${db_port}" ]]; then
-  printf 'C5 failed: published service ports are not bound only to the allocated loopback addresses.\n' >&2
-  exit 1
+if selected C5; then
+  api_binding="$(compose "$healthy_project" port api 8000)"
+  db_binding="$(compose "$healthy_project" port db 5432)"
+  if [[ "$api_binding" != "127.0.0.1:${api_port}" || "$db_binding" != "127.0.0.1:${db_port}" ]]; then
+    printf 'C5 failed: published service ports are not bound only to the allocated loopback addresses.\n' >&2
+    exit 1
+  fi
+  api_env_names="$(compose "$healthy_project" exec --no-TTY api python -c 'import os; print("\n".join(os.environ))')"
+  if grep -Eiq '(^|_)(DATABASE|DB_|POSTGRES|PASSWORD|SECRET)' <<<"$api_env_names"; then
+    printf 'C5 failed: API container environment includes a database or secret-related variable name.\n' >&2
+    exit 1
+  fi
+  db_id="$(compose "$healthy_project" ps --quiet db)"
+  secret_source="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/run/secrets/postgres_admin_password"}}{{.Source}}{{end}}{{end}}' "$db_id")"
+  if [[ "$secret_source" != "$password_file" ]] || ! compose "$healthy_project" exec --no-TTY db test -r /run/secrets/postgres_admin_password; then
+    printf 'C5 failed: Postgres secret is not mounted from this run's temporary file.\n' >&2
+    exit 1
+  fi
+  printf 'C5 passed: only loopback ports are published and the DB secret is file-backed; API has no DB/secret environment keys.\n'
 fi
-api_env_names="$(compose "$healthy_project" exec --no-TTY api python -c 'import os; print("\n".join(os.environ))')"
-if grep -Eiq '(^|_)(DATABASE|DB_|POSTGRES|PASSWORD|SECRET)' <<<"$api_env_names"; then
-  printf 'C5 failed: API container environment includes a database or secret-related variable name.\n' >&2
-  exit 1
-fi
-db_id="$(compose "$healthy_project" ps --quiet db)"
-secret_source="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/run/secrets/postgres_admin_password"}}{{.Source}}{{end}}{{end}}' "$db_id")"
-if [[ "$secret_source" != "$password_file" ]] || ! compose "$healthy_project" exec --no-TTY db test -r /run/secrets/postgres_admin_password; then
-  printf 'C5 failed: Postgres secret is not mounted from this run's temporary file.\n' >&2
-  exit 1
-fi
-printf 'C5 passed: only loopback ports are published and the DB secret is file-backed; API has no DB/secret environment keys.\n'
 
 # C6 — freeze only the disposable Postgres process. Its health check should turn
 # unhealthy while the separate API liveness process remains healthy.
-docker exec --user postgres "$db_id" sh -c 'kill -STOP 1'
-db_health=""
-for _ in {1..90}; do
-  db_health="$(docker inspect --format '{{.State.Health.Status}}' "$db_id")"
-  [[ "$db_health" == "unhealthy" ]] && break
-  sleep 1
-done
-if [[ "$db_health" != "unhealthy" ]]; then
-  printf 'C6 failed: disposable PostgreSQL did not become unhealthy within 90 seconds.\n' >&2
-  exit 1
+if selected C6; then
+  db_id="$(compose "$healthy_project" ps --quiet db)"
+  docker exec --user postgres "$db_id" sh -c 'kill -STOP 1'
+  db_health=""
+  for _ in {1..90}; do
+    db_health="$(docker inspect --format '{{.State.Health.Status}}' "$db_id")"
+    [[ "$db_health" == "unhealthy" ]] && break
+    sleep 1
+  done
+  if [[ "$db_health" != "unhealthy" ]]; then
+    printf 'C6 failed: disposable PostgreSQL did not become unhealthy within 90 seconds.\n' >&2
+    exit 1
+  fi
+  health_body="$(curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:${api_port}/api/v1/health")"
+  api_id="$(compose "$healthy_project" ps --quiet api)"
+  api_health="$(docker inspect --format '{{.State.Health.Status}}' "$api_id")"
+  if [[ "$health_body" != '{"status":"ok"}' || "$api_health" != "healthy" ]]; then
+    printf 'C6 failed: API process liveness did not remain healthy after the DB health failure.\n' >&2
+    exit 1
+  fi
+  printf 'C6 passed: DB became unhealthy while API process liveness remained healthy (documented limitation).\n'
 fi
-health_body="$(curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:${api_port}/api/v1/health")"
-api_id="$(compose "$healthy_project" ps --quiet api)"
-api_health="$(docker inspect --format '{{.State.Health.Status}}' "$api_id")"
-if [[ "$health_body" != '{"status":"ok"}' || "$api_health" != "healthy" ]]; then
-  printf 'C6 failed: API process liveness did not remain healthy after the DB health failure.\n' >&2
-  exit 1
-fi
-printf 'C6 passed: DB became unhealthy while API process liveness remained healthy (documented limitation).\n'
 
 # C4 — a separate project uses the existing false-healthcheck override. Compose
 # must fail its dependency gate and leave the API service uncreated.
-unhealthy_attempted=1
-if compose_unhealthy "$unhealthy_project" up --detach --wait --wait-timeout 45 >/dev/null 2>&1; then
-  printf 'C4 failed: Compose unexpectedly accepted the unhealthy DB dependency.\n' >&2
-  exit 1
+if selected C4; then
+  unhealthy_attempted=1
+  # The historical combined run built the API image in its healthy path.
+  # An isolated C4 run must provision that same image before the health gate.
+  if [[ "$scenario" != "ALL" ]]; then
+    compose_unhealthy "$unhealthy_project" build api >/dev/null
+  fi
+  if compose_unhealthy "$unhealthy_project" up --detach --wait --wait-timeout 45 >/dev/null 2>&1; then
+    printf 'C4 failed: Compose unexpectedly accepted the unhealthy DB dependency.\n' >&2
+    exit 1
+  fi
+  unhealthy_db_id="$(compose_unhealthy "$unhealthy_project" ps --quiet db)"
+  unhealthy_db_health=""
+  if [[ -n "$unhealthy_db_id" ]]; then
+    unhealthy_db_health="$(docker inspect --format '{{.State.Health.Status}}' "$unhealthy_db_id")"
+  fi
+  unhealthy_api_id="$(compose_unhealthy "$unhealthy_project" ps --all --quiet api)"
+  if [[ "$unhealthy_db_health" != "unhealthy" || -n "$unhealthy_api_id" ]]; then
+    printf 'C4 failed: expected an unhealthy DB and no created API container.\n' >&2
+    exit 1
+  fi
+  printf 'C4 passed: Compose kept the API uncreated when the DB health gate failed.\n'
 fi
-unhealthy_db_id="$(compose_unhealthy "$unhealthy_project" ps --quiet db)"
-unhealthy_db_health=""
-if [[ -n "$unhealthy_db_id" ]]; then
-  unhealthy_db_health="$(docker inspect --format '{{.State.Health.Status}}' "$unhealthy_db_id")"
-fi
-unhealthy_api_id="$(compose_unhealthy "$unhealthy_project" ps --all --quiet api)"
-if [[ "$unhealthy_db_health" != "unhealthy" || -n "$unhealthy_api_id" ]]; then
-  printf 'C4 failed: expected an unhealthy DB and no created API container.\n' >&2
-  exit 1
-fi
-printf 'C4 passed: Compose kept the API uncreated when the DB health gate failed.\n'
-printf 'Smoke scenarios C1-C6 completed on revision %s. Both unique projects and their volumes are removed by the exit trap.\n' "$actual_sha"
+printf 'Smoke selection %s completed on revision %s. Created projects and their volumes are removed by the exit trap.\n' "$scenario" "$actual_sha"
