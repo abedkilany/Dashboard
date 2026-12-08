@@ -1,0 +1,50 @@
+name: W08-R12 - sole backend residual check
+on:
+  workflow_dispatch:
+    inputs:
+      authorization:
+        description: 'Owner authorization: sole W08-R12 case (issue 100 comment 7510651984)'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+env:
+  TARGET_SHA: 20cb2895ef68c19da45044f46d3c9a61f9fa9891
+jobs:
+  backend-residual:
+    if: ${{ inputs.authorization && github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.14'
+      - name: Prepare locked Python environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          python -m pip install uv==0.8.22
+          uv sync --locked --extra dev --python "$(command -v python)"
+          git diff --exit-code -- pyproject.toml uv.lock
+          .venv/bin/python --version
+          .venv/bin/python -m pytest --version
+      - name: Execute sole authorized backend case
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Target: $TARGET_SHA"
+          timeout 120s env PYTHONPATH=src .venv/bin/python -m pytest -q -ra --junitxml="$RUNNER_TEMP/w08-r12.xml" 'tests/dashboard/test_visualization_export_service_integration_specification.py::test_chart_without_saved_category_binding_fails_closed_without_disabling_layout_read'
+          .venv/bin/python - "$RUNNER_TEMP/w08-r12.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).getroot().findall(".//testcase")
+          assert len(cases) == 1, "Expected exactly one test case"
+          assert cases[0].get("name") == "test_chart_without_saved_category_binding_fails_closed_without_disabling_layout_read"
+          assert not any(cases[0].find(tag) is not None for tag in ("failure", "error", "skipped")), "Expected one genuine PASS"
+          PY
