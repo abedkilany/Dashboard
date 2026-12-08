@@ -1,0 +1,57 @@
+name: W08-R17B - corrected Windows license evidence
+on:
+  workflow_dispatch:
+    inputs:
+      authorization:
+        description: 'Owner authorizes corrected notice collection only (issue 100 comment 7523743665)'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+env:
+  TARGET_SHA: 712b561f9d98ef26f07c4ba704ba436983159e9a
+  SDK_SHA: 66e36808bef44e7eea605e13cb18e809ff6529d4fbda8bb330a0a1e6603775e8
+jobs:
+  collect:
+    if: ${{ inputs.authorization && github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          persist-credentials: false
+      - name: Obtain previously verified exact Windows SDK archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          curl --fail --location --retry 2 --output "$RUNNER_TEMP/flutter-windows.zip" https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.50.2-stable.zip
+          printf '%s  %s\n' "$SDK_SHA" "$RUNNER_TEMP/flutter-windows.zip" | sha256sum -c -
+      - name: Collect original notice documents without executing SDK or package code
+        id: collect
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 apps/dashboard/packaging/windows/collect_license_evidence.py \
+            --lock apps/dashboard/pubspec.lock \
+            --sdk-zip "$RUNNER_TEMP/flutter-windows.zip" \
+            --out "$RUNNER_TEMP/license-evidence"
+      - name: Record inventory and unresolved evidence
+        if: always() && steps.collect.outcome != 'skipped'
+        shell: bash
+        run: |
+          if [[ -f "$RUNNER_TEMP/license-evidence/inventory.json" ]]; then
+            cat "$RUNNER_TEMP/license-evidence/inventory.json"
+          else
+            echo 'No notice inventory produced; do not authorize redistribution.'
+          fi
+      - name: Upload notice documents for review (not an application)
+        if: always() && steps.collect.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: W08-R17B-corrected-license-evidence
+          path: ${{ runner.temp }}/license-evidence/
+          if-no-files-found: warn
+          retention-days: 7
