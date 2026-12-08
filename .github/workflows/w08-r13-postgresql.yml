@@ -1,0 +1,105 @@
+name: W08-R13 - ten isolated PostgreSQL checks
+on:
+  workflow_dispatch:
+    inputs:
+      authorization:
+        description: 'Owner authorization for ten exact cases (issue 100 comment 7510932807)'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+env:
+  TARGET_SHA: 1b90fbef9692015df36e8c35301b40871e10d58a
+jobs:
+  metadata:
+    if: ${{ inputs.authorization && github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        case:
+          - test_migration_from_empty_database_creates_versioned_tenant_schema
+          - test_dashboard_metadata_tables_have_forced_rls_and_append_only_app_grants
+          - test_downgrade_removes_only_the_owned_metadata_schema
+          - test_runtime_login_cannot_run_migrations
+          - test_runtime_role_sees_only_current_tenant_and_fails_closed_without_context
+          - test_runtime_role_cannot_write_across_tenants
+          - test_runtime_role_cannot_manage_schema_or_mutate_audit_history
+          - test_dashboard_adapter_round_trips_layout_history_in_tenant_metadata
+          - test_dashboard_adapter_compare_and_swap_allows_exactly_one_concurrent_edit
+          - test_dashboard_adapter_enforces_rls_and_hides_another_tenant_dashboard
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.14'
+      - name: Prepare locked Python environment
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          python -m pip install uv==0.8.22
+          uv sync --locked --extra dev --python "$(command -v python)"
+          git diff --exit-code -- pyproject.toml uv.lock
+      - name: Provision a disposable loopback PostgreSQL instance
+        shell: bash
+        run: |
+          set -euo pipefail
+          admin_password="$(openssl rand -hex 24)"
+          migration_password="$(openssl rand -hex 24)"
+          app_password="$(openssl rand -hex 24)"
+          for value in "$admin_password" "$migration_password" "$app_password"; do
+            echo "::add-mask::$value"
+          done
+          docker run -d --name dashboard-r13-db --publish 127.0.0.1::5432 \
+            -e POSTGRES_USER=dashboard_test_admin -e POSTGRES_DB=dashboard_test_r13 \
+            -e POSTGRES_PASSWORD="$admin_password" \
+            postgres:17.6-bookworm@sha256:f3bd19c606e442c3d7bdfa8002e03fe260a1023351e0ea4598032022b68dd6e3
+          ready=0
+          for i in {1..60}; do
+            if docker exec dashboard-r13-db pg_isready -h 127.0.0.1 -U dashboard_test_admin -d dashboard_test_r13 >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = 1
+          docker exec -i dashboard-r13-db psql -X -v ON_ERROR_STOP=1 -U dashboard_test_admin -d dashboard_test_r13 < db/roles.sql
+          docker exec -i dashboard-r13-db psql -X -v ON_ERROR_STOP=1 -U dashboard_test_admin -d dashboard_test_r13 <<SQL
+          CREATE ROLE dashboard_test_migration LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD '$migration_password';
+          CREATE ROLE dashboard_test_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD '$app_password';
+          GRANT dashboard_migrator TO dashboard_test_migration;
+          GRANT dashboard_app TO dashboard_test_runtime;
+          GRANT CONNECT ON DATABASE dashboard_test_r13 TO dashboard_test_migration, dashboard_test_runtime;
+          SQL
+          binding="$(docker port dashboard-r13-db 5432/tcp)"
+          [[ "$binding" =~ ^127\.0\.0\.1:([0-9]+)$ ]]
+          port="${BASH_REMATCH[1]}"
+          {
+            echo "DASHBOARD_TEST_MIGRATION_DATABASE_URL=postgresql+psycopg://dashboard_test_migration:$migration_password@127.0.0.1:$port/dashboard_test_r13"
+            echo "DASHBOARD_TEST_APP_DATABASE_URL=postgresql+psycopg://dashboard_test_runtime:$app_password@127.0.0.1:$port/dashboard_test_r13"
+            echo "DASHBOARD_TEST_ALLOW_SCHEMA_RESET=1"
+          } >> "$GITHUB_ENV"
+      - name: Execute exactly one authorized metadata case
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          set -euo pipefail
+          timeout 120s env PYTHONPATH=src .venv/bin/python -m pytest -q -ra --junitxml="$RUNNER_TEMP/w08-r13.xml" "tests/test_metadata_migrations.py::$CASE"
+          .venv/bin/python - "$RUNNER_TEMP/w08-r13.xml" "$CASE" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).getroot().findall(".//testcase")
+          assert len(cases) == 1 and cases[0].get("name") == sys.argv[2]
+          assert not any(cases[0].find(tag) is not None for tag in ("failure", "error", "skipped"))
+          PY
+      - name: Remove only this job's disposable database
+        if: always()
+        run: |
+          if docker container inspect dashboard-r13-db >/dev/null 2>&1; then
+            docker rm -f -v dashboard-r13-db
+          fi
