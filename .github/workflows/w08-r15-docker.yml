@@ -1,0 +1,97 @@
+name: W08-R15 - C4 and C6 residual verification
+on:
+  workflow_dispatch:
+    inputs:
+      authorization:
+        description: 'Owner authorization for C4 and C6 only (issue 100 comment 7511488849)'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+env:
+  TARGET_SHA: 74daa59b659553f7cf20aa670354813aec4c2e08
+  ENGINE_VERSION: '29.10.1'
+  COMPOSE_VERSION: '5.8.1'
+  DOCKER_HOST: unix:///var/run/docker.sock
+jobs:
+  smoke:
+    if: ${{ inputs.authorization && github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [C4, C6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          persist-credentials: false
+      - name: Check harness syntax without executing scenarios
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          bash -n tests/containers/run-smoke.sh
+      - name: Require the exact documented Docker toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          test "$(dpkg --print-architecture)" = amd64
+          unset DOCKER_CONTEXT
+          engine="$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)"
+          compose="$(docker compose version --short 2>/dev/null || true)"
+          if [[ "$engine" != "$ENGINE_VERSION" || "${compose#v}" != "$COMPOSE_VERSION" ]]; then
+            # Only signed packages from Docker's official Ubuntu repository.
+            # Isolate the apt source configuration from preinstalled runner sources.
+            curl --fail --silent --show-error --location https://download.docker.com/linux/ubuntu/gpg -o "$RUNNER_TEMP/docker-r15.asc"
+            chmod 644 "$RUNNER_TEMP/docker-r15.asc"
+            printf 'deb [arch=amd64 signed-by=%s] https://download.docker.com/linux/ubuntu noble stable\n' "$RUNNER_TEMP/docker-r15.asc" > "$RUNNER_TEMP/docker-r15.list"
+            apt_options=(-o "Dir::Etc::sourcelist=$RUNNER_TEMP/docker-r15.list" -o 'Dir::Etc::sourceparts=-' -o 'APT::Get::List-Cleanup=0')
+            sudo apt-get "${apt_options[@]}" update
+            exact_package() {
+              apt-cache "${apt_options[@]}" madison "$1" | awk -F'|' -v wanted="$2" '
+                { version=$2; gsub(/^[ \t]+|[ \t]+$/, "", version);
+                  plain=version; sub(/^[0-9]+:/, "", plain); sub(/-.*/, "", plain);
+                  if (plain == wanted && !found) {print version; found=1} }'
+            }
+            engine_package="$(exact_package docker-ce "$ENGINE_VERSION")"
+            cli_package="$(exact_package docker-ce-cli "$ENGINE_VERSION")"
+            compose_package="$(exact_package docker-compose-plugin "$COMPOSE_VERSION")"
+            if [[ -z "$engine_package" || -z "$cli_package" || -z "$compose_package" ]]; then
+              echo "BLOCKED_ENVIRONMENT: exact signed Docker packages are not available on this runner."
+              exit 2
+            fi
+            sudo apt-get "${apt_options[@]}" install -y --allow-downgrades \
+              "docker-ce=$engine_package" "docker-ce-cli=$cli_package" "docker-compose-plugin=$compose_package"
+            sudo systemctl restart docker
+            export PATH="/usr/bin:$PATH"
+            echo /usr/bin >> "$GITHUB_PATH"
+            plugin="$(dpkg -L docker-compose-plugin | awk '/\/docker-compose$/ && !found {print; found=1}')"
+            test -x "$plugin"
+            export DOCKER_CONFIG="$RUNNER_TEMP/docker-r15-config"
+            mkdir -p "$DOCKER_CONFIG/cli-plugins"
+            ln -s "$plugin" "$DOCKER_CONFIG/cli-plugins/docker-compose"
+            echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          fi
+          engine="$(docker version --format '{{.Server.Version}}')"
+          compose="$(docker compose version --short)"
+          printf 'Docker Engine %s; Compose %s\n' "$engine" "$compose"
+          if [[ "$engine" != "$ENGINE_VERSION" || "${compose#v}" != "$COMPOSE_VERSION" ]]; then
+            echo 'BLOCKED_ENVIRONMENT: exact version gate failed; no scenario was run.'
+            exit 2
+          fi
+      - name: Execute exactly one authorized smoke scenario
+        shell: bash
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          set -euo pipefail
+          unset DOCKER_CONTEXT
+          [[ "$SCENARIO" == C4 || "$SCENARIO" == C6 ]]
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          timeout --signal=TERM --kill-after=60s 8m bash tests/containers/run-smoke.sh --authorized-sha "$TARGET_SHA" --scenario "$SCENARIO" | tee "$RUNNER_TEMP/w08-r15-smoke.log"
+          test "$(grep -Ec '^C[1-6] passed:' "$RUNNER_TEMP/w08-r15-smoke.log")" = 1
+          grep -Fq "$SCENARIO passed:" "$RUNNER_TEMP/w08-r15-smoke.log"
