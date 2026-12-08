@@ -142,7 +142,26 @@ def sdk_notices(archive, prefix, out):
         files.append(write_notice(out, name, archive.read(item)))
         has_root |= root_license(name)
     if not has_root:
-        raise ValueError(f"Primary SDK package license missing: {prefix}")
+        # These two upstream packages refer to the framework's root BSD license.
+        # Accept only this reviewed scope, archive and source-header evidence.
+        shared = {
+            SDK_PATHS["flutter_localizations"]: "lib/flutter_localizations.dart",
+            SDK_PATHS["flutter_test"]: "lib/flutter_test.dart",
+        }
+        if prefix not in shared:
+            raise ValueError(f"Primary SDK package license missing: {prefix}")
+        header = archive.read(prefix + shared[prefix])[:512]
+        if (b"The Flutter Authors" not in header
+                or b"BSD-style license" not in header
+                or b"found in the LICENSE file" not in header):
+            raise ValueError(f"Shared Flutter license header missing: {prefix}")
+        license_bytes = archive.read("flutter/LICENSE")
+        if digest(license_bytes) != "a3a9fd82f800a47377f7d3f60c60a5c91cae0495be8f329031e1448ce0f5dab9":
+            raise ValueError("Reviewed framework root license hash mismatch")
+        entry = write_notice(out, "LICENSE.shared-flutter", license_bytes)
+        entry["source_archive_path"] = "flutter/LICENSE"
+        entry["source_header_path"] = prefix + shared[prefix]
+        files.append(entry)
     return files
 
 
@@ -188,7 +207,7 @@ def collect(lock, sdk_zip, out):
                         if item.file_size > MAX_FILE:
                             raise ValueError("Oversized engine notice")
                         report["sdk_runtime"].append(write_notice(
-                            out / "sdk-runtime" / "engine", relative, archive.read(item)))
+                            out / "sdk-runtime", "engine/" + relative, archive.read(item)))
                     except Exception as exc:
                         report["errors"].append({"sdk": item.filename, "error": str(exc)})
     (out / "inventory.json").write_text(
