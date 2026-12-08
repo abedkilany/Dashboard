@@ -80,7 +80,7 @@ def safe_relative(name):
 
 def is_notice(name):
     return bool(re.fullmatch(
-        r"(?:licen[cs]e|licen[cs]es|copying|notice|notices|copyright|authors|ofl|third[-_ ]party[-_ ](?:notices|licen[cs]es))(?:[._-].*)?",
+        r"(?:licen[cs]e|licen[cs]es|copying|notice|notices|copyright|authors|ofl|third[-_ ]party[-_ ](?:notices|licen[cs]es))(?:[-_][A-Za-z0-9_-]+)*(?:(?:\.[A-Za-z0-9_-]+)?\.(?:txt|md|markdown|rst|html))?",
         PurePosixPath(name).name, flags=re.I,
     ))
 
