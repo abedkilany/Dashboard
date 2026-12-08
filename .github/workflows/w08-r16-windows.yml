@@ -46,6 +46,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:TARGET_SHA) { throw 'Source SHA mismatch' }
+          # Preserve the committed lock bytes on Windows, independently of core.autocrlf.
+          & git -c core.autocrlf=false checkout-index --force -- apps/dashboard/pubspec.lock
+          if ($LASTEXITCODE -ne 0) { throw 'Lock checkout failed' }
           if ((Get-FileHash apps/dashboard/pubspec.lock -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:LOCK_SHA256) { throw 'Dependency lock hash mismatch' }
           if ($env:RUNNER_ARCH -ne 'X64') { throw 'Expected x64 host' }
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
