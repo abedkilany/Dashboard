@@ -13,12 +13,12 @@ Use existing connector/discovery/mapping, KPI/semantic analytics, dashboard layo
 
 | ID | Owner | Contract / measurable completion | Depends on | Tests authored / run |
 |---|---|---|---|---|
-| D-W08-R19-001-A | Worker A | Wire the real Flutter entrypoint to explicit server origin, concrete transport, session-bound gateway, safe export sink, navigation, and visible setup/error states. Reuse existing APIs. No silent sample fallback. Add focused tests for configuration and failure paths. | None | Required / NOT_RUN |
-| D-W08-R19-001-B | Worker B | Compose FastAPI with explicit dashboard services, trusted identity/membership and existing authorization; initialize PostgreSQL metadata/migrations/audit with safe secret references; document/configure synthetic local stack. Preserve fail-closed defaults. Add positive/negative service-composition tests. | None | Required / NOT_RUN |
-| D-W08-R19-001-C | Worker C | Connect a documented synthetic Windows client + configured backend/metadata runtime using existing packager; distinguish liveness/readiness; document startup/install steps and notices. Add/update packaging/config contract tests as needed. | None | Required / NOT_RUN |
+| D-W08-R19-001-A | Worker A | Wire the real Flutter entrypoint to explicit server origin, concrete transport, session-bound gateway, safe export sink, navigation, and visible setup/error states. Reuse existing APIs. No silent sample fallback. | None | NOT_AUTHORED / NOT_RUN (user prohibited tests) |
+| D-W08-R19-001-B | Worker B | Compose FastAPI with explicit dashboard services, trusted identity/membership and existing authorization; initialize PostgreSQL metadata/migrations/audit with safe secret references; document/configure synthetic local stack. Preserve fail-closed defaults. | None | NOT_AUTHORED / NOT_RUN (user prohibited tests) |
+| D-W08-R19-001-C | Worker C | Connect a documented synthetic Windows client + configured backend/metadata runtime using existing packager; distinguish liveness/readiness; document startup/install steps and notices. | None | Docs-only; NOT_APPLICABLE / NOT_RUN |
 | D-W08-R19-001-M | Manager | Review delivery against this matrix and source baseline; integrate compatible commits on this phase branch; report exact SHA, lock hash, runbook, unresolved decisions, notices inventory and residual blockers. | A, B, C | Review only / NOT_RUN |
 
-Definition of Done for implementation: traceable code or configuration and authored meaningful tests, manager source review, and integration on the named phase branch. Final acceptance is separate and remains pending owner-authorized test/build/runtime evidence. No build, test, Actions dispatch, or merge to `main` is permitted in this run.
+Definition of Done for implementation: traceable code or configuration and authored meaningful tests, manager source review, and integration on the named phase branch. The user explicitly prohibited test execution; the higher-priority session instruction also prohibits adding tests unless requested, so tests are not authored in this run and implementation DoD remains unmet on that criterion. Final acceptance is separate and remains pending owner-authorized test/build/runtime evidence. No build, test, Actions dispatch, or merge to `main` is permitted in this run.
 
 ## Worker launch checkpoint
 
@@ -41,6 +41,6 @@ Definition of Done for implementation: traceable code or configuration and autho
 Status: implementation in progress; integration and final acceptance pending.
 
 1. Workers deliver isolated commits and checkpoint their exact branch/SHA, changed files, tests authored, and blockers.
-2. Manager reviews each diff and test source without executing tests or validation; incompatible/unapproved architectural choices remain blocked and documented.
+2. Manager reviews each diff by source inspection only; tests and validation are neither authored nor executed, and incompatible/unapproved architectural choices remain blocked and documented.
 3. Integrate accepted changes on this branch, review final source and dependency/notice evidence, update this checkpoint, then post the final structured report to issue #133. Do not touch progress dashboards or `main`.
 

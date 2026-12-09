@@ -37,9 +37,10 @@ following on one reviewed integration SHA:
 1. A concrete product entry point using an explicit API origin, real transport,
    selected session provider, and export sink. Invalid or absent configuration
    must visibly report unavailable and never switch to sample data.
-2. A backend composition with a trusted synthetic development identity that
-   is explicit, isolated to local development, and derives tenant scope on the
-   server. It must not impersonate a production identity provider.
+2. A backend composition with a selected trusted authentication mechanism and
+   server-derived tenant scope. Any synthetic development identity mechanism
+   requires explicit design approval and strict local isolation; it must not
+   impersonate or imply a production identity provider.
 3. A configured metadata connection and explicit migration/bootstrap path.
    Database health, API liveness, and application readiness must be distinct.
 4. A real authorized route through the server and persisted metadata for the
