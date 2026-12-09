@@ -74,3 +74,37 @@ def test_dataset_resolver_cannot_select_ambiguous_objects() -> None:
         required_fields=frozenset({"sales.total"}),
     ))
     assert result is None
+
+
+def test_kpi_filter_resolves_dimension_to_analytical_field() -> None:
+    from types import SimpleNamespace
+    from dashboard_api.analytics.contracts import FilterOperator
+    from dashboard_api.analytics.kpi import KpiFilter
+    from dashboard_api.analytics.semantic import SemanticScalarType
+    from dashboard_api.runtime import _resolve_kpi_filters
+
+    item = KpiFilter(dimension_id="region", value_type=SemanticScalarType.TEXT,
+                     operator=FilterOperator.EQ, value="north")
+    filters, required = _resolve_kpi_filters(
+        SimpleNamespace(filters=(item,)),
+        {"region": SimpleNamespace(field_id="orders.region")},
+    )
+    assert required == {"orders.region"}
+    assert len(filters) == 1
+    assert filters[0].field_id == "orders.region"
+    assert filters[0].operand == "north"
+    assert filters[0].operator is FilterOperator.EQ
+
+
+def test_kpi_filter_rejects_unknown_dimension() -> None:
+    import pytest
+    from types import SimpleNamespace
+    from dashboard_api.analytics.contracts import FilterOperator
+    from dashboard_api.analytics.kpi import KpiFilter
+    from dashboard_api.analytics.semantic import SemanticScalarType
+    from dashboard_api.runtime import _resolve_kpi_filters
+
+    item = KpiFilter(dimension_id="unknown", value_type=SemanticScalarType.TEXT,
+                     operator=FilterOperator.EQ, value="north")
+    with pytest.raises(PermissionError):
+        _resolve_kpi_filters(SimpleNamespace(filters=(item,)), {})
