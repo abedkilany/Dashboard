@@ -11,6 +11,7 @@ permissions:
   contents: read
 env:
   TARGET_SHA: '9e8814ac54f87ca2606d822de020a8ce410a06de'
+  EXPECTED_CANDIDATE_LOCK_SHA256: 'c0bd9543a151e8fb4da4a29a47d0fcd4ed0352b013be80c30528e7946cde28ea'
   ORIGINAL_LOCK_SHA256: 'f089c36d48b748252289c9594e183c826c56592723ec942ca93d3e9a0f0585c4'
   FLUTTER_VERSION: '3.50.2'
   FLUTTER_REVISION: '7ba05ddf9b7af365a5d690bd7c42718d74a17a75'
@@ -117,6 +118,7 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 'r21-evidence'
           Copy-Item pubspec.lock (Join-Path $out 'pubspec.lock')
           $hash = (Get-FileHash pubspec.lock -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:EXPECTED_CANDIDATE_LOCK_SHA256) { throw "Resolved candidate lock differs from run 48359975440: $hash" }
           Write-Host "CANDIDATE_LOCK_SHA256=$hash"
           "CANDIDATE_LOCK_SHA256=$hash" >> $env:GITHUB_STEP_SUMMARY
           "CANDIDATE_LOCK_SHA256=$hash" >> $env:GITHUB_ENV
