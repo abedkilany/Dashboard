@@ -305,6 +305,42 @@ abstract class AppLocalizations {
   /// **'Orders by region'**
   String get dashboardOrdersByRegion;
 
+  /// No description provided for @connectionSetupHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to your dashboard service'**
+  String get connectionSetupHeading;
+
+  /// No description provided for @connectionSetupBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The service origin is shown below. Dashboard data stays unavailable until a trusted sign-in provider is configured.'**
+  String get connectionSetupBody;
+
+  /// No description provided for @connectionServerOrigin.
+  ///
+  /// In en, this message translates to:
+  /// **'Dashboard service origin'**
+  String get connectionServerOrigin;
+
+  /// No description provided for @connectionOriginMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'No service origin is configured. Set DASHBOARD_API_ORIGIN to the HTTP or HTTPS origin provided by your administrator.'**
+  String get connectionOriginMissing;
+
+  /// No description provided for @connectionSessionMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Authenticated sign-in is not configured for this application. Contact your administrator to complete sign-in setup.'**
+  String get connectionSessionMissing;
+
+  /// No description provided for @connectionOpenDashboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Open dashboard'**
+  String get connectionOpenDashboard;
+
   /// No description provided for @dashboardLoadUnavailable.
   ///
   /// In en, this message translates to:

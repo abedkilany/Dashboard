@@ -117,6 +117,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dashboardOrdersByRegion => 'Orders by region';
 
   @override
+  String get connectionSetupHeading => 'Connect to your dashboard service';
+
+  @override
+  String get connectionSetupBody =>
+      'The service origin is shown below. Dashboard data stays unavailable until a trusted sign-in provider is configured.';
+
+  @override
+  String get connectionServerOrigin => 'Dashboard service origin';
+
+  @override
+  String get connectionOriginMissing =>
+      'No service origin is configured. Set DASHBOARD_API_ORIGIN to the HTTP or HTTPS origin provided by your administrator.';
+
+  @override
+  String get connectionSessionMissing =>
+      'Authenticated sign-in is not configured for this application. Contact your administrator to complete sign-in setup.';
+
+  @override
+  String get connectionOpenDashboard => 'Open dashboard';
+
+  @override
   String get dashboardLoadUnavailable => 'Dashboard is unavailable right now.';
 
   @override

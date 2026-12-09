@@ -116,6 +116,27 @@ class AppLocalizationsAr extends AppLocalizations {
   String get dashboardOrdersByRegion => 'الطلبات حسب المنطقة';
 
   @override
+  String get connectionSetupHeading => 'الاتصال بخدمة لوحة المعلومات';
+
+  @override
+  String get connectionSetupBody =>
+      'يظهر عنوان الخدمة أدناه. ستظل بيانات لوحة المعلومات غير متاحة حتى إعداد موفر تسجيل دخول موثوق.';
+
+  @override
+  String get connectionServerOrigin => 'عنوان خدمة لوحة المعلومات';
+
+  @override
+  String get connectionOriginMissing =>
+      'لم يتم إعداد عنوان الخدمة. عيّن DASHBOARD_API_ORIGIN إلى عنوان HTTP أو HTTPS الذي يقدمه المسؤول.';
+
+  @override
+  String get connectionSessionMissing =>
+      'لم يتم إعداد تسجيل الدخول الموثق لهذا التطبيق. تواصل مع المسؤول لإكمال إعداد تسجيل الدخول.';
+
+  @override
+  String get connectionOpenDashboard => 'فتح لوحة المعلومات';
+
+  @override
   String get dashboardLoadUnavailable => 'لوحة المعلومات غير متاحة حاليًا.';
 
   @override
