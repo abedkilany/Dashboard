@@ -819,6 +819,7 @@ class _DashboardTransport implements DashboardV1Transport {
   final Map<String, Map<String, Object?>> visualizationRecords;
   final visualizationRequests = <({String path, Map<String, Object?> body, Map<String, String> queryParameters})>[];
   final binaryRequests = <({String path, Map<String, Object?> body, Map<String, String> queryParameters})>[];
+  final putRequests = <({String path, Map<String, Object?> body})>[];
 
   @override
   Future<DashboardJsonResponse> getJson(String path) async => DashboardJsonResponse(
@@ -851,6 +852,15 @@ class _DashboardTransport implements DashboardV1Transport {
       'page': <String, Object?>{},
       'provenance': <Object?>[],
     });
+  }
+
+  @override
+  Future<DashboardJsonResponse> putJson(
+    String path, {
+    required Map<String, Object?> body,
+  }) async {
+    putRequests.add((path: path, body: body));
+    return DashboardJsonResponse(statusCode: 200, body: body);
   }
 
   @override

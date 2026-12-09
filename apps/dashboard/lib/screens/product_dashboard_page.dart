@@ -5,6 +5,8 @@ import '../l10n/generated/app_localizations.dart';
 import '../widgets/dashboard_accessibility.dart';
 import '../widgets/dashboard_provenance.dart';
 import '../widgets/dashboard_visualizations.dart';
+import '../services/dashboard_management_gateway.dart';
+import 'dashboard_management_page.dart';
 
 final _opaqueIdentifier = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$');
 final _messageKey = RegExp(r'^[A-Za-z][A-Za-z0-9_.-]{0,127}$');
@@ -637,11 +639,15 @@ class ProductDashboardPage extends StatefulWidget {
   const ProductDashboardPage({
     required this.gateway,
     this.dashboardId = SyntheticDashboardScreenGateway.dashboardId,
+    this.onSignOut,
+    this.managementGateway,
     super.key,
   });
 
   final DashboardScreenGateway gateway;
   final String dashboardId;
+  final Future<void> Function()? onSignOut;
+  final DashboardManagementGateway? managementGateway;
 
   @override
   State<ProductDashboardPage> createState() => _ProductDashboardPageState();
@@ -694,7 +700,23 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
     final formatters = DashboardLocaleFormatters(Localizations.localeOf(context));
 
     return Scaffold(
-      appBar: AppBar(title: Text(strings.appTitle)),
+      appBar: AppBar(
+        title: Text(strings.appTitle),
+        actions: [
+          if (widget.managementGateway != null)
+            IconButton(
+              tooltip: strings.runtimeWorkspace,
+              onPressed: _openManagement,
+              icon: const Icon(Icons.tune),
+            ),
+          if (widget.onSignOut != null)
+            IconButton(
+              tooltip: strings.sessionSignOut,
+              onPressed: widget.onSignOut,
+              icon: const Icon(Icons.logout),
+            ),
+        ],
+      ),
       body: SafeArea(
         child: FutureBuilder<DashboardScreenSnapshot>(
           future: _snapshotFuture,
@@ -722,6 +744,24 @@ class _ProductDashboardPageState extends State<ProductDashboardPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _openManagement() async {
+    final gateway = widget.managementGateway;
+    if (gateway == null) return;
+    final reload = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => DashboardManagementPage(gateway: gateway),
+      ),
+    );
+    if (reload == true && mounted) {
+      setState(() {
+        _snapshot = null;
+        _snapshotFuture = widget.gateway.loadDashboard(
+          dashboardId: widget.dashboardId,
+        );
+      });
+    }
   }
 
   Widget _buildDashboard(

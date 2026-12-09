@@ -137,6 +137,103 @@ class AppLocalizationsAr extends AppLocalizations {
   String get connectionOpenDashboard => 'فتح لوحة المعلومات';
 
   @override
+  String get sessionTokenLabel => 'رمز تسجيل الدخول التجريبي';
+
+  @override
+  String get sessionTokenHint => 'أدخل رمزًا قصير الأجل يقدمه المسؤول.';
+
+  @override
+  String get sessionSignIn => 'تسجيل الدخول';
+
+  @override
+  String get sessionSignOut => 'تسجيل الخروج';
+
+  @override
+  String get sessionSignInDenied => 'تم رفض تسجيل الدخول أو تعذر إنشاء الجلسة.';
+
+  @override
+  String get sessionOriginInvalid => 'استخدم HTTPS للخدمات البعيدة. يُسمح بـ HTTP للاتصال المحلي فقط.';
+
+  @override
+  String get runtimeWorkspace => 'إعداد التشغيل';
+  @override
+  String get runtimeSourceId => 'معرّف المصدر';
+  @override
+  String get runtimeSourceName => 'اسم المصدر';
+  @override
+  String get runtimeSecretReference => 'مرجع السر المُعد مسبقًا';
+  @override
+  String get runtimeSchemaName => 'المخطط (اختياري)';
+  @override
+  String get runtimeObjectName => 'الكائن (اختياري)';
+  @override
+  String get runtimeRegisterSource => 'تسجيل مصدر PostgreSQL للقراءة فقط';
+  @override
+  String get runtimeDiscoverSource => 'اكتشاف المصدر';
+  @override
+  String get runtimeReadCatalog => 'تحديث الفهرس';
+  @override
+  String get runtimeMappingId => 'معرّف التعيين';
+  @override
+  String get runtimeMappingRevision => 'مراجعة التعيين';
+  @override
+  String get runtimeDecisionToken => 'رمز قرار التعيين';
+  @override
+  String get runtimeApproveMapping => 'الموافقة على التعيين';
+  @override
+  String get runtimeDatasetId => 'معرّف مجموعة البيانات';
+  @override
+  String get runtimeStartSync => 'بدء المزامنة';
+  @override
+  String get runtimeSyncId => 'معرّف المزامنة';
+  @override
+  String get runtimeCheckSync => 'التحقق من حالة المزامنة';
+  @override
+  String get runtimeManagementOutput => 'أحدث استجابة من الخادم';
+  @override
+  String get runtimeOperationFailed => 'تعذرت العملية أو أنها غير متاحة. تحقق من التفاصيل وحاول مرة أخرى.';
+  @override
+  String get runtimeModelId => 'معرّف النموذج الدلالي';
+  @override
+  String get runtimeModelJson => 'JSON للنموذج الدلالي';
+  @override
+  String get runtimeSaveModel => 'حفظ النموذج الدلالي';
+  @override
+  String get runtimeKpiId => 'معرّف مؤشر الأداء';
+  @override
+  String get runtimeKpiVersion => 'إصدار مؤشر الأداء';
+  @override
+  String get runtimeKpiJson => 'JSON لتعريف مؤشر الأداء';
+  @override
+  String get runtimeSaveKpi => 'حفظ تعريف مؤشر الأداء';
+  @override
+  String get runtimeDashboardId => 'معرّف لوحة المعلومات';
+  @override
+  String get runtimeDashboardLayoutJson => 'JSON لتخطيط لوحة المعلومات';
+  @override
+  String get runtimeExpectedRevision => 'مراجعة لوحة المعلومات المتوقعة (اتركها فارغة للوحة جديدة)';
+  @override
+  String get runtimeSaveDashboard => 'حفظ تخطيط لوحة المعلومات';
+  @override
+  String get runtimeViewResults => 'العودة إلى نتائج لوحة المعلومات';
+  @override
+  String get runtimeSourceRevision => 'مراجعة المصدر';
+  @override
+  String get runtimeObjectId => 'معرّف كائن الفهرس';
+  @override
+  String get runtimeFieldId => 'معرّف حقل الفهرس';
+  @override
+  String get runtimeSchemaFingerprint => 'بصمة المخطط';
+  @override
+  String get runtimeTargetId => 'معرّف الهدف الدلالي';
+  @override
+  String get runtimeRequestId => 'معرّف طلب التعيين';
+  @override
+  String get runtimeCreateMappingDraft => 'إعداد مسودة التعيين';
+  @override
+  String get runtimeCatalogPageToken => 'رمز متابعة الفهرس (اختياري)';
+
+  @override
   String get dashboardLoadUnavailable => 'لوحة المعلومات غير متاحة حاليًا.';
 
   @override
