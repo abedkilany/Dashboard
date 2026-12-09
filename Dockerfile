@@ -13,7 +13,9 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY src/ ./src/
 COPY migrations/ ./migrations/
+COPY analytics_migrations/ ./analytics_migrations/
 COPY alembic.ini ./
+COPY analytics_alembic.ini ./
 
 RUN uv sync --frozen --no-dev \
     && rm -rf "$UV_CACHE_DIR" \
