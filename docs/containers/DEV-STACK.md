@@ -50,8 +50,11 @@ The Postgres bootstrap login is a synthetic development superuser because the
 official image requires an initialization user. `db/roles.sql` creates the
 separate `dashboard_migrator` and `dashboard_app` NOLOGIN roles from T05, but
 this baseline does not create deployment LOGIN principals or wire a database
-URL into the API. The API currently exposes only process liveness and does not
-connect to Postgres. Migration execution is not automated by Compose.
+URL into the API. Migration execution is not automated by Compose. Migration
+`0003_subject_memberships` adds current tenant membership rows behind forced
+RLS; only the migrator role can provision them, while the app role can perform
+the tenant-and-subject-scoped read used after a trusted authenticator has
+verified a principal. No identity provider or bootstrap subject is supplied.
 
 Postgres stores data in the project-scoped named volume
 `dashboard_postgres_data`; it is intended only for synthetic development
@@ -73,7 +76,11 @@ Do not point this configuration at real or shared data.
 
 Both published ports bind to `127.0.0.1`. The API receives only non-secret
 `APP_` settings. Database credentials are not passed to the API until a
-separate, reviewed runtime-connection design exists.
+separate, reviewed runtime-connection design exists. The API source now accepts
+explicit service and trusted-authentication adapters, but this Compose stack
+does not provide them. Protected routes remain unavailable without the trusted
+authenticator, membership store, semantic service, and dashboard service
+bundle. This is still not a usable end-to-end runtime.
 
 ## Usage boundary
 
