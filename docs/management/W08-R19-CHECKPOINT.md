@@ -22,7 +22,7 @@ Definition of Done for implementation: traceable code or configuration and autho
 
 ## Worker launch checkpoint
 
-- Manager: selected `gpt-6-luna`, high reasoning; runtime identity is not independently exposed by the platform.
+- Manager: `RUNTIME_UNVERIFIED`; this session exposes no model selector or independently verifiable runtime identifier. Workers A/B/C were requested as `gpt-6-luna`, high reasoning; their runtime identities are also unverified.
 - Workers A/B/C: requested `gpt-6-luna`, high reasoning. Actual runtime identity unverified.
 - All three agents were launched on 2026-12-09 after the checkout was moved to the exact source baseline; initial inspection found the checkout did not contain the source, so work began only after fetching the named integration ref.
 - Branch ownership: isolated task branches/worktrees, then reviewed integration into `integration/w08-final-readiness`.
