@@ -46,6 +46,14 @@ class PostgresSemanticOperations:
         self._engine = engine
         self._query_executor = query_executor
 
+    def set_query_executor(
+        self, query_executor: Callable[..., Awaitable[SemanticResult]]
+    ) -> None:
+        """Install the composed executor after its analytics services exist."""
+        if not callable(query_executor):
+            raise TypeError("semantic query executor must be callable")
+        self._query_executor = query_executor
+
     async def read_model(self, *, scope: TenantScope, model_id: str) -> SemanticModel:
         async with self._engine.begin() as connection:
             await self._scope(connection, scope)

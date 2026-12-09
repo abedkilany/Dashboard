@@ -618,7 +618,7 @@ class PostgresSnapshotChangeReader(IncrementalChangeReader):
 
     def __init__(
         self, *, datasets: MappedDatasetResolver,
-        connectors: Callable[[TenantScope, str, int], PostgresConnector],
+        connectors: Callable[..., PostgresConnector],
     ) -> None:
         self._datasets = datasets
         self._connectors = connectors
@@ -651,7 +651,11 @@ class PostgresSnapshotChangeReader(IncrementalChangeReader):
             table_name=binding.table_name,
             columns=columns,
         )
-        connector = self._connectors(scope, binding.source.source_id, dataset.source_revision)
+        connector = self._connectors(
+            scope=scope,
+            source_id=binding.source.source_id,
+            source_revision=dataset.source_revision,
+        )
         limits = ConnectorLimits(
             deadline_seconds=min(control.limits.deadline_seconds, 10),
             max_rows=min(control.limits.max_rows, 10_000),

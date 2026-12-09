@@ -344,7 +344,12 @@ async def read_sync_status(
     scope: ScopeDep,
     service: ServiceDep,
 ) -> SyncOutcome:
-    """Return only sync metadata visible to the authenticated tenant."""
+    """Return dataset checkpoint status; ``sync_id`` is the catalog dataset ID.
+
+    SyncOutcome currently has no separate run journal/identifier. This route
+    therefore resolves the caller's opaque catalog object handle and returns
+    its current approved mapping revision's durable checkpoint.
+    """
     try:
         return await service.sync_status(scope=scope, sync_id=sync_id)
     except PermissionError:

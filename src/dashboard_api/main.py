@@ -1,6 +1,7 @@
 """Minimal versioned FastAPI application shell."""
 
 from typing import Protocol
+from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Request
@@ -12,6 +13,8 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from dashboard_api.api.semantic import router as semantic_router
 from dashboard_api.api.dashboard import DashboardApiServices, router as dashboard_router
+from dashboard_api.api.sources import router as sources_router
+from dashboard_api.api.sessions import router as sessions_router
 from dashboard_api.config import Settings
 from dashboard_api.errors import ERRORS, error_envelope
 from dashboard_api.analytics.semantic_api import SemanticApiService
@@ -49,15 +52,49 @@ def create_app(
     service is inferred from process configuration.
     """
     application_settings = settings or Settings()
-    application = FastAPI(title=application_settings.service_name, version="1.0.0")
+    runtime = None
+    runtime_error = False
+    if (
+        dashboard_services is None or semantic_service is None
+        or authenticator is None or memberships is None
+    ) and application_settings.metadata_database_url is not None:
+        try:
+            from dashboard_api.runtime import create_runtime
+            runtime = create_runtime(application_settings)
+            dashboard_services = dashboard_services or runtime.dashboards
+            semantic_service = semantic_service or runtime.semantic
+            authenticator = authenticator or runtime.authenticator
+            memberships = memberships or runtime.memberships
+        except Exception:
+            # Startup may continue for liveness; readiness and dependent routes
+            # remain unavailable without revealing configuration details.
+            runtime_error = True
+
+    @asynccontextmanager
+    async def lifespan(_application):
+        yield
+        if runtime is not None:
+            await runtime.close()
+
+    application = FastAPI(
+        title=application_settings.service_name, version="1.0.0", lifespan=lifespan
+    )
     application.include_router(semantic_router)
     application.include_router(dashboard_router)
+    application.include_router(sources_router)
+    application.include_router(sessions_router)
     if semantic_service is not None:
         application.state.semantic_api_service = semantic_service
     if dashboard_services is not None:
         # Explicitly supplied adapters only; no synthetic or production backend
         # is inferred from environment settings.
         application.state.dashboard_api_services = dashboard_services
+    if runtime is not None:
+        application.state.source_api_service = runtime.sources
+        application.state.session_authenticator = runtime.authenticator
+        application.state.session_store = runtime.session_store
+    application.state.runtime_services = runtime
+    application.state.runtime_configuration_error = runtime_error
 
     @application.middleware("http")
     async def add_request_id(
@@ -67,13 +104,16 @@ def create_app(
         request_id = str(uuid4())
         request.state.request_id = request_id
         request.state.tenant_scope = None
+        request.state.authenticated_session = None
         if (
             request.url.path != "/api/v1/health"
             and authenticator is not None
             and memberships is not None
         ):
             try:
-                principal = await authenticator.authenticate(request)
+                authentication = await authenticator.authenticate(request)
+                request.state.authenticated_session = authentication
+                principal = getattr(authentication, "principal", authentication)
                 raw_selector = request.headers.get("x-tenant-id")
                 selector = UUID(raw_selector) if raw_selector is not None else None
                 request.state.tenant_scope = await resolve_tenant_scope(
@@ -96,6 +136,16 @@ def create_app(
     async def health() -> dict[str, str]:
         """Report process liveness without probing external systems."""
         return {"status": "ok"}
+
+    @application.get("/api/v1/ready", tags=["system"])
+    async def ready() -> JSONResponse:
+        """Probe configured metadata and analytical database connections."""
+        current = getattr(application.state, "runtime_services", None)
+        if current is None or application.state.runtime_configuration_error:
+            return JSONResponse(status_code=503, content={"status": "unavailable"})
+        if not await current.ready():
+            return JSONResponse(status_code=503, content={"status": "unavailable"})
+        return JSONResponse(status_code=200, content={"status": "ready"})
 
     @application.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
