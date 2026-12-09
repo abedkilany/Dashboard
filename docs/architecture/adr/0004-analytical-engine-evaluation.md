@@ -1,12 +1,23 @@
 # ADR-0004: Evaluate the analytical engine before selection
 
-**Status:** Evaluation framework recorded; engine choice **OPEN**. No candidate is selected, preferred, approved, or authorized for adoption by this ADR.
+**Status:** Scoped PostgreSQL 17 selection approved for the first isolated synthetic pilot by D-W08-R20-001. Production engine selection remains **OPEN**; this ADR does not claim commercial production approval.
 
 **Task:** `P04-T01-L01` (15 points, immutable; W04 Issue #56).
 **Scope baseline:** `DASHBOARD-DEV-v1`; prepared against W04 integration baseline `9a75e79d8be7a4ffedb2f2e5af797a815901cf4a`.
 **Related records:** [ADR-0001](0001-analytics-store.md), [ADR-0002](0002-source-read-and-sync.md), [system architecture](../SYSTEM-ARCHITECTURE.md), [security and deployment guidance](../SECURITY-DEPLOYMENT.md), and [W04 quality budgets/evidence plan](../../performance/w04-sync-analytics-quality-evidence.md).
 
 ## Context and decision boundary
+
+### Superseding scoped decision — synthetic pilot only
+
+The owner-approved mission D-W08-R20-001 selects PostgreSQL 17 for a separate
+analytical database used by the first isolated synthetic pilot. Metadata and
+synthetic source databases remain separate, with independent credentials and
+roles. This implementation is bounded to the pilot and must preserve
+engine-neutral storage, sync, and query interfaces. It does not establish
+production workload suitability, scale, universal connector support, or
+deployment-mode support. The broader evaluation and production decision gates
+below remain in force outside this pilot.
 
 Dashboard requires an analytical data store separate from PostgreSQL platform metadata. It must serve tenant-scoped analytical reads and receive synchronized, approved source data without writing to customer sources. The store must fit eventual on-premises, cloud, and hybrid deployment requirements, but those modes and their support obligations have not yet been validated.
 
