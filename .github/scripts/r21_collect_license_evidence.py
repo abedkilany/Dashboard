@@ -24,6 +24,7 @@ SDK_PATHS = {
     "flutter": "flutter/packages/flutter/",
     "flutter_localizations": "flutter/packages/flutter_localizations/",
     "flutter_test": "flutter/packages/flutter_test/",
+    "flutter_web_plugins": "flutter/packages/flutter_web_plugins/",
     "sky_engine": "flutter/bin/cache/pkg/sky_engine/",
 }
 
@@ -53,7 +54,7 @@ def lock_rows(raw, expected_lock_sha):
             return m.group(1)
         source = field("source")
         version = field("version")
-        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}", version):
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", version):
             raise ValueError(f"{name}: unsupported version")
         row = {"name": name, "source": source, "version": version}
         if source == "hosted":
@@ -147,11 +148,12 @@ def sdk_notices(archive, prefix, out):
         files.append(write_notice(out, name, archive.read(item)))
         has_root |= root_license(name)
     if not has_root:
-        # These two upstream packages refer to the framework's root BSD license.
+        # These upstream packages may refer to the framework's root BSD license.
         # Accept only this reviewed scope, archive and source-header evidence.
         shared = {
             SDK_PATHS["flutter_localizations"]: "lib/flutter_localizations.dart",
             SDK_PATHS["flutter_test"]: "lib/flutter_test.dart",
+            SDK_PATHS["flutter_web_plugins"]: "lib/flutter_web_plugins.dart",
         }
         if prefix not in shared:
             raise ValueError(f"Primary SDK package license missing: {prefix}")
@@ -189,6 +191,7 @@ def collect(lock, sdk_zip, out, expected_lock_sha):
                 report["packages"].append({**row, "files": files})
             except Exception as exc:
                 report["errors"].append({"package": name, "error": str(exc)})
+                print(f"License evidence error for {name}: {exc}", flush=True)
         # Flutter and Dart runtime attribution separate from pub lock entries.
         for member, label in [
             ("flutter/LICENSE", "flutter-framework-LICENSE"),
