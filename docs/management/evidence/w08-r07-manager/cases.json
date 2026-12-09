@@ -1,0 +1,366 @@
+{
+  "task_id": "W08-R07",
+  "worker": "manager",
+  "requested_model": "gpt-6-luna high",
+  "runtime_identity": "RUNTIME_UNVERIFIED",
+  "authorized": true,
+  "source_base_sha": "9e20b43fca76322821063a973b64d6964b216eba",
+  "historical_revision_sha": "a105264fa7ecf78b91924e8a1b5f737e63eba58b",
+  "cases": [
+    {
+      "historical_id": "apps/dashboard/test/widget/dashboard_home_page_test.dart:11",
+      "path": "apps/dashboard/test/widget/dashboard_home_page_test.dart",
+      "test_name": "app shell renders the integrated product dashboard",
+      "attempts": [
+        {
+          "attempt": 1,
+          "pre_run_utc": "2026-12-07T17:17:11.373565+00:00",
+          "source_sha": "9e20b43fca76322821063a973b64d6964b216eba",
+          "command": "flutter test --no-pub test/widget/dashboard_home_page_test.dart --plain-name 'app shell renders the integrated product dashboard'",
+          "timeout_seconds": 120,
+          "authorization": "owner activation W08-R07 comment 7489847994; exact individual historical selector",
+          "reason": "Resolve the originally recorded Flutter error for this declaration.",
+          "status": "FAIL",
+          "log": "manager-01.log",
+          "end_utc": "2026-12-07T17:18:11.820670+00:00",
+          "exit_code": 1,
+          "body_count": 1,
+          "pass": 0,
+          "fail": 1,
+          "error": 0,
+          "failure_summary": "Finder returned more than one element at dashboard_home_page_test.dart:25 when getSemantics(find.text(\"Orders by region\")) ran.",
+          "evidence": "manager-01.log"
+        },
+        {
+          "attempt": 2,
+          "pre_run_utc": "2026-12-07T17:27:54.873205+00:00",
+          "source_sha": "81b48c3c6c3ce1415928173b1f2f86aed416720b",
+          "command": "flutter test --no-pub test/widget/dashboard_home_page_test.dart --plain-name 'app shell renders the integrated product dashboard'",
+          "timeout_seconds": 120,
+          "authorization": "Owner activation W08-R07 comment 7489847994; one retry of this failed body after corrective commits 2f96dc1, d842483, 1d008a0, 81b48c3.",
+          "reason": "Re-run the failed case once after the targeted test and implementation corrections.",
+          "status": "ERROR",
+          "log": "manager-retry-01.log",
+          "end_utc": "2026-12-07T17:27:55.313435+00:00",
+          "elapsed_seconds": 0.44,
+          "exit_code": 1,
+          "body_count": 0,
+          "pass": 0,
+          "fail": 0,
+          "error": 1,
+          "failure_summary": "Error: cannot run without a dependency on either \"package:flutter_test\" or \"package:test\". Ensure the following lines are present in your pubspec.yaml:; dev_dependencies:; flutter_test:; sdk: flutter",
+          "evidence": "manager-retry-01.log"
+        }
+      ],
+      "latest_disposition": "ERROR"
+    },
+    {
+      "historical_id": "apps/dashboard/test/widget/dashboard_home_page_test.dart:28",
+      "path": "apps/dashboard/test/widget/dashboard_home_page_test.dart",
+      "test_name": "shell layout inherits RTL direction and uses directional padding",
+      "attempts": [
+        {
+          "attempt": 1,
+          "pre_run_utc": "2026-12-07T17:18:21.746072+00:00",
+          "source_sha": "9e20b43fca76322821063a973b64d6964b216eba",
+          "command": "flutter test --no-pub test/widget/dashboard_home_page_test.dart --plain-name 'shell layout inherits RTL direction and uses directional padding'",
+          "timeout_seconds": 120,
+          "authorization": "owner activation W08-R07 comment 7489847994; exact individual historical selector",
+          "reason": "Resolve the originally recorded Flutter error for this declaration.",
+          "status": "PASS",
+          "log": "manager-02.log",
+          "end_utc": "2026-12-07T17:18:47.932474+00:00",
+          "exit_code": 0,
+          "body_count": 1,
+          "pass": 1,
+          "fail": 0,
+          "error": 0,
+          "evidence": "manager-02.log"
+        }
+      ],
+      "latest_disposition": "PASS"
+    },
+    {
+      "historical_id": "apps/dashboard/test/widget/dashboard_w06_accessibility_test.dart:142",
+      "path": "apps/dashboard/test/widget/dashboard_w06_accessibility_test.dart",
+      "test_name": "Tab and reverse Tab traverse stable KPI and table focus targets in RTL",
+      "attempts": [
+        {
+          "attempt": 1,
+          "pre_run_utc": "2026-12-07T17:18:48.538699+00:00",
+          "source_sha": "9e20b43fca76322821063a973b64d6964b216eba",
+          "command": "flutter test --no-pub test/widget/dashboard_w06_accessibility_test.dart --plain-name 'Tab and reverse Tab traverse stable KPI and table focus targets in RTL'",
+          "timeout_seconds": 120,
+          "authorization": "owner activation W08-R07 comment 7489847994; exact individual historical selector",
+          "reason": "Resolve the originally recorded Flutter error for this declaration.",
+          "status": "FAIL",
+          "log": "manager-03.log",
+          "end_utc": "2026-12-07T17:19:23.150858+00:00",
+          "exit_code": 1,
+          "body_count": 1,
+          "pass": 0,
+          "fail": 1,
+          "error": 0,
+          "failure_summary": "Reverse Tab did not restore focus to the first accessibility region at dashboard_w06_accessibility_test.dart:186.",
+          "evidence": "manager-03.log"
+        },
+        {
+          "attempt": 2,
+          "pre_run_utc": "2026-12-07T17:27:55.314287+00:00",
+          "source_sha": "81b48c3c6c3ce1415928173b1f2f86aed416720b",
+          "command": "flutter test --no-pub test/widget/dashboard_w06_accessibility_test.dart --plain-name 'Tab and reverse Tab traverse stable KPI and table focus targets in RTL'",
+          "timeout_seconds": 120,
+          "authorization": "Owner activation W08-R07 comment 7489847994; one retry of this failed body after corrective commits 2f96dc1, d842483, 1d008a0, 81b48c3.",
+          "reason": "Re-run the failed case once after the targeted test and implementation corrections.",
+          "status": "ERROR",
+          "log": "manager-retry-03.log",
+          "end_utc": "2026-12-07T17:27:55.603302+00:00",
+          "elapsed_seconds": 0.288,
+          "exit_code": 1,
+          "body_count": 0,
+          "pass": 0,
+          "fail": 0,
+          "error": 1,
+          "failure_summary": "Error: cannot run without a dependency on either \"package:flutter_test\" or \"package:test\". Ensure the following lines are present in your pubspec.yaml:; dev_dependencies:; flutter_test:; sdk: flutter",
+          "evidence": "manager-retry-03.log"
+        }
+      ],
+      "latest_disposition": "ERROR"
+    },
+    {
+      "historical_id": "apps/dashboard/test/widget/dashboard_w06_accessibility_test.dart:199",
+      "path": "apps/dashboard/test/widget/dashboard_w06_accessibility_test.dart",
+      "test_name": "RTL table exposes status and all tagged states without collapsing zero",
+      "attempts": [
+        {
+          "attempt": 1,
+          "pre_run_utc": "2026-12-07T17:19:23.540752+00:00",
+          "source_sha": "9e20b43fca76322821063a973b64d6964b216eba",
+          "command": "flutter test --no-pub test/widget/dashboard_w06_accessibility_test.dart --plain-name 'RTL table exposes status and all tagged states without collapsing zero'",
+          "timeout_seconds": 120,
+          "authorization": "owner activation W08-R07 comment 7489847994; exact individual historical selector",
+          "reason": "Resolve the originally recorded Flutter error for this declaration.",
+          "status": "FAIL",
+          "log": "manager-04.log",
+          "end_utc": "2026-12-07T17:20:07.351869+00:00",
+          "exit_code": 1,
+          "body_count": 1,
+          "pass": 0,
+          "fail": 1,
+          "error": 0,
+          "failure_summary": "Accessibility region semantics label is empty instead of Table: Orders table at dashboard_w06_accessibility_test.dart:226.",
+          "evidence": "manager-04.log"
+        },
+        {
+          "attempt": 2,
+          "pre_run_utc": "2026-12-07T17:27:55.604668+00:00",
+          "source_sha": "81b48c3c6c3ce1415928173b1f2f86aed416720b",
+          "command": "flutter test --no-pub test/widget/dashboard_w06_accessibility_test.dart --plain-name 'RTL table exposes status and all tagged states without collapsing zero'",
+          "timeout_seconds": 120,
+          "authorization": "Owner activation W08-R07 comment 7489847994; one retry of this failed body after corrective commits 2f96dc1, d842483, 1d008a0, 81b48c3.",
+          "reason": "Re-run the failed case once after the targeted test and implementation corrections.",
+          "status": "ERROR",
+          "log": "manager-retry-04.log",
+          "end_utc": "2026-12-07T17:27:55.886642+00:00",
+          "elapsed_seconds": 0.282,
+          "exit_code": 1,
+          "body_count": 0,
+          "pass": 0,
+          "fail": 0,
+          "error": 1,
+          "failure_summary": "Error: cannot run without a dependency on either \"package:flutter_test\" or \"package:test\". Ensure the following lines are present in your pubspec.yaml:; dev_dependencies:; flutter_test:; sdk: flutter",
+          "evidence": "manager-retry-04.log"
+        }
+      ],
+      "latest_disposition": "ERROR"
+    },
+    {
+      "historical_id": "apps/dashboard/test/widget/dashboard_w06_accessibility_test.dart:232",
+      "path": "apps/dashboard/test/widget/dashboard_w06_accessibility_test.dart",
+      "test_name": "provenance display keeps semantic and source revisions visible",
+      "attempts": [
+        {
+          "attempt": 1,
+          "pre_run_utc": "2026-12-07T17:20:07.535784+00:00",
+          "source_sha": "9e20b43fca76322821063a973b64d6964b216eba",
+          "command": "flutter test --no-pub test/widget/dashboard_w06_accessibility_test.dart --plain-name 'provenance display keeps semantic and source revisions visible'",
+          "timeout_seconds": 120,
+          "authorization": "owner activation W08-R07 comment 7489847994; exact individual historical selector",
+          "reason": "Resolve the originally recorded Flutter error for this declaration.",
+          "status": "PASS",
+          "log": "manager-05.log",
+          "end_utc": "2026-12-07T17:20:16.724052+00:00",
+          "elapsed_seconds": 9.187,
+          "exit_code": 0,
+          "body_count": 1,
+          "pass": 1,
+          "fail": 0,
+          "error": 0,
+          "failure_summary": null,
+          "evidence": "manager-05.log"
+        }
+      ],
+      "latest_disposition": "PASS"
+    },
+    {
+      "historical_id": "apps/dashboard/test/widget/dashboard_w06_accessibility_test.dart:258",
+      "path": "apps/dashboard/test/widget/dashboard_w06_accessibility_test.dart",
+      "test_name": "unknown semantic labels fall back without echoing caller input",
+      "attempts": [
+        {
+          "attempt": 1,
+          "pre_run_utc": "2026-12-07T17:20:16.724821+00:00",
+          "source_sha": "9e20b43fca76322821063a973b64d6964b216eba",
+          "command": "flutter test --no-pub test/widget/dashboard_w06_accessibility_test.dart --plain-name 'unknown semantic labels fall back without echoing caller input'",
+          "timeout_seconds": 120,
+          "authorization": "owner activation W08-R07 comment 7489847994; exact individual historical selector",
+          "reason": "Resolve the originally recorded Flutter error for this declaration.",
+          "status": "PASS",
+          "log": "manager-06.log",
+          "end_utc": "2026-12-07T17:20:23.906038+00:00",
+          "elapsed_seconds": 7.18,
+          "exit_code": 0,
+          "body_count": 1,
+          "pass": 1,
+          "fail": 0,
+          "error": 0,
+          "failure_summary": null,
+          "evidence": "manager-06.log"
+        }
+      ],
+      "latest_disposition": "PASS"
+    },
+    {
+      "historical_id": "apps/dashboard/test/widget/product_dashboard_page_test.dart:71",
+      "path": "apps/dashboard/test/widget/product_dashboard_page_test.dart",
+      "test_name": "application composes versioned layout with KPI, chart, table and provenance",
+      "attempts": [
+        {
+          "attempt": 1,
+          "pre_run_utc": "2026-12-07T17:20:23.906901+00:00",
+          "source_sha": "9e20b43fca76322821063a973b64d6964b216eba",
+          "command": "flutter test --no-pub test/widget/product_dashboard_page_test.dart --plain-name 'application composes versioned layout with KPI, chart, table and provenance'",
+          "timeout_seconds": 120,
+          "authorization": "owner activation W08-R07 comment 7489847994; exact individual historical selector",
+          "reason": "Resolve the originally recorded Flutter error for this declaration.",
+          "status": "FAIL",
+          "log": "manager-07.log",
+          "end_utc": "2026-12-07T17:20:30.658719+00:00",
+          "elapsed_seconds": 6.751,
+          "exit_code": 1,
+          "body_count": 1,
+          "pass": 0,
+          "fail": 1,
+          "error": 0,
+          "failure_summary": "application composes versioned layout with KPI, chart, table and provenance; \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550; 00:01 +0 -1: application composes versioned layout with KPI, chart, table and provenance [E]; Test failed. See exception logs above.; The test description was: application composes versioned layout with KPI, chart, table and provenance; 00:01 +0 -1: Some tests failed.; Failing tests:; /workspace/work/w08-r07/checkout/apps/dashboard/test/widget/product_dashboard_page_test.dart: application composes versioned layout with KPI, chart, table and provenance",
+          "evidence": "manager-07.log"
+        },
+        {
+          "attempt": 2,
+          "pre_run_utc": "2026-12-07T17:27:55.887354+00:00",
+          "source_sha": "81b48c3c6c3ce1415928173b1f2f86aed416720b",
+          "command": "flutter test --no-pub test/widget/product_dashboard_page_test.dart --plain-name 'application composes versioned layout with KPI, chart, table and provenance'",
+          "timeout_seconds": 120,
+          "authorization": "Owner activation W08-R07 comment 7489847994; one retry of this failed body after corrective commits 2f96dc1, d842483, 1d008a0, 81b48c3.",
+          "reason": "Re-run the failed case once after the targeted test and implementation corrections.",
+          "status": "ERROR",
+          "log": "manager-retry-07.log",
+          "end_utc": "2026-12-07T17:27:56.174788+00:00",
+          "elapsed_seconds": 0.287,
+          "exit_code": 1,
+          "body_count": 0,
+          "pass": 0,
+          "fail": 0,
+          "error": 1,
+          "failure_summary": "Error: cannot run without a dependency on either \"package:flutter_test\" or \"package:test\". Ensure the following lines are present in your pubspec.yaml:; dev_dependencies:; flutter_test:; sdk: flutter",
+          "evidence": "manager-retry-07.log"
+        }
+      ],
+      "latest_disposition": "ERROR"
+    },
+    {
+      "historical_id": "apps/dashboard/test/widget/product_dashboard_page_test.dart:83",
+      "path": "apps/dashboard/test/widget/product_dashboard_page_test.dart",
+      "test_name": "filter and export submit bounded selectors through the gateway",
+      "attempts": [
+        {
+          "attempt": 1,
+          "pre_run_utc": "2026-12-07T17:20:30.659659+00:00",
+          "source_sha": "9e20b43fca76322821063a973b64d6964b216eba",
+          "command": "flutter test --no-pub test/widget/product_dashboard_page_test.dart --plain-name 'filter and export submit bounded selectors through the gateway'",
+          "timeout_seconds": 120,
+          "authorization": "owner activation W08-R07 comment 7489847994; exact individual historical selector",
+          "reason": "Resolve the originally recorded Flutter error for this declaration.",
+          "status": "PASS",
+          "log": "manager-08.log",
+          "end_utc": "2026-12-07T17:20:35.504441+00:00",
+          "elapsed_seconds": 4.844,
+          "exit_code": 0,
+          "body_count": 1,
+          "pass": 1,
+          "fail": 0,
+          "error": 0,
+          "failure_summary": null,
+          "evidence": "manager-08.log"
+        }
+      ],
+      "latest_disposition": "PASS"
+    },
+    {
+      "historical_id": "apps/dashboard/test/widget/product_dashboard_page_test.dart:120",
+      "path": "apps/dashboard/test/widget/product_dashboard_page_test.dart",
+      "test_name": "string region dropdown stays unavailable for a non-text saved dimension",
+      "attempts": [
+        {
+          "attempt": 1,
+          "pre_run_utc": "2026-12-07T17:20:35.505726+00:00",
+          "source_sha": "9e20b43fca76322821063a973b64d6964b216eba",
+          "command": "flutter test --no-pub test/widget/product_dashboard_page_test.dart --plain-name 'string region dropdown stays unavailable for a non-text saved dimension'",
+          "timeout_seconds": 120,
+          "authorization": "owner activation W08-R07 comment 7489847994; exact individual historical selector",
+          "reason": "Resolve the originally recorded Flutter error for this declaration.",
+          "status": "PASS",
+          "log": "manager-09.log",
+          "end_utc": "2026-12-07T17:20:40.415232+00:00",
+          "elapsed_seconds": 4.909,
+          "exit_code": 0,
+          "body_count": 1,
+          "pass": 1,
+          "fail": 0,
+          "error": 0,
+          "failure_summary": null,
+          "evidence": "manager-09.log"
+        }
+      ],
+      "latest_disposition": "PASS"
+    },
+    {
+      "historical_id": "apps/dashboard/test/widget/product_dashboard_page_test.dart:134",
+      "path": "apps/dashboard/test/widget/product_dashboard_page_test.dart",
+      "test_name": "screen supports Arabic RTL direction and keyboard traversal",
+      "attempts": [
+        {
+          "attempt": 1,
+          "pre_run_utc": "2026-12-07T17:20:40.417564+00:00",
+          "source_sha": "9e20b43fca76322821063a973b64d6964b216eba",
+          "command": "flutter test --no-pub test/widget/product_dashboard_page_test.dart --plain-name 'screen supports Arabic RTL direction and keyboard traversal'",
+          "timeout_seconds": 120,
+          "authorization": "owner activation W08-R07 comment 7489847994; exact individual historical selector",
+          "reason": "Resolve the originally recorded Flutter error for this declaration.",
+          "status": "PASS",
+          "log": "manager-10.log",
+          "end_utc": "2026-12-07T17:20:45.519542+00:00",
+          "elapsed_seconds": 5.101,
+          "exit_code": 0,
+          "body_count": 1,
+          "pass": 1,
+          "fail": 0,
+          "error": 0,
+          "failure_summary": null,
+          "evidence": "manager-10.log"
+        }
+      ],
+      "latest_disposition": "PASS"
+    }
+  ]
+}

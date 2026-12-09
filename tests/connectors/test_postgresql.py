@@ -124,7 +124,11 @@ def make_connector(
     return connector, resolver, connections
 
 
-def make_row_connector(connection: FakeConnection):
+def make_row_connector(
+    connection: FakeConnection,
+    *,
+    authorizer: FakeCredentialAuthorizer | None = None,
+):
     resolver = FakeResolver()
     connections: list[str] = []
 
@@ -134,7 +138,7 @@ def make_row_connector(connection: FakeConnection):
 
     connector = PostgresConnector(
         secrets=resolver,
-        credential_authorizer=FakeCredentialAuthorizer(),
+        credential_authorizer=authorizer or FakeCredentialAuthorizer(),
         allowed_tables={
             ("public", "orders"): TableReadPolicy(
                 columns=frozenset({"id", "status", "label"}),
@@ -373,8 +377,21 @@ def test_row_reads_reject_raw_sql_unlisted_objects_columns_and_filters(query) ->
 def test_row_query_builder_rejects_unlisted_or_injected_operator() -> None:
     with pytest.raises(ValidationError):
         RowFilter(column="status", operator="= %s OR 1=1 --", value="open")
-    with pytest.raises(ValidationError):
-        RowReadRequest(table_name="orders; DROP TABLE x", columns=("id",))
+    connection = FakeConnection()
+    connector, resolver, connections = make_row_connector(connection)
+    injected = RowReadRequest(table_name="orders; DROP TABLE x", columns=("id",))
+    with pytest.raises(ConnectorError) as failure:
+        run(read_page(
+            connector,
+            SOURCE,
+            query=injected,
+            page_token=None,
+            limits=ConnectorLimits(),
+        ))
+
+    assert failure.value.code is ConnectorErrorCode.INVALID_REQUEST
+    assert resolver.references == []
+    assert connections == []
 
 
 def test_reserved_and_mixed_case_identifiers_are_quoted_after_allowlist() -> None:
@@ -418,13 +435,17 @@ def test_reserved_and_mixed_case_identifiers_are_quoted_after_allowlist() -> Non
 
 
 def test_row_result_pagination_respects_page_and_total_row_caps() -> None:
-    rows = [(1, "a"), (2, "b"), (3, "c"), (4, "d")]
+    rows = [(1, "a"), (2, "b"), (3, "c")]
 
     class RowConnection(FakeConnection):
         async def execute(self, query: str, params=()):
             self.calls.append((query, tuple(params)))
             if query.startswith('SELECT "id", "label"'):
-                return FakeCursor(description=("id", "label"), rows=rows)
+                fetch_count, offset = params
+                return FakeCursor(
+                    description=("id", "label"),
+                    rows=rows[offset : offset + fetch_count],
+                )
             return FakeCursor()
 
     connection = RowConnection()
@@ -453,7 +474,7 @@ def test_row_result_pagination_respects_page_and_total_row_caps() -> None:
     )
     assert second.row_count == 1
     assert second.next_page_token is None
-    assert connection.calls[-1][1] == (1, 2)
+    assert connection.calls[-1][1] == (2, 2)
 
 
 def test_global_row_ceiling_detects_one_extra_row_without_silent_truncation() -> None:
@@ -484,7 +505,20 @@ def test_global_row_ceiling_detects_one_extra_row_without_silent_truncation() ->
 
 def test_pagination_is_bounded_to_global_row_ceiling() -> None:
     rows = [("public", "t", "table", f"c{i}", i + 1, "text", True) for i in range(4)]
-    connection = FakeConnection(rows=rows)
+
+    class PaginatedMetadataConnection(FakeConnection):
+        async def execute(self, query: str, params=()):
+            self.calls.append((query, tuple(params)))
+            if "FROM pg_catalog.pg_class" in query:
+                schema_grant, fetch_count, offset = params
+                assert schema_grant == "public"
+                return FakeCursor(
+                    description=COLUMN_NAMES,
+                    rows=rows[offset : offset + fetch_count],
+                )
+            return FakeCursor()
+
+    connection = PaginatedMetadataConnection(rows=rows)
     connector, _, _ = make_connector(connection)
 
     result = run(
@@ -498,7 +532,7 @@ def test_pagination_is_bounded_to_global_row_ceiling() -> None:
 
     assert result.row_count == 2
     assert result.next_page_token is None
-    assert connection.calls[-1][1][-2:] == (2, 2)
+    assert connection.calls[-1][1][-2:] == (3, 2)
 
 
 @pytest.mark.parametrize(
@@ -672,6 +706,51 @@ def test_foreign_or_revoked_tenant_scope_is_denied_before_secret_resolution_and_
     assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
     # Same source ID/reference in another tenant never establishes ownership.
     assert authorizer.calls == [(foreign_scope, SOURCE.source_id, SECRET_REF, CredentialAction.RESOLVE)]
+    assert resolver.references == []
+    assert connections == []
+
+
+def test_unauthorized_row_request_is_denied_before_allowlist_details() -> None:
+    authorizer = FakeCredentialAuthorizer(allowed=False)
+    connection = FakeConnection()
+    connector, resolver, connections = make_row_connector(connection, authorizer=authorizer)
+
+    with pytest.raises(ConnectorError) as denied:
+        run(read_page(
+            connector,
+            SOURCE,
+            query=RowReadRequest(table_name="private_table", columns=("secret",)),
+            page_token=None,
+            limits=ConnectorLimits(),
+        ))
+
+    assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert len(authorizer.calls) == 1
+    assert resolver.references == []
+    assert connections == []
+
+
+def test_unauthorized_catalog_request_is_denied_before_grant_details() -> None:
+    authorizer = FakeCredentialAuthorizer(allowed=False)
+    connection = FakeConnection()
+    connector, resolver, connections = make_connector(
+        connection,
+        authorizer=authorizer,
+        discovery_schema_grants=frozenset(),
+    )
+
+    with pytest.raises(ConnectorError) as denied:
+        run(connector.discover_catalog(
+            SOURCE,
+            scope=SCOPE,
+            source_revision=1,
+            request=CatalogRequest(schema_name="private_schema"),
+            page_token=None,
+            limits=ConnectorLimits(),
+        ))
+
+    assert denied.value.code is ConnectorErrorCode.PERMISSION_DENIED
+    assert len(authorizer.calls) == 1
     assert resolver.references == []
     assert connections == []
 

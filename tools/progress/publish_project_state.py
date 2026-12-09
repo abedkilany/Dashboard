@@ -134,6 +134,9 @@ def reconcile(scope, rows, get):
             or not SHA.fullmatch(str(old)) or not SHA.fullmatch(str(r.get("head_sha")))
             or not REF.fullmatch(str(ref)) or ".." in ref or "//" in ref):
             continue
+        if not NOTE.fullmatch(str(r.get("evidence"))):
+            warnings.append("Delivery evidence not verified: " + leaf)
+            continue
         matches = [m for m in rows if m.get("type") == "manager_review" and m.get("status") == "reviewed"
                    and m.get("leaf_id") == leaf and m.get("scope_id") == scope["scope_id"]
                    and m.get("integration_sha") == old and m.get("integration_ref") == ref

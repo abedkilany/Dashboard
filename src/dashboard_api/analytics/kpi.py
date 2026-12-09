@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 from datetime import date, datetime
 from decimal import Decimal
@@ -84,8 +83,12 @@ class KpiFilter(_FrozenModel):
             return data
         kind = data.get("value_type")
         value = data.get("value")
-        if value is None or kind not in ("date", "datetime", "decimal"):
+        if value is None:
             return data
+        if kind not in ("date", "datetime", "decimal"):
+            # JSON arrays reach this before-validator as lists. Preserve the
+            # strict Python tuple contract without coercing scalar elements.
+            return {**data, "value": tuple(value)} if isinstance(value, list) else data
 
         def decode(item: object) -> object:
             if kind == "date":
@@ -148,9 +151,7 @@ class KpiFilter(_FrozenModel):
             valid = all(type(item) is int for item in values)
         elif self.value_type is SemanticScalarType.DECIMAL:
             valid = all(
-                type(item) in {int, float, Decimal}
-                and (not isinstance(item, float) or math.isfinite(item))
-                and (not isinstance(item, Decimal) or item.is_finite())
+                type(item) is Decimal and item.is_finite()
                 for item in values
             )
         else:

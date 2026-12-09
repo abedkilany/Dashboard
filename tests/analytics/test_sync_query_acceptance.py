@@ -25,6 +25,7 @@ from dashboard_api.analytics.contracts import (
     AuthorizationDenied,
     QueryIssue,
     SortField,
+    OrderDirection,
     StoredAnalyticsRow,
 )
 from dashboard_api.analytics.query import BoundedAnalyticsQueryService, QueryCursorCodec
@@ -393,7 +394,7 @@ def test_two_phase_sync_publishes_paginated_query_snapshot_without_state_collaps
             "metric-stale",
             "metric-unavailable",
         ),
-        order_by=(SortField(field_id="row-key", direction="asc"),),
+        order_by=(SortField(field_id="row-key", direction=OrderDirection.ASC),),
         page_size=2,
     )
     partial_snapshot = run(
@@ -499,7 +500,7 @@ def test_lost_commit_ack_retry_and_idempotent_replay_keep_query_rows_unique():
     query = AnalyticsQuery(
         dataset=DATASET,
         field_ids=("row-key", "metric-zero"),
-        order_by=(SortField(field_id="row-key", direction="asc"),),
+        order_by=(SortField(field_id="row-key", direction=OrderDirection.ASC),),
         page_size=2,
     )
     result = run(queries.execute_page(scope=TENANT_A, request=query, control=control()))
@@ -550,7 +551,7 @@ def test_cancelled_source_read_preserves_checkpoint_and_retry_reuses_position():
     query = AnalyticsQuery(
         dataset=DATASET,
         field_ids=("row-key", "metric-zero"),
-        order_by=(SortField(field_id="row-key", direction="asc"),),
+        order_by=(SortField(field_id="row-key", direction=OrderDirection.ASC),),
         page_size=2,
     )
     result = run(
@@ -580,7 +581,7 @@ def test_cross_tenant_query_denial_never_dispatches_to_shared_destination():
     query = AnalyticsQuery(
         dataset=DATASET,
         field_ids=("row-key", "metric-zero"),
-        order_by=(SortField(field_id="row-key", direction="asc"),),
+        order_by=(SortField(field_id="row-key", direction=OrderDirection.ASC),),
         page_size=2,
     )
 

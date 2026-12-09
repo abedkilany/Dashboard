@@ -23,6 +23,7 @@ from dashboard_api.analytics.contracts import (
     ContractViolationCode,
     QueryIssue,
     SortField,
+    OrderDirection,
     StoredAnalyticsRow,
 )
 from dashboard_api.analytics.query import (
@@ -132,7 +133,7 @@ def request(*, cursor=None, page_size=2, field_ids=("metric-a", "metric-b"), ord
     return AnalyticsQuery(
         dataset=dataset,
         field_ids=field_ids,
-        order_by=(SortField(field_id="metric-a", direction="asc"),) if order_by is None else order_by,
+        order_by=(SortField(field_id="metric-a", direction=OrderDirection.ASC),) if order_by is None else order_by,
         page_size=page_size,
         cursor=cursor,
     )
@@ -170,6 +171,7 @@ def service(
     max_concurrent_per_tenant=2,
     max_concurrent_per_source=2,
     max_concurrent_total=16,
+    cancellation_grace_seconds=0.1,
 ):
     return BoundedAnalyticsQueryService(
         authorization=authorization or FakeAuthorization(),
@@ -178,6 +180,7 @@ def service(
         max_concurrent_per_tenant=max_concurrent_per_tenant,
         max_concurrent_per_source=max_concurrent_per_source,
         max_concurrent_total=max_concurrent_total,
+        cancellation_grace_seconds=cancellation_grace_seconds,
     )
 
 
@@ -266,7 +269,7 @@ def test_cursor_replay_or_context_mismatch_fails_before_storage(cursor_change):
         elif cursor_change == "query":
             next_request = request(
                 cursor=cursor,
-                order_by=(SortField(field_id="metric-b", direction="asc"),),
+                order_by=(SortField(field_id="metric-b", direction=OrderDirection.ASC),),
             )
         elif cursor_change == "page_size":
             next_request = request(cursor=cursor, page_size=1)
@@ -749,6 +752,31 @@ def test_forged_operation_limits_fail_closed_before_authorization():
                 scope=TENANT_A,
                 request=request(),
                 control=AnalyticsOperationControl(limits=forged, cancellation=asyncio.Event()),
+            )
+        assert raised.value.code is ContractViolationCode.REQUEST_LIMIT
+        assert authorization.calls == []
+        assert executor.requests == []
+
+    asyncio.run(scenario())
+
+
+def test_malformed_cancellation_signal_fails_closed_before_authorization():
+    class MalformedSignal:
+        def is_set(self):
+            return 1
+
+    executor = FakeExecutor(page(rows=(row("row-1"),)))
+    authorization = FakeAuthorization()
+    query_service = service(executor, authorization=authorization)
+
+    async def scenario():
+        with pytest.raises(ContractViolation) as raised:
+            await query_service.execute_page(
+                scope=TENANT_A,
+                request=request(),
+                control=AnalyticsOperationControl(
+                    limits=limits(), cancellation=MalformedSignal()
+                ),
             )
         assert raised.value.code is ContractViolationCode.REQUEST_LIMIT
         assert authorization.calls == []

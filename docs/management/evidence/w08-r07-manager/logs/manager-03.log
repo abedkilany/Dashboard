@@ -1,0 +1,30 @@
+00:00 +0: loading /workspace/work/w08-r07/checkout/apps/dashboard/test/widget/dashboard_w06_accessibility_test.dart
+00:00 +0: Tab and reverse Tab traverse stable KPI and table focus targets in RTL
+══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+The following TestFailure was thrown running a test:
+Expected: true
+  Actual: <false>
+
+When the exception was thrown, this was the stack:
+#4      main.<anonymous closure> (file:///workspace/work/w08-r07/checkout/apps/dashboard/test/widget/dashboard_w06_accessibility_test.dart:186:7)
+<asynchronous suspension>
+#5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+<asynchronous suspension>
+#6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+<asynchronous suspension>
+<asynchronous suspension>
+(elided one frame from package:stack_trace)
+
+This was caught by the test expectation on the following line:
+  file:///workspace/work/w08-r07/checkout/apps/dashboard/test/widget/dashboard_w06_accessibility_test.dart line 186
+The test description was:
+  Tab and reverse Tab traverse stable KPI and table focus targets in RTL
+════════════════════════════════════════════════════════════════════════════════════════════════════
+00:02 +0 -1: Tab and reverse Tab traverse stable KPI and table focus targets in RTL [E]
+  Test failed. See exception logs above.
+  The test description was: Tab and reverse Tab traverse stable KPI and table focus targets in RTL
+  
+00:02 +0 -1: Some tests failed.
+
+Failing tests:
+  /workspace/work/w08-r07/checkout/apps/dashboard/test/widget/dashboard_w06_accessibility_test.dart: Tab and reverse Tab traverse stable KPI and table focus targets in RTL

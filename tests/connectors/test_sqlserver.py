@@ -332,7 +332,10 @@ def test_discovery_reads_metadata_only_for_allowlisted_objects() -> None:
             "ordinal_position": 1,
         }]
     )
-    adapter = make_adapter(session)
+    adapter = make_adapter(
+        session,
+        allowed_discovery_objects=frozenset({("sales", "orders")}),
+    )
 
     metadata = run(
         adapter.read_page(

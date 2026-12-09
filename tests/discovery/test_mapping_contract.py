@@ -213,5 +213,5 @@ def test_mapping_v1_case_ids_are_unique_and_synthetic() -> None:
         context = " ".join(
             (case.setup, case.action, case.expected, case.security_boundary)
         )
-        mentioned_tenants = set(re.findall(r"\btenant-[a-z]+\b", context))
+        mentioned_tenants = set(re.findall(r"\btenant-[a-z]+\b", context)) - {"tenant-scoped"}
         assert mentioned_tenants <= allowed_synthetic_tenants

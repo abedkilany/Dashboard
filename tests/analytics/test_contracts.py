@@ -28,6 +28,7 @@ from dashboard_api.analytics.contracts import (
     FilterOperator,
     QueryIssue,
     SortField,
+    OrderDirection,
     StoredAnalyticsRow,
     assert_authorized,
     assert_operation_active,
@@ -96,7 +97,7 @@ def query(*, page_size: int = 2, filters: tuple[FieldComparison, ...] = ()) -> A
         dataset=DATASET_A,
         field_ids=("metric-a", "metric-b"),
         filters=filters,
-        order_by=(SortField(field_id="metric-a", direction="asc"),),
+        order_by=(SortField(field_id="metric-a", direction=OrderDirection.ASC),),
         page_size=page_size,
     )
 

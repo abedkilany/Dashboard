@@ -1222,6 +1222,11 @@ class MappingService:
                 or expiry.tzinfo is None or expiry.utcoffset() != timedelta(0)
                 or expiry <= now
                 or expiry > now + timedelta(seconds=_CREATE_RESERVATION_LEASE_SECONDS)):
+                # A malformed lease cannot authorize work. When the repository
+                # returned a valid owner token, release that exact claim so a
+                # bad expiry does not strand the idempotency key indefinitely.
+                if _valid_ref(reservation.reservation_token):
+                    await self._release_create_request(reservation)
                 raise MappingServiceError(MappingErrorCode.PERSISTENCE_FAILED)
             return reservation
         if reservation.state is CreateReservationState.COMPLETED:

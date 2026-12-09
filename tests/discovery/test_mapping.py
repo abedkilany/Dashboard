@@ -78,7 +78,7 @@ class FakeCatalog:
 
 class FakeTargets:
     def __init__(self, allowed=None):
-        self.allowed = set(allowed or {TARGET_A, TARGET_B})
+        self.allowed = set({TARGET_A, TARGET_B} if allowed is None else allowed)
         self.calls = []
 
     async def is_target_authorized(self, *, scope, target_id):
@@ -265,10 +265,11 @@ class MemoryMappingRepository:
         keys = [(row.tenant_id, row.mapping_id) for row in revisions]
         if len(keys) != len(set(keys)) or any(key in self.rows for key in keys):
             return None
-        for row, event in zip(revisions, events, strict=True):
-            self.rows[(row.tenant_id, row.mapping_id)] = [row]
-            self.states[(row.tenant_id, row.mapping_id)] = row.initial_state
-            self.events.append(event)
+        if revisions:
+            for row, event in zip(revisions, events, strict=True):
+                self.rows[(row.tenant_id, row.mapping_id)] = [row]
+                self.states[(row.tenant_id, row.mapping_id)] = row.initial_state
+                self.events.append(event)
         self.events.extend(events[len(revisions):])
         self.receipts[receipt_key] = MappingCreateReceipt(
             tenant_id=tenant_id,
@@ -413,6 +414,12 @@ def test_manual_create_retry_is_idempotent_and_reused_request_id_conflicts_on_ch
     assert len(repository.rows[(TENANT_A, first.mapping_id)]) == 1
     assert len(repository.events) == event_count
 
+    with pytest.raises(MappingServiceError) as conflict:
+        create_manual(service, target_id=TARGET_B)
+    assert conflict.value.code is MappingErrorCode.CONFLICT
+    assert len(repository.rows) == 1
+    assert len(repository.events) == event_count
+
 
 def test_concurrent_identical_suggestion_request_dispatches_provider_once():
     class BlockingProvider(FakeProvider):
@@ -423,9 +430,9 @@ def test_concurrent_identical_suggestion_request_dispatches_provider_once():
 
         async def suggest(self, request):
             self.requests.append(request)
-            self.order.append("provider")
+            self.timeline.append("provider")
             self.started.set()
-            await self.release.wait()
+            await asyncio.wait_for(self.release.wait(), timeout=5)
             return self.response
 
     provider = BlockingProvider()
@@ -439,17 +446,25 @@ def test_concurrent_identical_suggestion_request_dispatches_provider_once():
             object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
             request_id=REQUEST_ID,
         ))
-        await provider.started.wait()
-        with pytest.raises(MappingServiceError) as duplicate:
-            await service.create_suggestion_drafts(
-                scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
-                object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
-                request_id=REQUEST_ID,
-            )
-        assert duplicate.value.code is MappingErrorCode.CONFLICT
-        provider.release.set()
-        result = await first
-        return result
+        try:
+            await asyncio.wait_for(provider.started.wait(), timeout=5)
+            with pytest.raises(MappingServiceError) as duplicate:
+                await asyncio.wait_for(
+                    service.create_suggestion_drafts(
+                        scope=scope(), source_id=SOURCE_ID, source_revision=SOURCE_REVISION,
+                        object_id=OBJECT_ID, field_id=FIELD_ID, schema_fingerprint=FINGERPRINT,
+                        request_id=REQUEST_ID,
+                    ),
+                    timeout=5,
+                )
+            assert duplicate.value.code is MappingErrorCode.CONFLICT
+            provider.release.set()
+            return await asyncio.wait_for(first, timeout=5)
+        finally:
+            provider.release.set()
+            if not first.done():
+                first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
 
     result = run(scenario())
     assert len(result) == 2
@@ -588,18 +603,17 @@ def test_malformed_create_lease_fails_closed():
         class MalformedLeaseRepository(MemoryMappingRepository):
             async def reserve_create_request(self, **kwargs):
                 reservation = await super().reserve_create_request(**kwargs)
-                return replace(reservation, lease_expires_at=expiry)
+                malformed = replace(reservation, lease_expires_at=expiry)
+                key = (malformed.tenant_id, malformed.source_id, malformed.request_id)
+                self.reservations[key] = malformed
+                return malformed
 
-        service, _, _, _, _ = make_service(repository=MalformedLeaseRepository())
+        service, _, _, repository, _ = make_service(repository=MalformedLeaseRepository())
         with pytest.raises(MappingServiceError) as failure:
             create_manual(service)
         assert failure.value.code is MappingErrorCode.PERSISTENCE_FAILED
+        assert not repository.reservations
 
-    with pytest.raises(MappingServiceError) as conflict:
-        create_manual(service, target_id=TARGET_B)
-    assert conflict.value.code is MappingErrorCode.CONFLICT
-    assert len(repository.rows) == 1
-    assert len(repository.events) == event_count
 
 
 def test_suggestions_use_only_minimized_metadata_and_remain_untrusted_drafts():
@@ -1241,7 +1255,7 @@ def test_tenant_qualified_list_and_history_never_expose_foreign_rows():
     history_a = run(service.history(scope=scope(), mapping_id=mapping_a.mapping_id))
     assert {row.revision.tenant_id for row in listed_a} == {TENANT_A}
     assert {row.revision.mapping_id for row in listed_a} == {mapping_a.mapping_id}
-    assert tuple(row.revision for row in history_a) == (mapping_a, child_a)
+    assert history_a == (mapping_a, child_a)
     assert repository.rows[(TENANT_B, mapping_b.mapping_id)] == [mapping_b]
 
     with pytest.raises(MappingServiceError) as foreign_history:
@@ -1259,7 +1273,9 @@ def test_rejection_reason_is_code_only_and_raw_text_is_rejected():
     assert decision.reason_code == "semantic_mismatch"
     assert repository.events[-1].reason_code == "semantic_mismatch"
 
-    another = create_manual(service, target_id=TARGET_B)
+    another = create_manual(
+        service, target_id=TARGET_B, request_id="synthetic-rejection-reason-request-2"
+    )
     with pytest.raises(MappingServiceError) as failure:
         decide(
             service, another, action=MappingAction.REJECT,
@@ -1306,9 +1322,13 @@ def test_repository_conflict_or_storage_failure_cannot_partially_decide():
     repository.force_conflict = False
     repository.fail_mutation = True
     with pytest.raises(MappingServiceError) as create_failure:
-        create_manual(service, target_id="synthetic.metric.new")
+        create_manual(
+            service,
+            target_id=TARGET_B,
+            request_id="synthetic-storage-failure-request-2",
+        )
     assert create_failure.value.code is MappingErrorCode.CONFLICT
-    assert not any(row.target_id == "synthetic.metric.new" for rows in repository.rows.values() for row in rows)
+    assert not any(row.target_id == TARGET_B for rows in repository.rows.values() for row in rows)
 
 
 def test_invalid_provider_candidates_fail_as_a_batch_without_partial_records():

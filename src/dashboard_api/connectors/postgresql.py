@@ -262,9 +262,19 @@ class PostgresConnector(ConnectorOperation):
         except ValueError:
             raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST) from None
         request = self._parse_request(query)
+        table_policy = None
+        offset = self._parse_page_token(page_token, limits.max_rows)
+        page_rows = min(limits.page_size, limits.max_rows - offset)
+        if page_rows <= 0:
+            raise ConnectorError(ConnectorErrorCode.RESULT_LIMIT_EXCEEDED)
+
+        deadline = asyncio.get_running_loop().time() + limits.deadline_seconds
+        await self._authorize_source(scope=scope, source=source, deadline=deadline)
+        # Capability/allowlist checks follow source authorization so they do
+        # not reveal which schemas, tables, or columns exist to an ungranted
+        # caller. Secret resolution still rechecks the exact source revision.
         if request.schema_name not in self._allowed_schemas:
             raise ConnectorError(ConnectorErrorCode.UNSUPPORTED_CAPABILITY)
-        table_policy = None
         if isinstance(request, MetadataRequest):
             if request.object_name is None:
                 if request.schema_name not in self._discovery_schema_grants:
@@ -279,27 +289,13 @@ class PostgresConnector(ConnectorOperation):
             if table_policy is None:
                 raise ConnectorError(ConnectorErrorCode.UNSUPPORTED_CAPABILITY)
             self._validate_row_request(request, table_policy)
-        offset = self._parse_page_token(page_token, limits.max_rows)
-        page_rows = min(limits.page_size, limits.max_rows - offset)
-        if page_rows <= 0:
-            raise ConnectorError(ConnectorErrorCode.RESULT_LIMIT_EXCEEDED)
 
         try:
-            async with asyncio.timeout(limits.deadline_seconds):
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                raise TimeoutError
+            async with asyncio.timeout(remaining):
                 async with self._concurrency:
-                    try:
-                        authorized = await self._credential_authorizer.is_authorized(
-                            scope=scope,
-                            source_id=source.source_id,
-                            secret_ref=source.secret_ref,
-                            action=CredentialAction.RESOLVE,
-                        )
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception:
-                        raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED) from None
-                    if authorized is not True:
-                        raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
                     try:
                         conninfo = await self._secrets.resolve_for_source(
                             scope=scope,
@@ -366,6 +362,8 @@ class PostgresConnector(ConnectorOperation):
         schema, name = request.schema_name, request.object_name
         if (schema is None and name is not None) or (schema is not None and not _IDENTIFIER.fullmatch(schema)) or (name is not None and not _IDENTIFIER.fullmatch(name)):
             raise ConnectorError(ConnectorErrorCode.INVALID_REQUEST)
+        deadline = asyncio.get_running_loop().time() + limits.deadline_seconds
+        await self._authorize_source(scope=scope, source=source, deadline=deadline)
         object_grants = self._discovery_objects
         if schema is not None:
             schema_granted = schema in self._discovery_schema_grants
@@ -413,18 +411,11 @@ class PostgresConnector(ConnectorOperation):
         )
         params.extend((page_rows + 1, offset))
         try:
-            async with asyncio.timeout(limits.deadline_seconds):
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                raise TimeoutError
+            async with asyncio.timeout(remaining):
                 async with self._concurrency:
-                    try:
-                        authorized = await self._credential_authorizer.is_authorized(
-                            scope=scope, source_id=source.source_id, secret_ref=source.secret_ref,
-                            action=CredentialAction.RESOLVE)
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception:
-                        raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED) from None
-                    if authorized is not True:
-                        raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
                     conninfo = await self._secrets.resolve_for_source(
                         scope=scope, source_id=source.source_id, source_revision=source_revision,
                         secret_ref=source.secret_ref)
@@ -535,6 +526,31 @@ class PostgresConnector(ConnectorOperation):
             limits=limits,
             metadata_supported_objects=frozenset(self._allowed_tables),
         )
+
+    async def _authorize_source(
+        self, *, scope: TenantScope, source: SourceIdentity, deadline: float
+    ) -> None:
+        """Bound and check source access before disclosing capability details."""
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            raise ConnectorError(ConnectorErrorCode.DEADLINE_EXCEEDED, retryable=True)
+        try:
+            async with asyncio.timeout(remaining):
+                async with self._concurrency:
+                    authorized = await self._credential_authorizer.is_authorized(
+                        scope=scope,
+                        source_id=source.source_id,
+                        secret_ref=source.secret_ref,
+                        action=CredentialAction.RESOLVE,
+                    )
+        except asyncio.TimeoutError:
+            raise ConnectorError(ConnectorErrorCode.DEADLINE_EXCEEDED, retryable=True) from None
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED) from None
+        if authorized is not True:
+            raise ConnectorError(ConnectorErrorCode.PERMISSION_DENIED)
 
     @staticmethod
     async def _make_result(

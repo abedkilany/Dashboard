@@ -95,11 +95,12 @@ def provenance() -> SemanticProvenance:
 
 def semantic_result(
     state: SemanticValueState = SemanticValueState.VALUE,
+    *, stale: bool = False,
 ) -> SemanticResult:
-    if state is SemanticValueState.VALUE:
+    if stale:
+        freshness, value, invalid_code = SemanticFreshness.STALE, 0, None
+    elif state is SemanticValueState.VALUE:
         freshness, value, invalid_code = SemanticFreshness.CURRENT, 0, None
-    elif state is SemanticValueState.STALE:
-        freshness, value, invalid_code = SemanticFreshness.STALE, None, None
     elif state is SemanticValueState.UNAVAILABLE:
         freshness, value, invalid_code = SemanticFreshness.UNAVAILABLE, None, None
     elif state is SemanticValueState.INVALID:
@@ -236,17 +237,17 @@ def test_default_registry_dispatches_kpi_and_preserves_zero_and_provenance():
 
 
 @pytest.mark.parametrize(
-    "state",
+    "state,stale",
     [
-        SemanticValueState.MISSING,
-        SemanticValueState.NULL,
-        SemanticValueState.INVALID,
-        SemanticValueState.STALE,
-        SemanticValueState.UNAVAILABLE,
+        (SemanticValueState.MISSING, False),
+        (SemanticValueState.NULL, False),
+        (SemanticValueState.INVALID, False),
+        (SemanticValueState.VALUE, True),
+        (SemanticValueState.UNAVAILABLE, False),
     ],
 )
-def test_kpi_renderer_preserves_non_value_and_stale_semantic_states(state):
-    result = semantic_result(state)
+def test_kpi_renderer_preserves_non_value_and_stale_semantic_states(state, stale):
+    result = semantic_result(state, stale=stale)
     rendered = render_registry().render(
         visualization_key="kpi",
         request=KpiRenderRequest(
@@ -261,7 +262,7 @@ def test_kpi_renderer_preserves_non_value_and_stale_semantic_states(state):
 
     assert isinstance(rendered, KpiWidgetView)
     assert rendered.result.state is state
-    assert rendered.result.value is None
+    assert rendered.result.value == (0 if stale else None)
     assert rendered.result.freshness is result.freshness
     assert rendered.result.provenance == result.provenance
 

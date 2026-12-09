@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsFlag;
+
 import 'package:dashboard/dashboard_app.dart';
 import 'package:dashboard/l10n/generated/app_localizations.dart';
 import 'package:dashboard/screens/dashboard_home_page.dart';
@@ -20,9 +22,14 @@ void main() {
     expect(find.byType(DashboardChartWidget), findsOneWidget);
     expect(find.byType(DashboardTableWidget), findsOneWidget);
 
-    final heading = tester.getSemantics(find.text('Orders by region'));
+    final tableTitle = find.descendant(
+      of: find.byType(DashboardTableWidget),
+      matching: find.text('Orders by region'),
+    );
+    expect(tableTitle, findsOneWidget);
+    final heading = tester.getSemantics(tableTitle);
     expect(heading.hasFlag(SemanticsFlag.isHeader), isTrue);
-    expect(find.text('Orders by region'), findsOneWidget);
+    expect(find.text('Orders by region'), findsWidgets);
   });
 
   testWidgets('shell layout inherits RTL direction and uses directional padding', (

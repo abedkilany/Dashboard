@@ -88,7 +88,7 @@ CASES = (
         "synthetic derived targets metric-a and metric-b form a proposed cycle through edges e-a and e-b",
         "validate or materialize the lineage graph",
         "cycle is reported as invalid with stable identifiers; no cyclic effective graph is published",
-        "cycle reporting is tenant-scoped and does not expose unrelated graph nodes",
+        "cycle reporting is scoped to the authorized tenant and does not expose unrelated graph nodes",
     ),
     LineageCase(
         "parallel-valid-edges-preserved",
@@ -123,4 +123,4 @@ def test_lineage_vector_ids_and_tenant_names_are_synthetic() -> None:
     allowed_tenants = {"tenant-alpha", "tenant-beta"}
     for case in CASES:
         context = " ".join((case.setup, case.action, case.expected, case.security_boundary))
-        assert set(re.findall(r"\btenant-[a-z]+\b", context)) <= allowed_tenants
+        assert set(re.findall(r"\btenant-[a-z]+\b", context)) - {"tenant-qualified"} <= allowed_tenants

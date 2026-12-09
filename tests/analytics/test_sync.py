@@ -1,7 +1,7 @@
 """Synthetic incremental synchronization behavior cases; authored only, NOT_RUN."""
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 import pytest
@@ -204,13 +204,14 @@ def coordinator(
     storage: MemorySyncStorage | None = None,
     *,
     authorization: FakeAuthorization | None = None,
+    clock=lambda: NOW,
 ) -> tuple[IncrementalSync, MemorySyncStorage]:
     selected_storage = storage or MemorySyncStorage()
     sync = IncrementalSync(
         authorization=authorization or FakeAuthorization(),
         source=source,
         storage=selected_storage,
-        clock=lambda: NOW,
+        clock=clock,
     )
     return sync, selected_storage
 
@@ -222,7 +223,7 @@ def test_multi_page_sync_commits_atomically_and_only_marks_final_page_current() 
             page(after=2, changes=(change(3),), watermark=3, as_of=NOW.replace(minute=1)),
         ]
     )
-    sync, storage = coordinator(source)
+    sync, storage = coordinator(source, clock=lambda: NOW + timedelta(minutes=2))
 
     first = run(sync.run(scope=SCOPE, dataset=DATASET, control=control()))
     assert first.freshness is SyncFreshness.IN_PROGRESS
@@ -287,7 +288,7 @@ def test_lost_commit_acknowledgment_reconciles_checkpoint_before_retrying_change
     source = FakeSource([first_page, second_page])
     storage = MemorySyncStorage()
     storage.fail_after_commit_once = True
-    sync, _ = coordinator(source, storage)
+    sync, _ = coordinator(source, storage, clock=lambda: NOW + timedelta(minutes=2))
 
     uncertain = run(sync.run(scope=SCOPE, dataset=DATASET, control=control()))
     assert uncertain.freshness is SyncFreshness.UNAVAILABLE

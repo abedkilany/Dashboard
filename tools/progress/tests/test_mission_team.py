@@ -118,7 +118,8 @@ class MissionTests(unittest.TestCase):
         workers,events,activity=p.team(rows,[],{},NOW)
 
         self.assertEqual((mission["checkpoint_status"],mission["registered"],mission["delivered"]),("active",1,1))
-        self.assertEqual([w["worker_id"] for w in workers],["integration_foundation"])
+        self.assertEqual([w["worker_id"] for w in workers if w["status"] != "unreported"],["integration_foundation"])
+        self.assertTrue(all(w["status"] == "unreported" for w in workers if w["worker_id"] != "integration_foundation"))
         self.assertEqual([e["task_id"] for e in events],["W01F-W1"])
         self.assertEqual(activity["managerCheckpoint"]["status"],"active")
 
@@ -151,7 +152,7 @@ class MissionTests(unittest.TestCase):
         self.assertTrue(all(task["reported_status"]==task["status"] for task in mission["tasks"]))
 
     def test_future_dated_in_progress_worker_is_not_active(self):
-        scope={"phases":[{"id":"P01","name":"Foundation","leaves":[
+        scope={"scope_id":"scope","phases":[{"id":"P01","name":"Foundation","leaves":[
             {"id":"P01-T03-L01","points":10,"depends_on":[]}
         ]}]}
         progress={"evidence":[]}

@@ -124,7 +124,10 @@ def test_versioned_layout_round_trips_stable_kpi_references_without_query_payloa
     assert encoded["tiles"][0]["kpi_version"] == 3
     assert "tenant_id" not in encoded
     assert "sql" not in encoded
-    assert DashboardLayout.model_validate(encoded) == document
+    assert DashboardLayout.model_validate_json(document.model_dump_json()) == document
+    assert DashboardLayout.model_validate(document.model_dump(mode="python")) == document
+    with pytest.raises(ValidationError):
+        DashboardLayout.model_validate(encoded)
 
 
 def test_layout_rejects_unknown_schema_duplicate_tile_ids_and_out_of_grid_placements():
@@ -185,7 +188,24 @@ def test_layout_rejects_overlapping_tiles_and_mutation_of_frozen_contract():
 
 def test_layout_rejects_tile_positions_beyond_the_bounded_grid_height():
     with pytest.raises(ValidationError):
-        DashboardPlacement(column=0, row=10_000, column_span=1, row_span=1)
+        DashboardPlacement(column=0, row=10_001, column_span=1, row_span=1)
+
+    # The placement accepts row 10,000 in isolation, but the aggregate
+    # dashboard rejects a tile that extends beyond its final row.
+    edge = DashboardPlacement(column=0, row=9_999, column_span=1, row_span=1)
+    tile_at_edge = layout().tiles[0].model_copy(update={"placement": edge})
+    assert DashboardLayout(
+        dashboard_id="dashboard.edge", title_key="dashboard.edge", tiles=(tile_at_edge,)
+    ).tiles[0].placement == edge
+    with pytest.raises(ValidationError, match="grid rows"):
+        DashboardLayout(
+            dashboard_id="dashboard.height", title_key="dashboard.height",
+            tiles=(layout().tiles[0].model_copy(update={
+                "placement": DashboardPlacement(
+                    column=0, row=10_000, column_span=1, row_span=1
+                )
+            }),),
+        )
 
     tile = layout().tiles[0].model_dump(mode="python")
     with pytest.raises(ValidationError):

@@ -44,6 +44,7 @@ class ReconciliationTests(unittest.TestCase):
             "integration_sha": OLD, "integration_ref": ref, "head_sha": OLD,
             "pr_number": 21, "manager_review_status": "reviewed",
             "manager_review_evidence": review_url,
+            "evidence": p.WEB + "issues/10#issuecomment-902",
         }
         review = {
             "type": "manager_review", "scope_id": "scope", "leaf_id": leaf,
@@ -109,6 +110,16 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(progress["implemented"], 10)
         self.assertEqual(progress["accepted"], 0)
         self.assertEqual(warnings, [])
+
+    def test_missing_delivery_evidence_fails_closed(self):
+        scope, rows, _, _, get = self._valid_evidence()
+        del rows[0]["evidence"]
+
+        progress, warnings = p.reconcile(scope, rows, get)
+
+        self.assertEqual(progress["implemented"], 0)
+        self.assertEqual(progress["accepted"], 0)
+        self.assertEqual(warnings, ["Delivery evidence not verified: P01-T03-L01"])
 
     def test_manager_review_requires_owner_authored_note(self):
         scope, rows, notes, _, get = self._valid_evidence()

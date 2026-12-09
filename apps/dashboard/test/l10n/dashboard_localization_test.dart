@@ -3,7 +3,7 @@ import 'package:dashboard/l10n/dashboard_message_resolver.dart';
 import 'package:dashboard/l10n/generated/app_localizations.dart';
 import 'package:dashboard/l10n/generated/app_localizations_ar.dart';
 import 'package:dashboard/l10n/generated/app_localizations_en.dart';
-import 'package:dashboard/screens/dashboard_home_page.dart';
+import 'package:dashboard/screens/product_dashboard_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -76,10 +76,11 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(const DashboardApp.synthetic(locale: Locale('ar')));
+    await tester.pumpAndSettle();
 
     expect(find.text('لوحة المعلومات'), findsOneWidget);
-    expect(find.text('مساحة التحليلات الخاصة بك'), findsOneWidget);
-    final context = tester.element(find.byType(DashboardHomePage));
+    expect(find.text('الطلبات حسب المنطقة'), findsWidgets);
+    final context = tester.element(find.byType(ProductDashboardPage));
     expect(Directionality.of(context), TextDirection.rtl);
     expect(AppLocalizations.delegate.isSupported(const Locale('ar')), isTrue);
     expect(AppLocalizations.supportedLocales, contains(const Locale('ar')));
@@ -102,10 +103,11 @@ void main() {
 
   testWidgets('unsupported locales retain the English fallback', (tester) async {
     await tester.pumpWidget(const DashboardApp.synthetic(locale: Locale('fr')));
+    await tester.pumpAndSettle();
 
     expect(find.text('Dashboard'), findsOneWidget);
-    expect(find.text('Your analytics workspace'), findsOneWidget);
-    final context = tester.element(find.byType(DashboardHomePage));
+    expect(find.text('Orders by region'), findsWidgets);
+    final context = tester.element(find.byType(ProductDashboardPage));
     expect(Directionality.of(context), TextDirection.ltr);
     expect(AppLocalizations.delegate.isSupported(const Locale('fr')), isFalse);
   });

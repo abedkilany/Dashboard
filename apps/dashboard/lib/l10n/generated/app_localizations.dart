@@ -1,5 +1,3 @@
-// Manually synchronized with app_en.arb and app_ar.arb for P06-T04.
-// Flutter localization generation was not run; see DASHBOARD-ACCESSIBILITY.md.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -94,7 +92,7 @@ abstract class AppLocalizations {
   /// A list of this localizations delegate's supported locales.
   static const List<Locale> supportedLocales = <Locale>[
     Locale('en'),
-    Locale('ar'),
+    Locale('ar')
   ];
 
   /// No description provided for @appTitle.
@@ -121,73 +119,268 @@ abstract class AppLocalizations {
   /// **'Sample records'**
   String get sampleCardLabel;
 
-  /// Accessible type name for a KPI visualization.
+  /// No description provided for @visualizationTypeKpi.
+  ///
+  /// In en, this message translates to:
+  /// **'Key performance indicator'**
   String get visualizationTypeKpi;
 
-  /// Accessible type name for a chart visualization.
+  /// No description provided for @visualizationTypeChart.
+  ///
+  /// In en, this message translates to:
+  /// **'Chart'**
   String get visualizationTypeChart;
 
-  /// Accessible type name for a table visualization.
+  /// No description provided for @visualizationTypeTable.
+  ///
+  /// In en, this message translates to:
+  /// **'Table'**
   String get visualizationTypeTable;
 
-  /// Accessible status for a complete visualization result.
+  /// No description provided for @visualizationStatusComplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Complete'**
   String get visualizationStatusComplete;
 
-  /// Accessible status for a partial visualization result.
+  /// No description provided for @visualizationStatusPartial.
+  ///
+  /// In en, this message translates to:
+  /// **'Partial results'**
   String get visualizationStatusPartial;
 
-  /// Accessible status when no visualization result is available.
+  /// No description provided for @visualizationStatusUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Data unavailable'**
   String get visualizationStatusUnavailable;
 
-  /// Accessible state label for a valid KPI value.
+  /// No description provided for @visualizationStateValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Available'**
   String get visualizationStateValue;
 
-  /// Accessible state label for a missing value.
+  /// No description provided for @visualizationStateMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing'**
   String get visualizationStateMissing;
 
-  /// Accessible state label for a null value.
+  /// No description provided for @visualizationStateNull.
+  ///
+  /// In en, this message translates to:
+  /// **'No value'**
   String get visualizationStateNull;
 
-  /// Accessible state label for an invalid value.
+  /// No description provided for @visualizationStateInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid value'**
   String get visualizationStateInvalid;
 
-  /// Accessible state label for a stale value.
+  /// No description provided for @visualizationStateStale.
+  ///
+  /// In en, this message translates to:
+  /// **'Stale'**
   String get visualizationStateStale;
 
-  /// Accessible state label for an unavailable value.
+  /// No description provided for @visualizationStateUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Unavailable'**
   String get visualizationStateUnavailable;
 
-  /// Accessible state label for an unsupported value.
+  /// No description provided for @visualizationStateUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported'**
   String get visualizationStateUnsupported;
 
-  /// Keyboard and screen reader guidance for a dashboard visualization.
+  /// No description provided for @dashboardAccessibilityFocusHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Press Tab to focus this visualization. Its contents remain available to screen readers.'**
   String get dashboardAccessibilityFocusHint;
 
-  /// Safe generic label when a visualization message key is unknown.
+  /// No description provided for @dashboardUnknownLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Dashboard visualization'**
   String get dashboardUnknownLabel;
 
+  /// No description provided for @dashboardSampleNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Synthetic sample data. No live source is connected.'**
   String get dashboardSampleNotice;
+
+  /// No description provided for @dashboardFilterHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter this dashboard'**
   String get dashboardFilterHeading;
+
+  /// No description provided for @dashboardRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'Region'**
   String get dashboardRegion;
+
+  /// No description provided for @dashboardAllRegions.
+  ///
+  /// In en, this message translates to:
+  /// **'All regions'**
   String get dashboardAllRegions;
+
+  /// No description provided for @dashboardNorth.
+  ///
+  /// In en, this message translates to:
+  /// **'North'**
   String get dashboardNorth;
+
+  /// No description provided for @dashboardSouth.
+  ///
+  /// In en, this message translates to:
+  /// **'South'**
   String get dashboardSouth;
+
+  /// No description provided for @dashboardApplyFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply filter'**
   String get dashboardApplyFilter;
+
+  /// No description provided for @dashboardExportPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Request current page export'**
   String get dashboardExportPage;
+
+  /// No description provided for @dashboardOrders.
+  ///
+  /// In en, this message translates to:
+  /// **'Orders'**
   String get dashboardOrders;
+
+  /// No description provided for @dashboardAverageOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Average order value'**
   String get dashboardAverageOrder;
+
+  /// No description provided for @dashboardOrdersTrend.
+  ///
+  /// In en, this message translates to:
+  /// **'Order trend'**
   String get dashboardOrdersTrend;
+
+  /// No description provided for @dashboardMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'Month'**
   String get dashboardMonth;
+
+  /// No description provided for @dashboardJanuary.
+  ///
+  /// In en, this message translates to:
+  /// **'January'**
   String get dashboardJanuary;
+
+  /// No description provided for @dashboardFebruary.
+  ///
+  /// In en, this message translates to:
+  /// **'February'**
   String get dashboardFebruary;
+
+  /// No description provided for @dashboardMarch.
+  ///
+  /// In en, this message translates to:
+  /// **'March'**
   String get dashboardMarch;
+
+  /// No description provided for @dashboardOrdersByRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'Orders by region'**
   String get dashboardOrdersByRegion;
+
+  /// No description provided for @connectionSetupHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to your dashboard service'**
+  String get connectionSetupHeading;
+
+  /// No description provided for @connectionSetupBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The service origin is shown below. Dashboard data stays unavailable until a trusted sign-in provider is configured.'**
+  String get connectionSetupBody;
+
+  /// No description provided for @connectionServerOrigin.
+  ///
+  /// In en, this message translates to:
+  /// **'Dashboard service origin'**
+  String get connectionServerOrigin;
+
+  /// No description provided for @connectionOriginMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'No service origin is configured. Set DASHBOARD_API_ORIGIN to the HTTP or HTTPS origin provided by your administrator.'**
+  String get connectionOriginMissing;
+
+  /// No description provided for @connectionSessionMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Authenticated sign-in is not configured for this application. Contact your administrator to complete sign-in setup.'**
+  String get connectionSessionMissing;
+
+  /// No description provided for @connectionOpenDashboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Open dashboard'**
+  String get connectionOpenDashboard;
+
+  /// No description provided for @dashboardLoadUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Dashboard is unavailable right now.'**
   String get dashboardLoadUnavailable;
+
+  /// No description provided for @dashboardFilterApplied.
+  ///
+  /// In en, this message translates to:
+  /// **'Dashboard filter applied.'**
   String get dashboardFilterApplied;
+
+  /// No description provided for @dashboardInteractionUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to apply that filter.'**
   String get dashboardInteractionUnavailable;
+
+  /// No description provided for @dashboardExportRequested.
+  ///
+  /// In en, this message translates to:
+  /// **'Export request sent for the current page.'**
   String get dashboardExportRequested;
+
+  /// No description provided for @dashboardExportUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to request this export.'**
   String get dashboardExportUnavailable;
+
+  /// No description provided for @dashboardYes.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes'**
   String get dashboardYes;
+
+  /// No description provided for @dashboardNo.
+  ///
+  /// In en, this message translates to:
+  /// **'No'**
   String get dashboardNo;
 }
 
@@ -202,7 +395,7 @@ class _AppLocalizationsDelegate
 
   @override
   bool isSupported(Locale locale) =>
-      <String>['en', 'ar'].contains(locale.languageCode);
+      <String>['ar', 'en'].contains(locale.languageCode);
 
   @override
   bool shouldReload(_AppLocalizationsDelegate old) => false;
@@ -211,10 +404,10 @@ class _AppLocalizationsDelegate
 AppLocalizations lookupAppLocalizations(Locale locale) {
   // Lookup logic when only language code is specified.
   switch (locale.languageCode) {
-    case 'en':
-      return AppLocalizationsEn();
     case 'ar':
       return AppLocalizationsAr();
+    case 'en':
+      return AppLocalizationsEn();
   }
 
   throw FlutterError(

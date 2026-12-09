@@ -1,0 +1,14 @@
+00:00 +0: loading /workspace/Dashboard-worker1/apps/dashboard/test/widget/dashboard_accessibility_test.dart
+00:00 +0: number and date formatting use the injected locale
+00:00 +0 -1: number and date formatting use the injected locale [E]
+  Expected: not '1,234.5'
+    Actual: '1,234.5'
+  
+  package:matcher                                      expect
+  package:flutter_test/src/widget_tester.dart 473:18   expect
+  test/widget/dashboard_accessibility_test.dart 193:5  main.<fn>
+  
+00:00 +0 -1: Some tests failed.
+
+Failing tests:
+  /workspace/Dashboard-worker1/apps/dashboard/test/widget/dashboard_accessibility_test.dart: number and date formatting use the injected locale
