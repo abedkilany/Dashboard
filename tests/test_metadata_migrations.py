@@ -32,6 +32,16 @@ from dashboard_api.dashboard.service import (
     DashboardService,
 )
 from dashboard_api.security.tenant_authorization import TenantScope
+from dashboard_api.discovery.mapping import (
+    CreateReservationState,
+    MappingAction,
+    MappingAuditEvent,
+    MappingDecision,
+    MappingMethod,
+    MappingRevision,
+    MappingState,
+)
+from dashboard_api.discovery.postgres_mapping import PostgresMappingRepository
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -185,6 +195,21 @@ def test_migration_from_empty_database_creates_versioned_tenant_schema(metadata_
                 "audit_events",
                 "dashboard_heads",
                 "dashboard_layout_revisions",
+                "tenant_memberships",
+                "auth_sessions",
+                "source_configurations",
+                "tenant_roles",
+                "subject_role_memberships",
+                "source_role_grants",
+                "resource_role_grants",
+                "dataset_role_grants",
+                "semantic_model_heads",
+                "semantic_model_revisions",
+                "kpi_definitions",
+                "mapping_revisions",
+                "mapping_decisions",
+                "mapping_create_requests",
+                "source_catalog_fields",
             }
             version = connection.execute(
                 text("SELECT version_num FROM dashboard_migrations.alembic_version")
@@ -212,7 +237,7 @@ def test_migration_from_empty_database_creates_versioned_tenant_schema(metadata_
                     "WHERE n.nspname = 'dashboard_metadata' AND c.relkind = 'r'"
                 )
             ).scalar_one()
-        assert version == "0002_dashboard_layouts"
+        assert version == "0004_opaque_sessions"
         assert forced_rls is True
         assert tuple(migration_role_posture) == (False, False, False, False, False)
         assert tuple(migration_login_posture) == (False, False)
@@ -262,6 +287,44 @@ def test_dashboard_metadata_tables_have_forced_rls_and_append_only_app_grants(
         assert revisions_update is False
         assert revisions_delete is False
         assert head_revision_update is True
+    finally:
+        engine.dispose()
+
+
+def test_r20_session_and_runtime_metadata_privileges_are_forced_and_narrow(
+    metadata_database: TestDatabase,
+) -> None:
+    engine = create_engine(metadata_database.migration_url)
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SET ROLE dashboard_migrator"))
+            rls = connection.execute(text(
+                "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity "
+                "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace "
+                "WHERE n.nspname='dashboard_metadata' AND c.relname IN "
+                "('auth_sessions','source_configurations','source_catalog_fields','mapping_revisions',"
+                "'mapping_decisions','resource_role_grants','dataset_role_grants','semantic_model_revisions',"
+                "'kpi_definitions')"
+            )).all()
+            session_insert = connection.execute(text(
+                "SELECT has_table_privilege('dashboard_app', 'dashboard_metadata.auth_sessions', 'INSERT')"
+            )).scalar_one()
+            session_select = connection.execute(text(
+                "SELECT has_table_privilege('dashboard_app', 'dashboard_metadata.auth_sessions', 'SELECT')"
+            )).scalar_one()
+            session_revoke = connection.execute(text(
+                "SELECT has_column_privilege('dashboard_app', 'dashboard_metadata.auth_sessions', 'revoked_at', 'UPDATE')"
+            )).scalar_one()
+            bootstrap_posture = connection.execute(text(
+                "SELECT rolsuper, rolcreatedb, rolcreaterole, rolbypassrls "
+                "FROM pg_catalog.pg_roles WHERE rolname='dashboard_bootstrap'"
+            )).one()
+        assert len(rls) == 9
+        assert all(enabled and forced for _, enabled, forced in rls)
+        assert session_insert is False
+        assert session_select is True
+        assert session_revoke is True
+        assert tuple(bootstrap_posture) == (False, False, False, False)
     finally:
         engine.dispose()
 
@@ -365,6 +428,127 @@ def test_runtime_role_cannot_write_across_tenants(metadata_database: TestDatabas
     finally:
         migration_engine.dispose()
         app_engine.dispose()
+
+
+def test_postgres_mapping_repository_persists_draft_and_atomically_approves(
+    metadata_database: TestDatabase,
+) -> None:
+    migration_engine = create_engine(metadata_database.migration_url)
+    tenant_id = uuid4()
+    subject = "synthetic-mapping-reviewer"
+    source_id = "synthetic-source"
+    try:
+        with migration_engine.begin() as connection:
+            connection.execute(text("SET ROLE dashboard_migrator"))
+            _set_tenant(connection, tenant_id)
+            connection.execute(text("SELECT set_config('app.subject_ref', :subject, true)"), {"subject": subject})
+            connection.execute(text("INSERT INTO dashboard_metadata.tenants (tenant_id) VALUES (:tenant)"), {"tenant": str(tenant_id)})
+            connection.execute(text("INSERT INTO dashboard_metadata.tenant_memberships (tenant_id,subject_ref,active) VALUES (:tenant,:subject,true)"), {"tenant": str(tenant_id), "subject": subject})
+            connection.execute(text("INSERT INTO dashboard_metadata.source_configurations (tenant_id,source_id,display_name,engine,secret_ref,read_only,revision) VALUES (:tenant,:source,'Synthetic source','postgresql','secret://synthetic',true,1)"), {"tenant": str(tenant_id), "source": source_id})
+            connection.execute(text("INSERT INTO dashboard_metadata.tenant_roles (tenant_id,role_ref) VALUES (:tenant,'mapping-reviewer')"), {"tenant": str(tenant_id)})
+            connection.execute(text("INSERT INTO dashboard_metadata.subject_role_memberships (tenant_id,subject_ref,role_ref,active) VALUES (:tenant,:subject,'mapping-reviewer',true)"), {"tenant": str(tenant_id), "subject": subject})
+            connection.execute(text("INSERT INTO dashboard_metadata.source_role_grants (tenant_id,role_ref,source_id,action,granted) VALUES (:tenant,'mapping-reviewer',:source,'mapping.approve',true)"), {"tenant": str(tenant_id), "source": source_id})
+
+        async def scenario() -> None:
+            engine = _async_app_engine(metadata_database)
+            try:
+                repository = PostgresMappingRepository(engine)
+                request_id = str(uuid4())
+                fingerprint = "mcr1_" + "1" * 64
+                reservation = await repository.reserve_create_request(
+                    tenant_id=tenant_id,
+                    source_id=source_id,
+                    request_id=request_id,
+                    request_fingerprint=fingerprint,
+                    lease_seconds=300,
+                )
+                assert reservation.state is CreateReservationState.ACQUIRED
+                revision = MappingRevision(
+                    mapping_id="mapping.synthetic",
+                    tenant_id=tenant_id,
+                    source_id=source_id,
+                    source_revision=1,
+                    object_id="cat2_" + "a" * 64,
+                    field_id="fld1_" + "b" * 64,
+                    schema_fingerprint="fp2_" + "c" * 64,
+                    target_id="field.synthetic",
+                    method=MappingMethod.MANUAL,
+                    revision=1,
+                    parent_revision=None,
+                    created_by=subject,
+                    created_at=datetime.now(timezone.utc),
+                    initial_state=MappingState.DRAFT,
+                )
+                event = MappingAuditEvent(
+                    tenant_id=tenant_id,
+                    source_id=source_id,
+                    source_revision=1,
+                    mapping_id=revision.mapping_id,
+                    revision=1,
+                    target_id=revision.target_id,
+                    actor_subject=subject,
+                    action="created",
+                    outcome="draft",
+                    request_id=request_id,
+                    schema_fingerprint=revision.schema_fingerprint,
+                    occurred_at=datetime.now(timezone.utc),
+                )
+                created = await repository.create_many_with_audit(
+                    revisions=(revision,), events=(event,), reservation=reservation
+                )
+                assert created == (revision,)
+                draft = await repository.get_latest(tenant_id=tenant_id, mapping_id=revision.mapping_id)
+                assert draft is not None and draft.state is MappingState.DRAFT
+                decision_token = draft.decision_token
+                decision = MappingDecision(
+                    mapping_id=revision.mapping_id,
+                    tenant_id=tenant_id,
+                    source_id=source_id,
+                    source_revision=1,
+                    revision=1,
+                    target_id=revision.target_id,
+                    action=MappingAction.APPROVE,
+                    resulting_state=MappingState.APPROVED,
+                    expected_token=decision_token,
+                    actor_subject=subject,
+                    occurred_at=datetime.now(timezone.utc),
+                    request_id=str(uuid4()),
+                )
+                approval_event = MappingAuditEvent(
+                    tenant_id=tenant_id,
+                    source_id=source_id,
+                    source_revision=1,
+                    mapping_id=revision.mapping_id,
+                    revision=1,
+                    target_id=revision.target_id,
+                    actor_subject=subject,
+                    action=MappingAction.APPROVE.value,
+                    outcome=MappingState.APPROVED.value,
+                    request_id=decision.request_id,
+                    schema_fingerprint=revision.schema_fingerprint,
+                    occurred_at=decision.occurred_at,
+                    expected_token=decision_token,
+                )
+                assert await repository.decide_with_audit(
+                    tenant_id=tenant_id,
+                    mapping_id=revision.mapping_id,
+                    expected_revision=1,
+                    expected_state=MappingState.DRAFT,
+                    expected_token=decision_token,
+                    decision=decision,
+                    event=approval_event,
+                )
+                approved = await repository.get_latest(tenant_id=tenant_id, mapping_id=revision.mapping_id)
+                assert approved is not None and approved.state is MappingState.APPROVED
+                assert await repository.approved_for_source(
+                    tenant_id=tenant_id, source_id=source_id, source_revision=1
+                ) == (revision,)
+            finally:
+                await engine.dispose()
+
+        asyncio.run(scenario())
+    finally:
+        migration_engine.dispose()
 
 
 def test_runtime_role_cannot_manage_schema_or_mutate_audit_history(metadata_database: TestDatabase) -> None:

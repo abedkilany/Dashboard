@@ -55,6 +55,18 @@ class SourceConfiguration:
     tenant_id: UUID
     identity: SourceIdentity
     revision: int = 1
+    display_name: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.display_name is None:
+            object.__setattr__(self, "display_name", self.identity.source_id)
+        if (
+            not isinstance(self.display_name, str)
+            or not self.display_name.strip()
+            or len(self.display_name) > 160
+        ):
+            raise ValueError("invalid source display name")
+        object.__setattr__(self, "display_name", self.display_name.strip())
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,7 +125,13 @@ class SourceLifecycle:
         self._repository = repository
         self._credentials = credential_authorizer
 
-    async def create(self, *, scope: TenantScope, identity: SourceIdentity) -> SourceConfiguration:
+    async def create(
+        self,
+        *,
+        scope: TenantScope,
+        identity: SourceIdentity,
+        display_name: str | None = None,
+    ) -> SourceConfiguration:
         _require_scope(scope)
         if not await self._credential_allowed(
             scope=scope,
@@ -123,7 +141,9 @@ class SourceLifecycle:
         ):
             raise SourceLifecycleError("source credential is not authorized")
 
-        configuration = SourceConfiguration(tenant_id=scope.tenant_id, identity=identity)
+        configuration = SourceConfiguration(
+            tenant_id=scope.tenant_id, identity=identity, display_name=display_name
+        )
         event = _event(scope, configuration, SourceAction.CREATED)
         try:
             created = await self._repository.create_with_audit(
@@ -156,6 +176,7 @@ class SourceLifecycle:
             tenant_id=scope.tenant_id,
             identity=identity,
             revision=current.revision + 1,
+            display_name=current.display_name,
         )
         await self._commit_mutation(
             scope=scope,
@@ -196,6 +217,7 @@ class SourceLifecycle:
             tenant_id=scope.tenant_id,
             identity=identity,
             revision=current.revision + 1,
+            display_name=current.display_name,
         )
         await self._commit_mutation(
             scope=scope,

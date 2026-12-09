@@ -29,6 +29,9 @@ class VerifiedPrincipal:
 
     subject: str
     verified: bool
+    # Trusted server authentication may bind a bearer credential to its tenant.
+    # A client selector can then only confirm that binding, never choose it.
+    tenant_id: UUID | None = None
 
 
 class TenantMembershipStore(Protocol):
@@ -110,14 +113,26 @@ async def resolve_tenant_scope(
         or principal.verified is not True
         or not isinstance(principal.subject, str)
         or not principal.subject
-        or not isinstance(tenant_selector, UUID)
     ):
+        raise AuthorizationDenied("tenant access denied")
+
+    if principal.tenant_id is not None:
+        if not isinstance(principal.tenant_id, UUID):
+            raise AuthorizationDenied("tenant access denied")
+        if tenant_selector is not None and tenant_selector != principal.tenant_id:
+            raise AuthorizationDenied("tenant access denied")
+        resolved_tenant = principal.tenant_id
+    elif isinstance(tenant_selector, UUID):
+        # Compatibility path for explicitly injected trusted authenticators
+        # that have not yet bound a tenant to the principal.
+        resolved_tenant = tenant_selector
+    else:
         raise AuthorizationDenied("tenant access denied")
 
     try:
         allowed = await memberships.is_active_member(
             subject=principal.subject,
-            tenant_id=tenant_selector,
+            tenant_id=resolved_tenant,
         )
     except Exception as exc:
         # Store outages and malformed results must never degrade to access.
@@ -126,7 +141,7 @@ async def resolve_tenant_scope(
     if allowed is not True:
         raise AuthorizationDenied("tenant access denied")
 
-    return TenantScope(tenant_id=tenant_selector, subject=principal.subject)
+    return TenantScope(tenant_id=resolved_tenant, subject=principal.subject)
 
 
 def authorize_resource_tenant(*, scope: TenantScope, resource_tenant_id: UUID) -> None:
