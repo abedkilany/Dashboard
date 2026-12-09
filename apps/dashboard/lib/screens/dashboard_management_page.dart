@@ -17,7 +17,7 @@ class DashboardManagementPage extends StatefulWidget {
 }
 
 class _DashboardManagementPageState extends State<DashboardManagementPage> {
-  final _sourceId = TextEditingController(text: 'source.synthetic');
+  final _sourceId = TextEditingController(text: 'synthetic-postgres');
   final _sourceName = TextEditingController();
   final _secretReference = TextEditingController();
   final _schemaName = TextEditingController();
