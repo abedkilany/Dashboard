@@ -16,6 +16,11 @@ abstract interface class DashboardV1Transport {
     Map<String, String> queryParameters = const {},
   });
 
+  Future<DashboardJsonResponse> putJson(
+    String path, {
+    required Map<String, Object?> body,
+  });
+
   Future<DashboardBinaryResponse> postBinary(
     String path, {
     required Map<String, Object?> body,
@@ -360,6 +365,7 @@ DashboardChartWidgetData _unavailableChart(DashboardScreenTile tile) {
     issues: const ['dashboardInteractionUnavailable'],
     provenance: const DashboardVisualizationProvenance(),
   );
+
 }
 
 DashboardKpiWidgetData _mapKpi(DashboardV1VisualizationResponse response) {

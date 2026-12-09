@@ -341,6 +341,58 @@ abstract class AppLocalizations {
   /// **'Open dashboard'**
   String get connectionOpenDashboard;
 
+  String get sessionTokenLabel;
+
+  String get sessionTokenHint;
+
+  String get sessionSignIn;
+
+  String get sessionSignOut;
+
+  String get sessionSignInDenied;
+
+  String get sessionOriginInvalid;
+
+  String get runtimeWorkspace;
+  String get runtimeSourceId;
+  String get runtimeSourceName;
+  String get runtimeSecretReference;
+  String get runtimeSchemaName;
+  String get runtimeObjectName;
+  String get runtimeRegisterSource;
+  String get runtimeDiscoverSource;
+  String get runtimeReadCatalog;
+  String get runtimeMappingId;
+  String get runtimeMappingRevision;
+  String get runtimeDecisionToken;
+  String get runtimeApproveMapping;
+  String get runtimeDatasetId;
+  String get runtimeStartSync;
+  String get runtimeSyncId;
+  String get runtimeCheckSync;
+  String get runtimeManagementOutput;
+  String get runtimeOperationFailed;
+  String get runtimeModelId;
+  String get runtimeModelJson;
+  String get runtimeSaveModel;
+  String get runtimeKpiId;
+  String get runtimeKpiVersion;
+  String get runtimeKpiJson;
+  String get runtimeSaveKpi;
+  String get runtimeDashboardId;
+  String get runtimeDashboardLayoutJson;
+  String get runtimeExpectedRevision;
+  String get runtimeSaveDashboard;
+  String get runtimeViewResults;
+  String get runtimeSourceRevision;
+  String get runtimeObjectId;
+  String get runtimeFieldId;
+  String get runtimeSchemaFingerprint;
+  String get runtimeTargetId;
+  String get runtimeRequestId;
+  String get runtimeCreateMappingDraft;
+  String get runtimeCatalogPageToken;
+
   /// No description provided for @dashboardLoadUnavailable.
   ///
   /// In en, this message translates to:

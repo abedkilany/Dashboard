@@ -5,6 +5,7 @@ import 'l10n/generated/app_localizations.dart';
 import 'screens/product_dashboard_page.dart';
 import 'screens/dashboard_connection_setup_page.dart';
 import 'services/dashboard_v1_gateway.dart';
+import 'services/dashboard_management_gateway.dart';
 
 enum DashboardGatewayMode { synthetic, serverBacked, unconfigured }
 
@@ -64,6 +65,9 @@ class DashboardApp extends StatelessWidget {
     this.locale,
     this.gatewayConfiguration,
     this.dashboardId = 'dashboard.default',
+    this.managementGateway,
+    this.onSignIn,
+    this.onSignOut,
     super.key,
   });
 
@@ -84,6 +88,9 @@ class DashboardApp extends StatelessWidget {
     required DashboardSessionPolicy sessionPolicy,
     required String dashboardId,
     String serverOrigin = '',
+    DashboardManagementGateway? managementGateway,
+    Future<void> Function(String origin, String token)? onSignIn,
+    Future<void> Function()? onSignOut,
     Locale? locale,
     Key? key,
   }) : this(
@@ -93,6 +100,9 @@ class DashboardApp extends StatelessWidget {
             sessionPolicy: sessionPolicy,
             serverOrigin: serverOrigin,
           ),
+          managementGateway: managementGateway,
+          onSignIn: onSignIn,
+          onSignOut: onSignOut,
           dashboardId: dashboardId,
           key: key,
         );
@@ -100,6 +110,9 @@ class DashboardApp extends StatelessWidget {
   final Locale? locale;
   final DashboardGatewayConfiguration? gatewayConfiguration;
   final String dashboardId;
+  final DashboardManagementGateway? managementGateway;
+  final Future<void> Function(String origin, String token)? onSignIn;
+  final Future<void> Function()? onSignOut;
 
   @override
   Widget build(BuildContext context) {
@@ -120,10 +133,13 @@ class DashboardApp extends StatelessWidget {
           ? DashboardConnectionSetupPage(
               serverOrigin: configuration.serverOrigin,
               dashboardId: dashboardId,
+              onSignIn: onSignIn,
             )
           : ProductDashboardPage(
               gateway: configuration.resolve(),
               dashboardId: dashboardId,
+              onSignOut: onSignOut,
+              managementGateway: managementGateway,
             ),
     );
   }

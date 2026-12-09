@@ -36,12 +36,14 @@ class IoDashboardV1Transport implements DashboardV1Transport {
     required String serverOrigin,
     required DashboardAccessTokenProvider tokenProvider,
     HttpClient? client,
+    this.onAuthenticationRejected,
+    this.maxJsonRequestBytes = 1024 * 1024,
     this.maxJsonResponseBytes = 5 * 1024 * 1024,
     this.maxBinaryResponseBytes = 10 * 1024 * 1024,
   })  : _origin = _parseOrigin(serverOrigin),
         _tokenProvider = tokenProvider,
-        _client = client ?? HttpClient() {
-    if (maxJsonResponseBytes < 1 || maxBinaryResponseBytes < 1) {
+        _client = client ?? (HttpClient()..connectionTimeout = const Duration(seconds: 10)) {
+    if (maxJsonRequestBytes < 1 || maxJsonResponseBytes < 1 || maxBinaryResponseBytes < 1) {
       throw ArgumentError('Dashboard response limits must be positive.');
     }
   }
@@ -49,8 +51,10 @@ class IoDashboardV1Transport implements DashboardV1Transport {
   final Uri _origin;
   final DashboardAccessTokenProvider _tokenProvider;
   final HttpClient _client;
+  final void Function()? onAuthenticationRejected;
   final int maxJsonResponseBytes;
   final int maxBinaryResponseBytes;
+  final int maxJsonRequestBytes;
 
   static Uri _parseOrigin(String value) {
     final uri = Uri.tryParse(value.trim());
@@ -97,14 +101,20 @@ class IoDashboardV1Transport implements DashboardV1Transport {
     if (token == null || token.trim().isEmpty || RegExp(r'\s').hasMatch(token)) {
       throw const DashboardGatewayException('dashboardLoadUnavailable');
     }
-    final request = await _client.openUrl(method, _endpoint(path, query));
+    final request = await _client
+        .openUrl(method, _endpoint(path, query))
+        .timeout(const Duration(seconds: 10));
     request.followRedirects = false;
     request.headers
       ..set(HttpHeaders.acceptHeader, body == null ? 'application/json' : 'application/json')
       ..set(HttpHeaders.authorizationHeader, 'Bearer $token');
     if (body != null) {
+      final bytes = utf8.encode(jsonEncode(body));
+      if (bytes.length > maxJsonRequestBytes) {
+        throw const DashboardGatewayException('dashboardInteractionUnavailable');
+      }
       request.headers.contentType = ContentType.json;
-      request.add(utf8.encode(jsonEncode(body)));
+      request.add(bytes);
     }
     return request;
   }
@@ -116,7 +126,7 @@ class IoDashboardV1Transport implements DashboardV1Transport {
     }
     final builder = BytesBuilder(copy: false);
     var size = 0;
-    await for (final chunk in response) {
+    await for (final chunk in response.timeout(const Duration(seconds: 20))) {
       size += chunk.length;
       if (size > limit) {
         throw const DashboardGatewayException('dashboardLoadUnavailable');
@@ -133,7 +143,10 @@ class IoDashboardV1Transport implements DashboardV1Transport {
     Map<String, String> query = const {},
   }) async {
     final request = await _open(method, path, body: body, query: query);
-    final response = await request.close();
+    final response = await request.close().timeout(const Duration(seconds: 20));
+    if (response.statusCode == HttpStatus.unauthorized) {
+      onAuthenticationRejected?.call();
+    }
     final bytes = await _readBounded(response, maxJsonResponseBytes);
     Map<String, Object?>? decoded;
     if (bytes.isNotEmpty) {
@@ -157,13 +170,23 @@ class IoDashboardV1Transport implements DashboardV1Transport {
       _json('POST', path, body: body, query: queryParameters);
 
   @override
+  Future<DashboardJsonResponse> putJson(
+    String path, {
+    required Map<String, Object?> body,
+  }) =>
+      _json('PUT', path, body: body);
+
+  @override
   Future<DashboardBinaryResponse> postBinary(
     String path, {
     required Map<String, Object?> body,
     Map<String, String> queryParameters = const {},
   }) async {
     final request = await _open('POST', path, body: body, query: queryParameters);
-    final response = await request.close();
+    final response = await request.close().timeout(const Duration(seconds: 20));
+    if (response.statusCode == HttpStatus.unauthorized) {
+      onAuthenticationRejected?.call();
+    }
     final bytes = await _readBounded(response, maxBinaryResponseBytes);
     return DashboardBinaryResponse(
       statusCode: response.statusCode,
