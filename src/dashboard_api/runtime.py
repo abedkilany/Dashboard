@@ -381,6 +381,23 @@ def _control(page_size: int = 1_000) -> AnalyticsOperationControl:
     )
 
 
+def _resolve_kpi_filters(definition, dimensions):
+    """Translate semantic dimension IDs to approved analytical field IDs."""
+    from dashboard_api.analytics.contracts import FieldComparison
+
+    filters = []
+    required = set()
+    for item in definition.filters:
+        dimension = dimensions.get(item.dimension_id)
+        if dimension is None:
+            raise PermissionError("KPI filter is unavailable")
+        required.add(dimension.field_id)
+        filters.append(FieldComparison(
+            field_id=dimension.field_id, operator=item.operator, operand=item.value,
+        ))
+    return filters, required
+
+
 def create_runtime(settings) -> RuntimeServices:
     """Build the complete pilot service graph using mandatory server settings."""
     metadata_secret = settings.metadata_database_url
@@ -437,16 +454,7 @@ def create_runtime(settings) -> RuntimeServices:
             raise PermissionError("KPI measure is unavailable")
         _, measure = measure_entry
         dimensions = {d.dimension_id: d for entity in model.entities for d in entity.dimensions}
-        filters = []
-        required = {item.field_id for item in definition.filters if item.dimension_id in dimensions}
-        for item in definition.filters:
-            dimension = dimensions.get(item.dimension_id)
-            if dimension is None:
-                raise PermissionError("KPI filter is unavailable")
-            from dashboard_api.analytics.contracts import FieldComparison
-            filters.append(FieldComparison(
-                field_id=dimension.field_id, operator=item.operator, operand=item.value,
-            ))
+        filters, required = _resolve_kpi_filters(definition, dimensions)
         if measure.field_id:
             required.add(measure.field_id)
         resolved = await datasets.resolve_for_fields(scope=scope, required_fields=frozenset(required))
