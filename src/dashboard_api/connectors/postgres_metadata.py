@@ -222,7 +222,24 @@ class PostgresCredentialReferenceAuthorizer(CredentialReferenceAuthorizer):
                             "secret_ref": secret_ref,
                         },
                     )
-                return result.scalar_one() is True
+                allowed = result.scalar_one() is True
+                if not allowed:
+                    await connection.execute(
+                        text(
+                            "INSERT INTO dashboard_metadata.audit_events "
+                            "(event_id,tenant_id,actor_ref,action,target_ref,outcome,request_id) "
+                            "VALUES (:event_id,:tenant_id,:actor,:action,:target,'denied',:request_id)"
+                        ),
+                        {
+                            "event_id": str(uuid4()),
+                            "tenant_id": str(scope.tenant_id),
+                            "actor": scope.subject,
+                            "action": f"authorization.denied.source.{action.value}",
+                            "target": source_id,
+                            "request_id": str(uuid4()),
+                        },
+                    )
+                return allowed
         except Exception:
             return False
 

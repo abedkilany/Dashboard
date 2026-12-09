@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from uuid import uuid4
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -68,7 +69,16 @@ class PostgresResourceAuthorization:
                         "action": action_value,
                     },
                 )
-                return result.scalar_one() is True
+                allowed = result.scalar_one() is True
+                if not allowed:
+                    await _denied_audit(
+                        connection,
+                        tenant_id=scope.tenant_id,
+                        subject=scope.subject,
+                        action=f"authorization.denied.{action_value}",
+                        target=f"{resource_type}:{resource_id}",
+                    )
+                return allowed
         except Exception:
             return False
 
@@ -122,6 +132,14 @@ class PostgresAnalyticsAuthorization(AnalyticsAuthorizationPort):
                     },
                 )
                 rows = result.mappings().all()
+                if not rows:
+                    await _denied_audit(
+                        connection,
+                        tenant_id=scope.tenant_id,
+                        subject=scope.subject,
+                        action=f"authorization.denied.analytics.{action.value}",
+                        target=f"{dataset.source_id}:{dataset.dataset_id}",
+                    )
             if not rows:
                 raise AnalyticsAuthorizationDenied("analytics access denied")
             # Binding the grant identity to every matching active role means
@@ -151,4 +169,22 @@ async def _set_scope(connection, scope: TenantScope) -> None:
     await connection.execute(
         text("SELECT set_config('app.subject_ref', :subject, true)"),
         {"subject": scope.subject},
+    )
+
+
+async def _denied_audit(connection, *, tenant_id, subject: str, action: str, target: str) -> None:
+    await connection.execute(
+        text(
+            "INSERT INTO dashboard_metadata.audit_events "
+            "(event_id,tenant_id,actor_ref,action,target_ref,outcome,request_id) "
+            "VALUES (:event_id,:tenant_id,:actor,:action,:target,'denied',:request_id)"
+        ),
+        {
+            "event_id": str(uuid4()),
+            "tenant_id": str(tenant_id),
+            "actor": subject,
+            "action": action[:128],
+            "target": target[:256],
+            "request_id": str(uuid4()),
+        },
     )
