@@ -85,6 +85,7 @@ services:
     environment:
       APP_METADATA_DATABASE_URL: ${APP_METADATA_DATABASE_URL:?provide an operator-managed runtime URL}
       APP_ANALYTICS_DATABASE_URL: ${APP_ANALYTICS_DATABASE_URL:?provide an operator-managed runtime URL}
+      APP_ANALYTICS_CURSOR_KEY_FILE: /run/secrets/analytics-cursor-key
       APP_SOURCE_SECRET_ROOT: /run/secrets/dashboard-sources
     depends_on:
       db:
@@ -97,6 +98,10 @@ services:
       - type: bind
         source: ${DASHBOARD_SOURCE_SECRET_DIR:?provide a restricted server-side secret directory}
         target: /run/secrets/dashboard-sources
+        read_only: true
+      - type: bind
+        source: ${DASHBOARD_ANALYTICS_CURSOR_KEY_FILE:?provide a restricted operator-managed cursor key file}
+        target: /run/secrets/analytics-cursor-key
         read_only: true
     healthcheck:
       test:

@@ -90,9 +90,17 @@ async def test_snapshot_reader_uses_approved_mapping_and_preserves_decimal() -> 
     )
     resolver = Resolver(binding)
     connector = SnapshotConnector()
+
+    def connector_factory(*, scope, source_id, source_revision):
+        assert scope == scope_expected
+        assert source_id == "synthetic-postgres"
+        assert source_revision == 1
+        return connector
+
+    scope_expected = scope
     reader = PostgresSnapshotChangeReader(
         datasets=resolver,
-        connectors=lambda _scope, _source_id, _revision: connector,
+        connectors=connector_factory,
     )
 
     page = await reader.read_changes(
