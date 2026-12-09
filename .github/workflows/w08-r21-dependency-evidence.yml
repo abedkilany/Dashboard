@@ -1,0 +1,140 @@
+name: W08-R21 - Windows dependency and license evidence
+on:
+  workflow_dispatch:
+    inputs:
+      authorization:
+        description: 'Authorize dependency resolution and evidence collection only'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+env:
+  TARGET_SHA: '9e8814ac54f87ca2606d822de020a8ce410a06de'
+  ORIGINAL_LOCK_SHA256: 'f089c36d48b748252289c9594e183c826c56592723ec942ca93d3e9a0f0585c4'
+  FLUTTER_VERSION: '3.50.2'
+  FLUTTER_REVISION: '7ba05ddf9b7af365a5d690bd7c42718d74a17a75'
+  DART_VERSION: '3.14.2'
+  FLUTTER_ARCHIVE_SHA256: '66e36808bef44e7eea605e13cb18e809ff6529d4fbda8bb330a0a1e6603775e8'
+  CI: 'true'
+jobs:
+  evidence:
+    if: ${{ inputs.authorization && github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: r21-evidence-tools
+          persist-credentials: false
+      - name: Verify pinned candidate and original lock
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -ne $env:TARGET_SHA) { throw 'Source SHA mismatch' }
+          & git -c core.autocrlf=false checkout-index --force -- apps/dashboard/pubspec.lock
+          if ($LASTEXITCODE -ne 0) { throw 'Original lock checkout failed' }
+          if ((Get-FileHash apps/dashboard/pubspec.lock -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:ORIGINAL_LOCK_SHA256) { throw 'Original lock mismatch' }
+          if ($env:RUNNER_ARCH -ne 'X64') { throw 'Expected Windows x64' }
+          if (-not (Select-String -Path apps/dashboard/pubspec.yaml -Pattern '^  file_selector: 1\.1\.0$' -Quiet)) { throw 'Unexpected file_selector version' }
+      - name: Record Windows host inventory
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $raw = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 Microsoft.VisualStudio.Component.VC.CMake.Project -format json
+          if ($LASTEXITCODE -ne 0) { throw 'vswhere failed' }
+          $vs = @($raw | ConvertFrom-Json)
+          if ($vs.Count -ne 1 -or $vs[0].installationVersion -notlike '17.*') { throw 'Expected VS 2022' }
+          $vs = $vs[0]
+          $cmake = Join-Path $vs.installationPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
+          $cmakeOutput = & $cmake --version
+          if ($LASTEXITCODE -ne 0) { throw 'CMake version query failed' }
+          $toolset = (Get-Content (Join-Path $vs.installationPath 'VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt') -Raw).Trim()
+          $compiler = Join-Path $vs.installationPath "VC\Tools\MSVC\$toolset\bin\Hostx64\x64\cl.exe"
+          if (-not (Test-Path $compiler -PathType Leaf)) { throw 'Compiler missing' }
+          $sdkRoot = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots').KitsRoot10
+          $sdkVersions = @(Get-ChildItem (Join-Path $sdkRoot 'Include') -Directory | Where-Object {
+            $_.Name -match '^10\.0\.\d+\.\d+$' -and (Test-Path (Join-Path $sdkRoot "Lib\$($_.Name)\um\x64\kernel32.lib"))
+          } | Select-Object -ExpandProperty Name | Sort-Object { [version]$_ })
+          if ($sdkVersions.Count -eq 0 -or -not $env:ImageVersion) { throw 'Host inventory incomplete' }
+          $inventory = [ordered]@{
+            runner_image = $env:ImageOS
+            runner_image_version = $env:ImageVersion
+            architecture = $env:RUNNER_ARCH
+            visual_studio = $vs.installationVersion
+            visual_studio_path = $vs.installationPath
+            cmake = $cmakeOutput[0]
+            msvc_toolset = $toolset
+            compiler_file_version = (Get-Item $compiler).VersionInfo.FileVersion
+            windows_sdks = $sdkVersions
+            expected_windows_sdk = $sdkVersions[-1]
+          }
+          $out = Join-Path $env:RUNNER_TEMP 'r21-evidence'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          $inventoryFile = Join-Path $out 'windows-toolchain.json'
+          $inventory | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 $inventoryFile
+          $fingerprint = (Get-FileHash $inventoryFile -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "TOOLCHAIN_SHA256=$fingerprint"
+          "TOOLCHAIN_SHA256=$fingerprint" >> $env:GITHUB_STEP_SUMMARY
+      - name: Provision pinned official Flutter Windows archive
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'flutter-windows.zip'
+          $root = Join-Path $env:RUNNER_TEMP 'pinned-sdk'
+          $url = "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$env:FLUTTER_VERSION-stable.zip"
+          & curl.exe --fail --location --retry 2 --output $zip $url
+          if ($LASTEXITCODE -ne 0) { throw 'SDK download failed' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:FLUTTER_ARCHIVE_SHA256) { throw 'SDK archive SHA256 mismatch' }
+          New-Item -ItemType Directory -Path $root | Out-Null
+          & tar.exe -xf $zip -C $root
+          if ($LASTEXITCODE -ne 0) { throw 'SDK extraction failed' }
+          $sdk = Join-Path $root 'flutter'
+          $bin = Join-Path $sdk 'bin'
+          & git config --global --add safe.directory ($sdk.Replace('\','/'))
+          if ((git -C $sdk rev-parse HEAD).Trim() -ne $env:FLUTTER_REVISION) { throw 'Flutter revision mismatch' }
+          $env:PATH = "$bin;$env:PATH"
+          & flutter --disable-analytics
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter setup failed' }
+          $versionOutput = & flutter --version --machine
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter version query failed' }
+          $v = $versionOutput | ConvertFrom-Json
+          if ($v.frameworkVersion -ne $env:FLUTTER_VERSION -or $v.frameworkRevision -ne $env:FLUTTER_REVISION -or $v.dartSdkVersion -ne $env:DART_VERSION) { throw 'Pinned Flutter/Dart mismatch' }
+          $versionOutput
+          $bin >> $env:GITHUB_PATH
+      - name: Resolve dependency lock without compiling or testing
+        working-directory: apps/dashboard
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & flutter pub get
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency resolution failed' }
+          $out = Join-Path $env:RUNNER_TEMP 'r21-evidence'
+          Copy-Item pubspec.lock (Join-Path $out 'pubspec.lock')
+          $hash = (Get-FileHash pubspec.lock -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "CANDIDATE_LOCK_SHA256=$hash"
+          "CANDIDATE_LOCK_SHA256=$hash" >> $env:GITHUB_STEP_SUMMARY
+          "CANDIDATE_LOCK_SHA256=$hash" >> $env:GITHUB_ENV
+          "SOURCE_SHA=$env:TARGET_SHA" >> $env:GITHUB_STEP_SUMMARY
+          "No tests, build or application launch. Candidate evidence only." >> $env:GITHUB_STEP_SUMMARY
+      - name: Collect original locked package notices
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'r21-evidence'
+          $sdkZip = Join-Path $env:RUNNER_TEMP 'flutter-windows.zip'
+          & python r21-evidence-tools/.github/scripts/r21_collect_license_evidence.py --lock (Join-Path $out 'pubspec.lock') --sdk-zip $sdkZip --out (Join-Path $out 'notices') --candidate-lock-sha256 $env:CANDIDATE_LOCK_SHA256
+          if ($LASTEXITCODE -ne 0) { throw 'License evidence incomplete; candidate is not approved' }
+          Write-Host 'R21_DEPENDENCY_EVIDENCE_READY'
+      - name: Upload candidate lock and original notices for review only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: W08-R21-dependency-license-evidence
+          path: ${{ runner.temp }}/r21-evidence/
+          if-no-files-found: warn
+          retention-days: 7
