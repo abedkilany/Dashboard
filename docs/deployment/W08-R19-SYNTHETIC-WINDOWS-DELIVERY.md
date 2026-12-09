@@ -110,12 +110,24 @@ publish an unsigned preview as a commercial release.
 
 ## Current status and evidence
 
+- Integrated source snapshot: `integration/w08-final-readiness` at
+  `e7785367f67b7a3925d8ed636c5c230f6b55d798`. The Flutter entrypoint now
+  exposes an explicit API-origin setup state and a concrete HTTP transport
+  primitive, but no authentication provider is selected or connected, so the
+  product gateway remains unconfigured. Backend auth and service ports plus a
+  durable subject-membership store/migration exist, but the default FastAPI
+  app remains liveness-only and Compose still does not configure the runtime.
+- No auth/session provider, secret-reference service, semantic/KPI repository,
+  analytics engine, dashboard service adapters, or Windows export sink is
+  selected and wired. Schema discovery/mapping, KPI editing, and dashboard
+  builder management are not available as complete client workflows.
 - Product runtime launch: **NOT RUN**.
-- API-to-metadata readiness: **not implemented at the starting revision**.
-- Synthetic server-backed E2E fixture: **not available at the starting revision**.
+- API-to-metadata readiness: **not implemented**; migration 0003 is authored
+  but not applied, and Compose does not wire a DB URL or migration bootstrap.
+- Synthetic server-backed E2E fixture: **not available**.
 - Windows source build, installation, upgrade, signature, and package launch:
   **NOT RUN**.
-- Tests, Actions, builds, and Windows installation: **not run for this runbook**.
+- Tests, Actions, builds, migrations, and Windows installation: **NOT RUN**.
 - No live source, customer data, customer credentials, or production identity
   provider is used or claimed.
 
