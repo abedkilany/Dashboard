@@ -1,38 +1,49 @@
 # Backend composition boundary
 
-## Implemented interfaces
+## R20 synthetic pilot
 
-`create_app` accepts explicit service ports and a trusted authenticator. When
-the authenticator and current membership store are both present, request scope
-is installed only after credential verification and an exact active
-`(subject_ref, tenant_id)` lookup. `X-Tenant-ID` is a selector only. Missing,
-invalid, or unavailable identity or membership dependencies leave request scope
-empty, and protected API routes reject the request. The app factory does not
-infer a principal, permit a development header, or silently install a sample
-service.
+`create_app` composes the PostgreSQL pilot runtime when both
+`APP_METADATA_DATABASE_URL` and `APP_ANALYTICS_DATABASE_URL` are configured.
+Both must use the async `postgresql+psycopg` driver. The runtime also requires
+`APP_ANALYTICS_CURSOR_KEY_FILE` and a server-only source secret root. Missing or
+invalid configuration leaves protected routes unavailable; there is no
+development identity or sample-result fallback. `/api/v1/health` reports
+process liveness. `/api/v1/ready` verifies the required migrated metadata and
+analytics relations and their database connections.
 
-`PostgresTenantMembershipStore` reads the current membership table under forced
-RLS. The runtime login can only select membership rows and the policy requires
-both transaction-local `app.tenant_id` and `app.subject_ref`. Membership
-creation, revocation, and tenant provisioning remain administrative
-operations. Schema changes run through Alembic with the separate migrator
-login; the API does not run migrations.
+Bearer sessions are opaque, short-lived, tenant-bound tokens provisioned by the
+operator CLI. PostgreSQL stores only SHA-256 token digests. Middleware resolves
+the session's trusted subject and tenant, rejects a conflicting `X-Tenant-ID`,
+and checks current membership for each request. Role, source, resource, and
+dataset grants are rechecked by their operation adapters. Source passwords are
+resolved only from restrictive mounted files using tenant/source/revision
+scoped references; the Flutter client receives no database URL or credential.
 
-## Not yet composed
+Source discovery and mapping are persistent and tenant scoped. Mapping changes
+use manual drafts, approval decisions, audit rows, and revision/token checks.
+The runtime composes the bounded analytics store, checkpointed sync, semantic
+KPI operations, dashboard layouts, interactions, visualizations, and CSV/JSON
+export. The pilot resolver permits only the `synthetic-postgres` source and
+`public.orders`; a KPI binds only when one exact approved mapping candidate
+matches its required fields. Ambiguous bindings fail closed. Sync status uses
+the catalog dataset ID as its route handle because a separate sync run journal
+is not implemented.
 
-No production identity provider, verifier configuration, or tenant bootstrap
-operator has been selected. No durable semantic-model/KPI repository or
-analytics query engine is wired into `main.py`; those existing service ports
-must be supplied by reviewed adapters. The dashboard layout PostgreSQL adapter
-exists, but the complete dashboard service bundle also requires authorized
-interaction, visualization, and export adapters. Export and connector secret
-resolution must use an approved secret-reference provider; raw credentials
-must never enter API settings, requests, logs, Flutter configuration, or
-metadata tables.
+PostgreSQL 17 is the scoped pilot configuration. The checked-in source fixture
+contains three synthetic orders. Analytics queries currently support COUNT,
+SUM, and AVERAGE. The source reader supplies bounded snapshot pages and current
+checkpoint freshness; it does not provide CDC or detect in-place source updates
+and deletes. Source shrink fails closed. Concurrency ceilings apply per API
+process, not fleet wide. These limits and fixture values are implementation
+inputs, not measured performance evidence.
 
-Therefore the default `app = create_app()` remains liveness-only. Compose is a
-database/API development baseline, not a configured product runtime. A ready
-runtime still needs deployment-owned authenticator and secret-provider
-implementations, membership provisioning, semantic and analytics adapters,
-and dashboard service composition. This change does not claim an end-to-end
-synthetic runtime, a production-ready authentication system, or acceptance.
+## Operational limits
+
+No databases were provisioned, migrations were not run, and no API, Compose
+stack, or client was launched for this mission. Tests are authored but
+**NOT_RUN**. Readiness, migration behavior, runtime connections, Windows
+packaging, and end-to-end behavior therefore remain unverified. Production
+identity provider selection and production analytics-store selection remain
+open. The operator must provision roles, memberships, grants, database
+connections, source secret files, and the stable cursor-key file before a
+synthetic runtime can become ready.
