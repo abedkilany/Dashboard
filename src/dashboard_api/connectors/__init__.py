@@ -19,6 +19,10 @@ from .contract import (
     validate_result,
 )
 from .limits import ConnectorLimits, PoolConfig
+from .postgres_metadata import (
+    PostgresCredentialReferenceAuthorizer,
+    PostgresSourceConfigurationRepository,
+)
 from .source_lifecycle import (
     SourceAction,
     SourceAlreadyExists,
@@ -59,6 +63,8 @@ __all__ = [
     "MetadataObjectType",
     "OperationResult",
     "PoolConfig",
+    "PostgresCredentialReferenceAuthorizer",
+    "PostgresSourceConfigurationRepository",
     "SourceIdentity",
     "SourceAction",
     "SourceAlreadyExists",

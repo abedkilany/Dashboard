@@ -11,6 +11,10 @@ BEGIN
         CREATE ROLE dashboard_app
             NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'dashboard_bootstrap') THEN
+        CREATE ROLE dashboard_bootstrap
+            NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+    END IF;
 END
 $$;
 
@@ -18,6 +22,8 @@ ALTER ROLE dashboard_migrator
     NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
 ALTER ROLE dashboard_app
     NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+ALTER ROLE dashboard_bootstrap
+    NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
 
 -- Keep Alembic bookkeeping outside public and separate from tenant data.
 CREATE SCHEMA IF NOT EXISTS dashboard_migrations AUTHORIZATION dashboard_migrator;
@@ -30,5 +36,6 @@ DO $$
 BEGIN
     EXECUTE format('GRANT CONNECT, CREATE ON DATABASE %I TO dashboard_migrator', current_database());
     EXECUTE format('GRANT CONNECT ON DATABASE %I TO dashboard_app', current_database());
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO dashboard_bootstrap', current_database());
 END
 $$;
