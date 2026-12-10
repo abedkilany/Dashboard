@@ -1,0 +1,139 @@
+name: W08-R22B - targeted repair verification
+on:
+  workflow_dispatch:
+    inputs:
+      authorization:
+        description: 'Owner authorizes R22B repair verification only'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+env:
+  TARGET_SHA: '23fee953edc2b140b1a096698226b53e9d4a0c69'
+  FLUTTER_VERSION: '3.50.2'
+  FLUTTER_REVISION: '7ba05ddf9b7af365a5d690bd7c42718d74a17a75'
+  DART_VERSION: '3.14.2'
+  FLUTTER_ARCHIVE_SHA256: '66e36808bef44e7eea605e13cb18e809ff6529d4fbda8bb330a0a1e6603775e8'
+  LOCK_SHA256: 'c0bd9543a151e8fb4da4a29a47d0fcd4ed0352b013be80c30528e7946cde28ea'
+  CI: 'true'
+jobs:
+  backend:
+    if: ${{ inputs.authorization && github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.14'
+      - name: Restore locked Python dependencies
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          python -m pip install uv==0.8.22
+          uv sync --locked --extra dev --python "$(command -v python)"
+          git diff --exit-code -- pyproject.toml uv.lock
+      - name: Execute only new runtime unit and contract test files
+        run: |
+          set -euo pipefail
+          timeout 600s env PYTHONPATH=src .venv/bin/python -m pytest -q -ra --junitxml="$RUNNER_TEMP/r22-backend.xml" \
+            tests/test_runtime_composition.py \
+            tests/test_sources_api.py \
+            tests/analytics/test_postgres_snapshot_reader.py \
+            tests/discovery/test_postgres_mapped_dataset_resolver.py \
+            tests/security/test_mounted_secrets.py \
+            tests/security/test_operator_sessions.py \
+            tests/security/test_session_tokens.py
+      - name: Report any skipped cases
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/r22-backend.xml" ]; then
+            python - "$RUNNER_TEMP/r22-backend.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).getroot().findall(".//testcase")
+          print("Collected cases:", len(cases))
+          skipped = [c.get("name") for c in cases if c.find("skipped") is not None]
+          print("SKIPPED:", skipped)
+          assert cases and not skipped, "A skipped unit case is not a PASS"
+          PY
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: W08-R22B-backend-results
+          path: ${{ runner.temp }}/r22-backend.xml
+          if-no-files-found: warn
+          retention-days: 7
+  flutter:
+    if: ${{ inputs.authorization && github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          persist-credentials: false
+      - name: Verify source and lock
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -ne $env:TARGET_SHA) { throw 'Source SHA mismatch' }
+          & git -c core.autocrlf=false checkout-index --force -- apps/dashboard/pubspec.lock
+          if ($LASTEXITCODE -ne 0) { throw 'Lock checkout failed' }
+          if ((Get-FileHash apps/dashboard/pubspec.lock -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:LOCK_SHA256) { throw 'Lock mismatch' }
+      - name: Provision pinned official Flutter Windows archive
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'flutter-windows.zip'
+          $root = Join-Path $env:RUNNER_TEMP 'pinned-sdk'
+          $url = "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$env:FLUTTER_VERSION-stable.zip"
+          & curl.exe --fail --location --retry 2 --output $zip $url
+          if ($LASTEXITCODE -ne 0) { throw 'SDK download failed' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:FLUTTER_ARCHIVE_SHA256) { throw 'SDK archive SHA256 mismatch' }
+          New-Item -ItemType Directory -Path $root | Out-Null
+          & tar.exe -xf $zip -C $root
+          if ($LASTEXITCODE -ne 0) { throw 'SDK extraction failed' }
+          $sdk = Join-Path $root 'flutter'
+          $bin = Join-Path $sdk 'bin'
+          & git config --global --add safe.directory ($sdk.Replace('\','/'))
+          if ((git -C $sdk rev-parse HEAD).Trim() -ne $env:FLUTTER_REVISION) { throw 'Flutter revision mismatch' }
+          $env:PATH = "$bin;$env:PATH"
+          & flutter --disable-analytics
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter setup failed' }
+          $versionOutput = & flutter --version --machine
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter version query failed' }
+          $v = $versionOutput | ConvertFrom-Json
+          if ($v.frameworkVersion -ne $env:FLUTTER_VERSION -or $v.frameworkRevision -ne $env:FLUTTER_REVISION -or $v.dartSdkVersion -ne $env:DART_VERSION) { throw 'Pinned Flutter/Dart mismatch' }
+          $versionOutput
+          $bin >> $env:GITHUB_PATH
+      - name: Restore locked Flutter dependencies
+        working-directory: apps/dashboard
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency restore failed' }
+          if ((Get-FileHash pubspec.lock -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:LOCK_SHA256) { throw 'Dependency lock changed' }
+      - name: Execute focused runtime Flutter files once
+        working-directory: apps/dashboard
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cases = @(
+            'test/dashboard_file_selector_export_sink_test.dart',
+            'test/dashboard_http_runtime_test.dart',
+            'test/dashboard_management_gateway_test.dart',
+            'test/dashboard_management_page_test.dart',
+            'test/dashboard_runtime_session_test.dart',
+            'test/dashboard_runtime_sign_in_widget_test.dart'
+          )
+          foreach ($file in $cases) { if (-not (Test-Path $file -PathType Leaf)) { throw "Missing test: $file" } }
+          & flutter test --no-pub --reporter expanded @cases
+          $runtimeExit = $LASTEXITCODE
+          & flutter test --no-pub --reporter expanded --plain-name 'missing app configuration renders unavailable without sample data' test/widget/dashboard_v1_contract_test.dart
+          $contractExit = $LASTEXITCODE
+          if ($runtimeExit -ne 0 -or $contractExit -ne 0) { throw 'Focused Flutter repair verification failed' }
