@@ -1,0 +1,156 @@
+name: W08-R23 - integrated Windows compilation gate
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'Preflight first; build only after exact host inventory approval'
+        type: choice
+        options: [preflight, build]
+        default: preflight
+      authorization:
+        description: 'Owner authorization for selected operation'
+        type: boolean
+        required: true
+        default: false
+      approved_toolchain_sha256:
+        description: 'Build only: approved preflight inventory SHA-256'
+        type: string
+        required: false
+permissions:
+  contents: read
+env:
+  TARGET_SHA: 6feaf1ff0b815f6445859e368e0d5de4777d0136
+  FLUTTER_VERSION: '3.50.2'
+  FLUTTER_REVISION: 7ba05ddf9b7af365a5d690bd7c42718d74a17a75
+  DART_VERSION: '3.14.2'
+  FLUTTER_ARCHIVE_SHA256: 66e36808bef44e7eea605e13cb18e809ff6529d4fbda8bb330a0a1e6603775e8
+  LOCK_SHA256: c0bd9543a151e8fb4da4a29a47d0fcd4ed0352b013be80c30528e7946cde28ea
+  CI: 'true'
+jobs:
+  integrated:
+    if: ${{ inputs.authorization && github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          persist-credentials: false
+      - name: Record exact installed Windows toolchain
+        env:
+          OPERATION: ${{ inputs.operation }}
+          APPROVED_INVENTORY: ${{ inputs.approved_toolchain_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -ne $env:TARGET_SHA) { throw 'Source SHA mismatch' }
+          # Preserve the committed lock bytes on Windows, independently of core.autocrlf.
+          & git -c core.autocrlf=false checkout-index --force -- apps/dashboard/pubspec.lock
+          if ($LASTEXITCODE -ne 0) { throw 'Lock checkout failed' }
+          if ((Get-FileHash apps/dashboard/pubspec.lock -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:LOCK_SHA256) { throw 'Dependency lock hash mismatch' }
+          if ($env:RUNNER_ARCH -ne 'X64') { throw 'Expected x64 host' }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $raw = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 Microsoft.VisualStudio.Component.VC.CMake.Project -format json
+          if ($LASTEXITCODE -ne 0) { throw 'vswhere failed' }
+          $vs = @($raw | ConvertFrom-Json)
+          if ($vs.Count -ne 1 -or $vs[0].installationVersion -notlike '17.*') { throw 'Expected one eligible VS 2022 installation' }
+          $vs = $vs[0]
+          $cmake = Join-Path $vs.installationPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
+          $cmakeOutput = & $cmake --version
+          if ($LASTEXITCODE -ne 0) { throw 'CMake version query failed' }
+          $toolset = (Get-Content (Join-Path $vs.installationPath 'VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt') -Raw).Trim()
+          $compiler = Join-Path $vs.installationPath "VC\Tools\MSVC\$toolset\bin\Hostx64\x64\cl.exe"
+          if (-not (Test-Path $compiler -PathType Leaf)) { throw 'MSVC x64 compiler missing' }
+          $sdkRoot = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots').KitsRoot10
+          $sdkVersions = @(Get-ChildItem (Join-Path $sdkRoot 'Include') -Directory | Where-Object {
+            $_.Name -match '^10\.0\.\d+\.\d+$' -and (Test-Path (Join-Path $sdkRoot "Lib\$($_.Name)\um\x64\kernel32.lib"))
+          } | Select-Object -ExpandProperty Name | Sort-Object { [version]$_ })
+          if ($sdkVersions.Count -eq 0) { throw 'No complete Windows x64 SDK found' }
+          $inventory = [ordered]@{
+            runner_image = $env:ImageOS
+            runner_image_version = $env:ImageVersion
+            architecture = $env:RUNNER_ARCH
+            visual_studio = $vs.installationVersion
+            visual_studio_path = $vs.installationPath
+            cmake = $cmakeOutput[0]
+            msvc_toolset = $toolset
+            compiler_file_version = (Get-Item $compiler).VersionInfo.FileVersion
+            windows_sdks = $sdkVersions
+            expected_windows_sdk = $sdkVersions[-1]
+          }
+          if (-not $inventory.runner_image_version) { throw 'Runner image version unavailable' }
+          $inventoryFile = Join-Path $env:RUNNER_TEMP 'w08-r16-toolchain.json'
+          $inventory | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 $inventoryFile
+          $fingerprint = (Get-FileHash $inventoryFile -Algorithm SHA256).Hash.ToLowerInvariant()
+          Get-Content $inventoryFile
+          Write-Host "TOOLCHAIN_SHA256=$fingerprint"
+          "## Windows integrated host inventory" >> $env:GITHUB_STEP_SUMMARY
+          "Source: $env:TARGET_SHA" >> $env:GITHUB_STEP_SUMMARY
+          "Toolchain fingerprint: $fingerprint" >> $env:GITHUB_STEP_SUMMARY
+          Get-Content $inventoryFile >> $env:GITHUB_STEP_SUMMARY
+          "EXPECTED_WINDOWS_SDK=$($inventory.expected_windows_sdk)" >> $env:GITHUB_ENV
+          "EXPECTED_VS_PATH=$($vs.installationPath)" >> $env:GITHUB_ENV
+          if ($env:OPERATION -eq 'build') {
+            if ($env:APPROVED_INVENTORY -notmatch '^[a-fA-F0-9]{64}$' -or $env:APPROVED_INVENTORY.ToLowerInvariant() -ne $fingerprint) {
+              throw 'Unapproved or changed host inventory; no build performed'
+            }
+          }
+      - name: Provision pinned official Flutter Windows archive
+        if: inputs.operation == 'build'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'flutter-windows.zip'
+          $root = Join-Path $env:RUNNER_TEMP 'pinned-sdk'
+          $url = "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$env:FLUTTER_VERSION-stable.zip"
+          & curl.exe --fail --location --retry 2 --output $zip $url
+          if ($LASTEXITCODE -ne 0) { throw 'SDK download failed' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:FLUTTER_ARCHIVE_SHA256) { throw 'SDK archive SHA256 mismatch' }
+          New-Item -ItemType Directory -Path $root | Out-Null
+          & tar.exe -xf $zip -C $root
+          if ($LASTEXITCODE -ne 0) { throw 'SDK extraction failed' }
+          $sdk = Join-Path $root 'flutter'
+          $bin = Join-Path $sdk 'bin'
+          & git config --global --add safe.directory ($sdk.Replace('\','/'))
+          if ((git -C $sdk rev-parse HEAD).Trim() -ne $env:FLUTTER_REVISION) { throw 'Flutter revision mismatch' }
+          $env:PATH = "$bin;$env:PATH"
+          & flutter --disable-analytics
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter setup failed' }
+          $versionOutput = & flutter --version --machine
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter version query failed' }
+          $v = $versionOutput | ConvertFrom-Json
+          if ($v.frameworkVersion -ne $env:FLUTTER_VERSION -or $v.frameworkRevision -ne $env:FLUTTER_REVISION -or $v.dartSdkVersion -ne $env:DART_VERSION) { throw 'Pinned Flutter/Dart mismatch' }
+          $versionOutput
+          $bin >> $env:GITHUB_PATH
+      - name: Compile integrated product client (no distribution)
+        if: inputs.operation == 'build'
+        working-directory: apps/dashboard
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { throw 'Locked dependency restore failed' }
+          if ((Get-FileHash pubspec.lock -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:LOCK_SHA256) { throw 'Dependency lock changed' }
+          & flutter build windows --release --no-pub --target lib/main.dart
+          if ($LASTEXITCODE -ne 0) { throw 'Integrated Windows build failed' }
+          $build = 'build/windows/x64'
+          $release = Join-Path $build 'runner/Release'
+          foreach ($file in @('dashboard.exe','flutter_windows.dll','data/app.so','data/icudtl.dat','data/flutter_assets')) {
+            if (-not (Test-Path (Join-Path $release $file))) { throw "Missing release output: $file" }
+          }
+          $project = Join-Path $build 'runner/dashboard.vcxproj'
+          if (-not (Test-Path $project)) { throw 'Missing CMake-generated runner project' }
+          $sdk = @(Select-String -Path $project -Pattern '<WindowsTargetPlatformVersion>([^<]+)</WindowsTargetPlatformVersion>' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
+          if ($sdk.Count -ne 1 -or $sdk[0] -ne $env:EXPECTED_WINDOWS_SDK) { throw 'Actual generated Windows SDK differs from approved host selection' }
+          $cache = Get-Content (Join-Path $build 'CMakeCache.txt')
+          $instance = @($cache | Where-Object { $_ -match '^CMAKE_GENERATOR_INSTANCE:[^=]+=' })
+          if ($instance.Count -ne 1 -or (($instance[0] -split '=',2)[1]).Replace('/','\').TrimEnd('\') -ne $env:EXPECTED_VS_PATH.TrimEnd('\')) { throw 'Actual CMake VS instance mismatch' }
+          $cache | Where-Object { $_ -match '^CMAKE_(GENERATOR|CXX_COMPILER|MAKE_PROGRAM)' } | Write-Host
+          Get-ChildItem $release -File -Recurse | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath((Resolve-Path $release).Path, $_.FullName)
+            if ($relative -match '(?i)(^|[\\/])(\.env($|\.)|\.git($|[\\/])|.*\.(pfx|p12|key)$)') { throw "Prohibited output: $relative" }
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            Write-Host "$hash $($_.Length) $relative"
+          }
+          'Integrated client compiled; runtime launch NOT_RUN; no binary uploaded pending actual generated notice review and E2E.' >> $env:GITHUB_STEP_SUMMARY
+          Write-Host 'WINDOWS_INTEGRATED_COMPILED; redistribution and runtime validation remain open.'
