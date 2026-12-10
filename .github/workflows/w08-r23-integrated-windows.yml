@@ -19,7 +19,7 @@ on:
 permissions:
   contents: read
 env:
-  TARGET_SHA: 6feaf1ff0b815f6445859e368e0d5de4777d0136
+  TARGET_SHA: 5c92fa70f392de8167e4763df9ee0e62493b6f76
   FLUTTER_VERSION: '3.50.2'
   FLUTTER_REVISION: 7ba05ddf9b7af365a5d690bd7c42718d74a17a75
   DART_VERSION: '3.14.2'
@@ -81,7 +81,7 @@ jobs:
             expected_windows_sdk = $sdkVersions[-1]
           }
           if (-not $inventory.runner_image_version) { throw 'Runner image version unavailable' }
-          $inventoryFile = Join-Path $env:RUNNER_TEMP 'w08-r16-toolchain.json'
+          $inventoryFile = Join-Path $env:RUNNER_TEMP 'w08-r23-toolchain.json'
           $inventory | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 $inventoryFile
           $fingerprint = (Get-FileHash $inventoryFile -Algorithm SHA256).Hash.ToLowerInvariant()
           Get-Content $inventoryFile
