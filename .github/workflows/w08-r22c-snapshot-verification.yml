@@ -1,0 +1,62 @@
+name: W08-R22C - two snapshot reader tests
+on:
+  workflow_dispatch:
+    inputs:
+      authorization:
+        description: 'Owner authorizes only the two previously skipped snapshot reader tests'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+env:
+  TARGET_SHA: '5c92fa70f392de8167e4763df9ee0e62493b6f76'
+  CI: 'true'
+jobs:
+  backend:
+    if: ${{ inputs.authorization && github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.14'
+      - name: Restore locked Python dependencies
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          python -m pip install uv==0.8.22
+          uv sync --locked --extra dev --python "$(command -v python)"
+          git diff --exit-code -- pyproject.toml uv.lock
+      - name: Execute exactly the two previously skipped tests
+        run: |
+          set -euo pipefail
+          timeout 600s env PYTHONPATH=src .venv/bin/python -m pytest -q -ra --junitxml="$RUNNER_TEMP/r22c-backend.xml" \
+            tests/analytics/test_postgres_snapshot_reader.py::test_snapshot_reader_uses_approved_mapping_and_preserves_decimal \
+            tests/analytics/test_postgres_snapshot_reader.py::test_snapshot_reader_denies_missing_approved_mapping
+      - name: Require two executed passing tests
+        if: always()
+        run: |
+          set -euo pipefail
+          test -f "$RUNNER_TEMP/r22c-backend.xml"
+            python - "$RUNNER_TEMP/r22c-backend.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).getroot().findall(".//testcase")
+          print("Collected cases:", len(cases))
+          skipped = [c.get("name") for c in cases if c.find("skipped") is not None]
+          print("SKIPPED:", skipped)
+          assert len(cases) == 2, "Expected exactly two cases"
+          assert not skipped, "A skipped unit case is not a PASS"
+          assert all(c.find("failure") is None and c.find("error") is None for c in cases), "Both tests must pass"
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: W08-R22C-backend-results
+          path: ${{ runner.temp }}/r22c-backend.xml
+          if-no-files-found: warn
+          retention-days: 7
