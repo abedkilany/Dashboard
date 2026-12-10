@@ -43,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           test -f "$RUNNER_TEMP/r22c-backend.xml"
-            python - "$RUNNER_TEMP/r22c-backend.xml" <<'PY'
+          python - "$RUNNER_TEMP/r22c-backend.xml" <<'PY'
           import sys, xml.etree.ElementTree as ET
           cases = ET.parse(sys.argv[1]).getroot().findall(".//testcase")
           print("Collected cases:", len(cases))
