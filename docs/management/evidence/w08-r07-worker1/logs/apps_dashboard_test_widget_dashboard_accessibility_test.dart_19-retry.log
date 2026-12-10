@@ -1,0 +1,16 @@
+00:00 +0: loading /workspace/Dashboard-worker1/apps/dashboard/test/widget/dashboard_accessibility_test.dart
+lib/widgets/dashboard_accessibility.dart:89:59: Error: Property 'isEmpty' cannot be accessed on 'String?' because it is potentially null.
+Try accessing using ?. instead.
+    if (locale.languageCode == 'ar' && locale.countryCode.isEmpty) {
+                                                          ^^^^^^^
+00:00 +0 -1: loading /workspace/Dashboard-worker1/apps/dashboard/test/widget/dashboard_accessibility_test.dart [E]
+  Failed to load "/workspace/Dashboard-worker1/apps/dashboard/test/widget/dashboard_accessibility_test.dart":
+  Compilation failed for testPath=/workspace/Dashboard-worker1/apps/dashboard/test/widget/dashboard_accessibility_test.dart: lib/widgets/dashboard_accessibility.dart:89:59: Error: Property 'isEmpty' cannot be accessed on 'String?' because it is potentially null.
+  Try accessing using ?. instead.
+      if (locale.languageCode == 'ar' && locale.countryCode.isEmpty) {
+                                                            ^^^^^^^
+  .
+00:00 +0 -1: Some tests failed.
+
+Failing tests:
+  /workspace/Dashboard-worker1/apps/dashboard/test/widget/dashboard_accessibility_test.dart: loading /workspace/Dashboard-worker1/apps/dashboard/test/widget/dashboard_accessibility_test.dart

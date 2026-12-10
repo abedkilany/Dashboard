@@ -1,0 +1,62 @@
+# Source of truth is pyproject.toml + uv.lock. This is a reviewable summary;
+# it is not an independent resolver input and must be refreshed with lock edits.
+manifest_version = 1
+project = "dashboard-api"
+python_requires = ">=3.11"
+lockfile = "../../uv.lock"
+lockfile_sha256 = "836495254c84a6241299591ed0cb51e8009603f9b91aa616f6fa9c2ef96c4a1d"
+lock_package_record_count = 31
+lock_mode = "frozen"
+license_inventory_status = "official-pypi-metadata-recorded-legal-review-open"
+spdx_status = "not-generated"
+notice_bundle_status = "not-present"
+license_review_owner = "W01 manager to assign distribution/license reviewer"
+license_inventory = "licenses.toml"
+
+[[runtime_dependency]]
+name = "alembic"
+declared = ">=1.15,<2"
+locked = "1.20.1"
+license_status = "pypi-reported-mit-legal-review-open"
+
+[[runtime_dependency]]
+name = "fastapi"
+declared = "==0.115.12"
+locked = "0.115.12"
+license_status = "unknown-metadata-absent"
+
+[[runtime_dependency]]
+name = "pydantic-settings"
+declared = "==2.8.1"
+locked = "2.8.1"
+license_status = "pypi-reported-mit-legal-review-open"
+
+[[runtime_dependency]]
+name = "psycopg[binary]"
+declared = ">=3.2,<4"
+locked = "psycopg 3.3.9; psycopg-binary 3.3.9"
+license_status = "ambiguous-psycopg-binary-metadata-conflict-review-bundled-components"
+
+[[runtime_dependency]]
+name = "sqlalchemy"
+declared = ">=2.0,<2.1"
+locked = "2.0.59"
+license_status = "pypi-reported-mit-legal-review-open"
+
+[[runtime_dependency]]
+name = "uvicorn"
+declared = "==0.34.0"
+locked = "0.34.0"
+license_status = "pypi-reported-bsd-3-clause-legal-review-open"
+
+[[development_dependency]]
+name = "httpx"
+declared = "==0.28.1"
+locked = "0.28.1"
+license_status = "pypi-reported-bsd-3-clause-legal-review-open"
+
+[[development_dependency]]
+name = "pytest"
+declared = "==8.3.5"
+locked = "8.3.5"
+license_status = "pypi-reported-mit-legal-review-open"

@@ -1,0 +1,7 @@
+00:00 +0: loading /workspace/w08-worker2/apps/dashboard/apps/dashboard/test/widget/dashboard_v1_contract_test.dart
+00:00 +0 -1: loading /workspace/w08-worker2/apps/dashboard/apps/dashboard/test/widget/dashboard_v1_contract_test.dart [E]
+  Failed to load "/workspace/w08-worker2/apps/dashboard/apps/dashboard/test/widget/dashboard_v1_contract_test.dart": Does not exist.
+00:00 +0 -1: Some tests failed.
+
+Failing tests:
+  /workspace/w08-worker2/apps/dashboard/apps/dashboard/test/widget/dashboard_v1_contract_test.dart: loading /workspace/w08-worker2/apps/dashboard/apps/dashboard/test/widget/dashboard_v1_contract_test.dart

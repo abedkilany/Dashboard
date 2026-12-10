@@ -1,0 +1,125 @@
+# Isolated R20 synthetic pilot databases. Combine with compose.yaml; no public
+# listener is created, and application/runtime credentials are not committed.
+services:
+  metadata_migrator:
+    image: dashboard-api:dev
+    build:
+      context: .
+      dockerfile: Dockerfile
+    platform: linux/amd64
+    profiles: [migrations]
+    environment:
+      DASHBOARD_DATABASE_URL: ${APP_METADATA_MIGRATOR_DATABASE_URL:?provide an operator-managed migrator URL}
+    depends_on:
+      db:
+        condition: service_healthy
+    command: [uv, run, alembic, -c, alembic.ini, upgrade, head]
+    restart: "no"
+
+  analytics_migrator:
+    image: dashboard-api:dev
+    build:
+      context: .
+      dockerfile: Dockerfile
+    platform: linux/amd64
+    profiles: [migrations]
+    environment:
+      APP_ANALYTICS_DATABASE_URL: ${APP_ANALYTICS_MIGRATOR_DATABASE_URL:?provide an operator-managed migrator URL}
+    depends_on:
+      analytics_db:
+        condition: service_healthy
+    command: [uv, run, alembic, -c, analytics_alembic.ini, upgrade, head]
+    restart: "no"
+
+  analytics_db:
+    image: postgres:17.6-bookworm@sha256:f3bd19c606e442c3d7bdfa8002e03fe260a1023351e0ea4598032022b68dd6e3
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: dashboard_analytics
+      POSTGRES_USER: dashboard_analytics_admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/analytics_admin_password
+    secrets:
+      - source: analytics_admin_password
+        target: analytics_admin_password
+    ports:
+      - "127.0.0.1:${DASHBOARD_ANALYTICS_PORT:-55433}:5432"
+    volumes:
+      - dashboard_analytics_data:/var/lib/postgresql/data
+      - type: bind
+        source: ./db/analytics-roles.sql
+        target: /docker-entrypoint-initdb.d/10-analytics-roles.sql
+        read_only: true
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready --username="$${POSTGRES_USER}" --dbname="$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  source_db:
+    image: postgres:17.6-bookworm@sha256:f3bd19c606e442c3d7bdfa8002e03fe260a1023351e0ea4598032022b68dd6e3
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: dashboard_synthetic_source
+      POSTGRES_USER: dashboard_source_admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/source_admin_password
+    secrets:
+      - source: source_admin_password
+        target: source_admin_password
+    ports:
+      - "127.0.0.1:${DASHBOARD_SOURCE_PORT:-55434}:5432"
+    volumes:
+      - dashboard_synthetic_source_data:/var/lib/postgresql/data
+      - type: bind
+        source: ./db/synthetic-source/001_orders.sql
+        target: /docker-entrypoint-initdb.d/20-synthetic-orders.sql
+        read_only: true
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready --username="$${POSTGRES_USER}" --dbname="$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  api:
+    environment:
+      APP_METADATA_DATABASE_URL: ${APP_METADATA_DATABASE_URL:?provide an operator-managed runtime URL}
+      APP_ANALYTICS_DATABASE_URL: ${APP_ANALYTICS_DATABASE_URL:?provide an operator-managed runtime URL}
+      APP_ANALYTICS_CURSOR_KEY_FILE: /run/secrets/analytics-cursor-key
+      APP_SOURCE_SECRET_ROOT: /run/secrets/dashboard-sources
+    depends_on:
+      db:
+        condition: service_healthy
+      analytics_db:
+        condition: service_healthy
+      source_db:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ${DASHBOARD_SOURCE_SECRET_DIR:?provide a restricted server-side secret directory}
+        target: /run/secrets/dashboard-sources
+        read_only: true
+      - type: bind
+        source: ${DASHBOARD_ANALYTICS_CURSOR_KEY_FILE:?provide a restricted operator-managed cursor key file}
+        target: /run/secrets/analytics-cursor-key
+        read_only: true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/ready', timeout=2)
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+secrets:
+  analytics_admin_password:
+    file: ${DASHBOARD_ANALYTICS_ADMIN_PASSWORD_FILE:-./.secrets/analytics-admin-password}
+  source_admin_password:
+    file: ${DASHBOARD_SOURCE_ADMIN_PASSWORD_FILE:-./.secrets/source-admin-password}
+
+volumes:
+  dashboard_analytics_data:
+  dashboard_synthetic_source_data:

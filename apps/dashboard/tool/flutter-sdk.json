@@ -1,0 +1,22 @@
+{
+  "flutterVersion": "3.50.2",
+  "flutterRevision": "7ba05ddf9b7af365a5d690bd7c42718d74a17a75",
+  "dartVersion": "3.14.2",
+  "channel": "stable",
+  "platform": "linux",
+  "architecture": "x64",
+  "metadataCheckedAtUtc": "2026-12-05",
+  "archive": "flutter_linux_3.50.2-stable.tar.xz",
+  "archiveSha256": "7a625ddf6a3370342e36e9a8b81092150f02455457ba81a17286e1ad0fd71462",
+  "archiveSource": "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.2-stable.tar.xz",
+  "provisioningStatus": "installed_sha256_verified",
+  "officialSources": [
+    "https://docs.flutter.dev/install/archive",
+    "https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json",
+    "https://github.com/flutter/flutter/tree/7ba05ddf9b7af365a5d690bd7c42718d74a17a75",
+    "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.2-stable.tar.xz"
+  ],
+  "installationPath": "/workspace/flutter-sdk-3.50.2",
+  "versionOutput": "Flutter 3.50.2 stable; revision 7ba05ddf9b; Dart 3.14.2",
+  "blocker": null
+}
