@@ -1,0 +1,86 @@
+name: Repository cleanup - archive old branches
+on:
+  workflow_dispatch:
+    inputs:
+      authorization:
+        description: 'Archive unmerged tips and delete all unchanged non-main branches'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: dashboard-single-main-cleanup
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    if: ${{ inputs.authorization && github.actor == 'abedkilany' && github.repository == 'abedkilany/Dashboard' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Archive and remove unchanged non-main branches
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/branch-cleanup"
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor e652fd8e727086133c84813bf1d3c560d0852d9d "$GITHUB_SHA"
+          git ls-remote --heads origin | LC_ALL=C sort > "$out/before.tsv"
+          test "$(awk '$2=="refs/heads/main" {print $1}' "$out/before.tsv")" = "$GITHUB_SHA"
+          git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+          : > "$out/archive.tsv"
+          declare -a tags=() leases=() deletes=()
+          while IFS=$'\t' read -r sha ref; do
+            [[ "$ref" == refs/heads/* ]] || exit 1
+            [[ "$ref" != refs/heads/main ]] || continue
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+            branch="${ref#refs/heads/}"
+            test "$(git rev-parse "refs/remotes/origin/$branch")" = "$sha"
+            if git merge-base --is-ancestor "$sha" "$GITHUB_SHA"; then
+              printf '%s\t%s\t%s\n' "$sha" "$ref" 'reachable-from-main' >> "$out/archive.tsv"
+            else
+              rc=$?
+              [[ "$rc" -eq 1 ]] || exit "$rc"
+              tag="refs/tags/archive/dashboard-$GITHUB_RUN_ID/$branch"
+              git check-ref-format "$tag"
+              tags+=("$sha:$tag")
+              printf '%s\t%s\t%s\n' "$sha" "$ref" "$tag" >> "$out/archive.tsv"
+            fi
+            leases+=("--force-with-lease=$ref:$sha")
+            deletes+=(":$ref")
+          done < "$out/before.tsv"
+          if (( ${#tags[@]} > 0 )); then
+            git push --atomic origin "${tags[@]}"
+            git ls-remote --tags --refs origin > "$out/tags.tsv"
+            while IFS=$'\t' read -r sha ref archive; do
+              [[ "$archive" == reachable-from-main ]] && continue
+              grep -Fx "$(printf '%s\t%s' "$sha" "$archive")" "$out/tags.tsv" >/dev/null
+            done < "$out/archive.tsv"
+          fi
+          git ls-remote --heads origin | LC_ALL=C sort > "$out/pre-delete.tsv"
+          cmp "$out/before.tsv" "$out/pre-delete.tsv"
+          if (( ${#deletes[@]} > 0 )); then
+            git push --atomic "${leases[@]}" origin "${deletes[@]}"
+          fi
+          git ls-remote --heads origin | LC_ALL=C sort > "$out/after.tsv"
+          test "$(wc -l < "$out/after.tsv")" -eq 1
+          test "$(awk '$2=="refs/heads/main" {print $1}' "$out/after.tsv")" = "$GITHUB_SHA"
+          {
+            echo '## Single-main cleanup complete'
+            echo "Removed branches: ${#deletes[@]}"
+            echo "Archived non-ancestor tips: ${#tags[@]}"
+            echo "Remaining branch: main"
+            echo "Main SHA: $GITHUB_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: branch-cleanup-evidence
+          path: ${{ runner.temp }}/branch-cleanup/
+          if-no-files-found: warn
+          retention-days: 30

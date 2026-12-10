@@ -1,4 +1,7 @@
 # Owner operating rules (2026-12-04)
+
+## Current repository policy (owner decision 2026-12-10)
+`main` is the sole permanent source of truth. See `docs/management/SINGLE-MAIN-POLICY.md`. This supersedes historical phase integration and automatic reporting-branch instructions; temporary task branches require owner authorization and must be cleaned up after reconciliation. Existing test/build authorization and acceptance gates are unchanged.
 Status: binding owner directives. Supersedes any conflicting historical instruction. No implementation or test execution is authorized by this document alone.
 
 ## 1. English-first localization

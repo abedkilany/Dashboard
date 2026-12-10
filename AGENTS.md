@@ -1,5 +1,8 @@
 # Codex development instructions
 
+## Current repository policy (owner decision 2026-12-10)
+`main` is the sole permanent source of truth. See `docs/management/SINGLE-MAIN-POLICY.md`. This supersedes historical phase integration and automatic reporting-branch instructions; temporary task branches require owner authorization and must be cleaned up after reconciliation. Existing test/build authorization and acceptance gates are unchanged.
+
 Read docs/OPERATING-RULES.md (binding owner directives), docs/CONSTITUTION.md and docs/PHASE-01.md before working. GitHub is source of truth. Codex Manager coordinates three actual workers on small independent tasks within authorized phase scope, reviews deliveries and reports each on GitHub. Use task branches/PRs and phase integration branch; never push implementation directly to main or self-approve acceptance. Continue safe independent work when individual tasks are blocked; use GitHub decision requests only for genuine blockers. Follow the current lead-authorized mission (W01: issue #11) and immediately reassign workers to the next ready task after each reviewed delivery. Do not stop or request lead approval between routine tasks within that mission. Stop only at the mission delivery gate, all-work blocker or checkpointed platform handoff. Report actual worker availability; do not simulate workers.
 
 English-only initial UI, localization-ready from first code: generated ARB resources, stable message IDs, RTL/LTR and locale formatting. No hardcoded user-facing strings.
