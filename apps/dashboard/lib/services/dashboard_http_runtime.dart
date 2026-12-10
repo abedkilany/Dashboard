@@ -193,7 +193,7 @@ class IoDashboardV1Transport implements DashboardV1Transport {
       bytes: bytes,
       headers: {
         HttpHeaders.contentTypeHeader: response.headers.contentType?.mimeType ?? '',
-        HttpHeaders.contentDisposition: response.headers.value(HttpHeaders.contentDispositionHeader) ?? '',
+        'content-disposition': response.headers.value('content-disposition') ?? '',
       },
     );
   }

@@ -742,6 +742,11 @@ void main() {
   testWidgets('missing app configuration renders unavailable without sample data', (tester) async {
     await tester.pumpWidget(const DashboardApp());
     await tester.pumpAndSettle();
+    expect(find.text('Connect to your dashboard service'), findsOneWidget);
+    expect(find.text('Sign in'), findsNothing);
+    expect(find.textContaining('dataset.sample'), findsNothing);
+    await tester.tap(find.text('Open dashboard'));
+    await tester.pumpAndSettle();
     expect(find.text('Dashboard is unavailable right now.'), findsOneWidget);
     expect(find.textContaining('dataset.sample'), findsNothing);
   });

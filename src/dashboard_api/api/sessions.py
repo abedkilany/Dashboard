@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from dashboard_api.security.session_tokens import (
@@ -57,8 +57,8 @@ async def sign_in(payload: SessionSignInRequest, request: Request) -> SessionRes
     return SessionResponse(expires_at=session.expires_at)
 
 
-@router.delete("/current", status_code=status.HTTP_204_NO_CONTENT)
-async def sign_out(request: Request) -> None:
+@router.delete("/current", status_code=status.HTTP_204_NO_CONTENT, response_class=Response, response_model=None)
+async def sign_out(request: Request) -> Response:
     """Revoke the caller's current bearer token and write a safe audit record."""
     session = getattr(request.state, "authenticated_session", None)
     store = getattr(request.app.state, "session_store", None)
@@ -74,3 +74,4 @@ async def sign_out(request: Request) -> None:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE) from None
     if not revoked:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

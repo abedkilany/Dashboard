@@ -18,7 +18,11 @@ void main() {
 
     final fields = tester.widgetList<TextFormField>(find.byType(TextFormField)).toList();
     expect(fields, hasLength(2));
-    expect(fields.last.obscureText, isTrue);
+    final tokenEditor = find.descendant(
+      of: find.byType(TextFormField).last,
+      matching: find.byType(EditableText),
+    );
+    expect(tester.widget<EditableText>(tokenEditor).obscureText, isTrue);
     await tester.enterText(find.byType(TextFormField).first, 'https://pilot.example.test');
     await tester.enterText(find.byType(TextFormField).last, 'short-lived-pilot-token');
     await tester.tap(find.text('Sign in'));
@@ -26,6 +30,7 @@ void main() {
 
     expect(receivedOrigin, 'https://pilot.example.test');
     expect(receivedToken, 'short-lived-pilot-token');
+    expect(tester.widget<EditableText>(tokenEditor).controller.text, isEmpty);
     expect(find.text('short-lived-pilot-token'), findsNothing);
   });
 }

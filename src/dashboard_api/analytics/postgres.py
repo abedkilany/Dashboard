@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from dataclasses import dataclass
 from decimal import Decimal
 from datetime import date
-from typing import Any, Callable
+from typing import Any, Callable, Protocol
 
 from sqlalchemy import text
 from sqlalchemy.engine import make_url

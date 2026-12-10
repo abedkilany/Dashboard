@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dashboard/services/dashboard_management_gateway.dart';
 import 'package:dashboard/services/dashboard_v1_gateway.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,7 +50,7 @@ class _Transport implements DashboardV1Transport {
     required Map<String, Object?> body,
     Map<String, String> queryParameters = const {},
   }) async =>
-      const DashboardBinaryResponse(statusCode: 200, bytes: []);
+      DashboardBinaryResponse(statusCode: 200, bytes: Uint8List(0));
 }
 
 void main() {

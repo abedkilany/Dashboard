@@ -1,3 +1,4 @@
+import 'package:dashboard/l10n/generated/app_localizations.dart';
 import 'package:dashboard/screens/dashboard_management_page.dart';
 import 'package:dashboard/services/dashboard_management_gateway.dart';
 import 'package:flutter/material.dart';
@@ -75,9 +76,12 @@ class _NoopGateway implements DashboardManagementGateway {
 void main() {
   testWidgets('source setup defaults to the synthetic PostgreSQL fixture ID', (tester) async {
     await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: DashboardManagementPage(gateway: _NoopGateway()),
     ));
 
+    await tester.pumpAndSettle();
     final sourceIdField = tester.widgetList<TextField>(find.byType(TextField)).first;
     expect(sourceIdField.controller?.text, 'synthetic-postgres');
   });
