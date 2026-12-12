@@ -42,7 +42,7 @@ class FlutterSecureCredentialVault implements CredentialVault {
     required String profileId,
     required String password,
   }) async {
-    if (password.isEmpty) throw ArgumentError.value(password, 'password');
+    if (password.isEmpty) throw ArgumentError('Password must not be empty.');
     await _storage.write(key: _keyFor(profileId), value: password);
   }
 

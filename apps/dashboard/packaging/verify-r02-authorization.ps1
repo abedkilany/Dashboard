@@ -1,7 +1,7 @@
 param(
   [Parameter(Mandatory = $true)][string]$AuthorizationCommentUrl,
   [Parameter(Mandatory = $true)][string]$TargetSha,
-  [Parameter(Mandatory = $true)][ValidateSet('Windows', 'Android')][string]$Platform
+  [Parameter(Mandatory = $true)][ValidateSet('Windows', 'Android', 'Dependencies')][string]$Platform
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,7 +29,11 @@ if ($comment.issue_url -cnotmatch '/issues/145$') {
 }
 
 $escapedSha = [regex]::Escape($TargetSha.ToLowerInvariant())
-$expectedLine = "(?im)^\s*AUTHORIZE R02 $Platform package build and validation at $escapedSha\s*$"
+$expectedLine = if ($Platform -eq 'Dependencies') {
+  "(?im)^\s*AUTHORIZE R02 dependency resolution only at $escapedSha\s*$"
+} else {
+  "(?im)^\s*AUTHORIZE R02 $Platform package build and validation at $escapedSha\s*$"
+}
 if ($comment.body -notmatch $expectedLine) {
   throw "The owner comment must authorize R02 $Platform package build and validation for this exact SHA."
 }

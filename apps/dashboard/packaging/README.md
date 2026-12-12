@@ -27,6 +27,8 @@ does not match a recognized template expression. The app storage path uses
 `path_provider` 2.1.5 plugin and all transitive/native licenses must be included
 in the dependency review.
 
+A separate manual Windows-only dependency resolution workflow (r02-resolve-dependencies.yml) produces a candidate lock and dependency graph without building or testing. It requires an owner-authored Issue #145 line `AUTHORIZE R02 dependency resolution only at <full SHA>`. Review the artifact and licenses, then commit the lock before package builds. The dependency workflow must first be registered on the default branch under the owner's merge policy; no dispatch is implied.
+
 The manual workflows must be merged into the default branch before GitHub
 offers them for dispatch. They were not dispatched as part of this mission.
 Both workflows currently stop at `flutter pub get --enforce-lockfile` because

@@ -91,6 +91,14 @@ void main() {
       expect(await vault.readPassword(profileId: profile.id),
           'synthetic-test-password');
 
+      // A saved password must not be reused against a different endpoint.
+      await tester.enterText(textFields.at(1), 'different.example.test');
+      await tester.ensureVisible(find.text('Test and save connection'));
+      await tester.tap(find.text('Test and save connection'));
+      await tester.pumpAndSettle();
+      expect((await database.loadSqlServerProfiles()).single.host, 'sql.example.test');
+      expect(await vault.readPassword(profileId: profile.id), 'synthetic-test-password');
+      await tester.enterText(textFields.at(1), 'sql.example.test');
       rejectConnection = true;
       await tester.tap(find.text('Test and save connection'));
       await tester.pumpAndSettle();

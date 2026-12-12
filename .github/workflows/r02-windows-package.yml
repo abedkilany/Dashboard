@@ -104,6 +104,12 @@ jobs:
           } | Where-Object { Test-Path $_ -PathType Container } | Select-Object -First 1
           if (-not $crt) { throw 'App-local Visual C++ runtime files were not found' }
           Copy-Item (Join-Path $crt '*') $env:WINDOWS_RELEASE -Recurse -Force
+          foreach ($dll in @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'flutter_secure_storage_windows_plugin.dll')) {
+            if (-not (Test-Path (Join-Path $env:WINDOWS_RELEASE $dll) -PathType Leaf)) { throw "Missing app-local runtime/plugin: $dll" }
+          }
+          Get-ChildItem $env:WINDOWS_RELEASE -Recurse -File | ForEach-Object {
+            "$($_.FullName.Substring($env:WINDOWS_RELEASE.Length + 1)) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash)"
+          } | Add-Content $env:GITHUB_STEP_SUMMARY
 
       - name: Build one per-user MSI
         run: |

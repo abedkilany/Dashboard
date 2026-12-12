@@ -117,7 +117,7 @@ class SqlServerConnector {
           'FROM INFORMATION_SCHEMA.TABLES '
           'WHERE TABLE_TYPE = @tableType '
           'ORDER BY TABLE_SCHEMA, TABLE_NAME',
-          const <String, Object?>{
+          parameters: const <String, Object?>{
             'tableType': 'BASE TABLE',
             'rowLimit': maximumTableResults,
           },
@@ -144,7 +144,7 @@ class SqlServerConnector {
           'FROM INFORMATION_SCHEMA.COLUMNS '
           'WHERE TABLE_SCHEMA = @schema AND TABLE_NAME = @table '
           'ORDER BY ORDINAL_POSITION',
-          <String, Object?>{
+          parameters: <String, Object?>{
             'schema': table.schema,
             'table': table.name,
             'rowLimit': maximumColumnResults,

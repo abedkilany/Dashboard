@@ -104,7 +104,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not (Test-Path android)) {
-            flutter create --platforms=android --project-name dashboard .
+            flutter create --no-pub --platforms=android --project-name dashboard .
             if ($LASTEXITCODE -ne 0) { throw 'Android platform scaffold generation failed' }
           }
 
@@ -147,11 +147,20 @@ jobs:
           $namespace.AddNamespace('android', 'http://schemas.android.com/apk/res/android')
           $application = $manifest.SelectSingleNode('/manifest/application')
           if (-not $application) { throw 'Android application manifest element is missing' }
-          $application.SetAttribute('allowBackup', 'http://schemas.android.com/apk/res/android', 'false')
+          $androidNs = 'http://schemas.android.com/apk/res/android'
+          $application.SetAttribute('allowBackup', $androidNs, 'false')
+          if (-not $manifest.SelectSingleNode('/manifest/uses-permission[@android:name="android.permission.INTERNET"]', $namespace)) {
+            $permission = $manifest.CreateElement('uses-permission')
+            $permission.SetAttribute('name', $androidNs, 'android.permission.INTERNET')
+            [void]$manifest.DocumentElement.InsertBefore($permission, $application)
+          }
           $manifest.Save($manifestPath)
           [xml]$check = Get-Content $manifestPath -Raw
           $checkApplication = $check.SelectSingleNode('/manifest/application')
-          if ($checkApplication.GetAttribute('allowBackup', 'http://schemas.android.com/apk/res/android') -ne 'false') { throw 'Android backup exclusion did not persist' }
+          if ($checkApplication.GetAttribute('allowBackup', $androidNs) -ne 'false') { throw 'Android backup exclusion did not persist' }
+          $checkNs = New-Object System.Xml.XmlNamespaceManager($check.NameTable)
+          $checkNs.AddNamespace('android', $androidNs)
+          if (-not $check.SelectSingleNode('/manifest/uses-permission[@android:name="android.permission.INTERNET"]', $checkNs)) { throw 'Android internet permission did not persist' }
 
       - name: Restore locked app dependencies
         working-directory: apps/dashboard
@@ -168,6 +177,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Android release APK build failed' }
           $apk = Join-Path (Get-Location) 'build/app/outputs/flutter-apk/app-release.apk'
           if (-not (Test-Path $apk -PathType Leaf)) { throw 'Universal APK output is missing' }
+          $aapt = Join-Path $env:ANDROID_SDK_ROOT 'build-tools/35.0.0/aapt.exe'
+          $permissions = & $aapt dump permissions $apk
+          if ($LASTEXITCODE -ne 0 -or ($permissions -join "`n") -notmatch 'android\.permission\.INTERNET') { throw 'Release APK lacks Internet permission' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($apk)
+          try {
+            $entries = @($archive.Entries | ForEach-Object FullName)
+            foreach ($abi in @('armeabi-v7a', 'arm64-v8a', 'x86_64')) {
+              if ($entries -notcontains "lib/$abi/libflutter.so" -or $entries -notcontains "lib/$abi/libapp.so") { throw "Missing APK runtime payload for $abi" }
+            }
+            $entries | Where-Object { $_ -like 'lib/*' } | Add-Content $env:GITHUB_STEP_SUMMARY
+          } finally { $archive.Dispose() }
           $zip = Join-Path $env:RUNNER_TEMP 'Dashboard-Prototype-universal.apk'
           Copy-Item $apk $zip
           Get-FileHash $zip -Algorithm SHA256 | Format-List | Out-String | Add-Content $env:GITHUB_STEP_SUMMARY

@@ -114,8 +114,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
   }
 
   Future<void> _testAndSave() async {
-    final strings = AppLocalizations.of(context);
-    if (!_formKey.currentState!.validate()) return;
+    if (_busy || !_formKey.currentState!.validate()) return;
     final profile = SqlServerConnectionProfile(
       id: _selectedProfileId ?? _newProfileId(),
       name: _nameController.text.trim(),
@@ -130,14 +129,28 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       return;
     }
 
+    final newPassword = _passwordController.text;
+    // A stored credential must never be silently sent to a changed endpoint.
+    final original = _profiles.where((item) => item.id == profile.id).firstOrNull;
+    if (newPassword.isEmpty && (original == null ||
+        original.host != profile.host || original.port != profile.port ||
+        original.database != profile.database || original.username != profile.username)) {
+      setState(() => _selectedStatus = 'passwordNeeded');
+      return;
+    }
     setState(() {
       _busy = true;
       _selectedStatus = null;
+      _activeProfile = null;
+      _tables = const [];
+      _columns = const [];
+      _selectedTable = null;
+      _selectedColumns.clear();
       _previewRows = const [];
     });
-    final newPassword = _passwordController.text;
     String? previousPassword;
     var changedPassword = false;
+    var profileCommitted = false;
     try {
       if (newPassword.isNotEmpty) {
         previousPassword = await widget.credentialVault.readPassword(
@@ -151,6 +164,8 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       }
       await widget.connector.testConnection(profile);
       await widget.database.saveSqlServerProfile(profile);
+      profileCommitted = true;
+      if (!mounted) return;
       _passwordController.clear();
       await _loadProfiles();
       if (!mounted) return;
@@ -161,7 +176,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       });
       await _discoverTables(profile);
     } catch (error) {
-      if (changedPassword) {
+      if (changedPassword && !profileCommitted) {
         try {
           if (previousPassword == null) {
             await widget.credentialVault.deletePassword(profileId: profile.id);
@@ -187,7 +202,28 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
     }
   }
 
+  Future<void> _runDiscovery(Future<void> Function() operation) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _selectedStatus = null;
+      _previewRows = const [];
+    });
+    try {
+      await operation();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _discoverTables(SqlServerConnectionProfile profile) async {
+    setState(() {
+      _tables = const [];
+      _selectedTable = null;
+      _columns = const [];
+      _selectedColumns.clear();
+      _previewRows = const [];
+    });
     try {
       final tables = await widget.connector.discoverTables(profile);
       if (!mounted) return;
@@ -209,6 +245,13 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
     SqlServerConnectionProfile profile,
     SqlServerTableReference table,
   ) async {
+    if (!mounted) return;
+    setState(() {
+      _selectedTable = table;
+      _columns = const [];
+      _selectedColumns.clear();
+      _previewRows = const [];
+    });
     try {
       final columns = await widget.connector.discoverColumns(profile, table);
       if (!mounted) return;
@@ -232,6 +275,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
     setState(() {
       _busy = true;
       _selectedStatus = null;
+      _previewRows = const [];
     });
     try {
       final rows = await widget.connector.readPreview(
@@ -300,6 +344,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
                 const SizedBox(height: 16),
                 if (_profiles.isNotEmpty) ...[
                   DropdownButtonFormField<String>(
+                    key: ValueKey(_selectedProfileId),
                     initialValue: _selectedProfileId,
                     decoration: InputDecoration(
                       labelText: strings.sqlServerSavedProfiles,
@@ -400,7 +445,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: OutlinedButton.icon(
-                      onPressed: _busy ? null : () => _discoverTables(activeProfile),
+                      onPressed: _busy ? null : () => _runDiscovery(() => _discoverTables(activeProfile)),
                       icon: const Icon(Icons.manage_search_outlined),
                       label: Text(strings.sqlServerDiscoverTables),
                     ),
@@ -413,6 +458,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
                   else ...[
                     const SizedBox(height: 12),
                     DropdownButtonFormField<SqlServerTableReference>(
+                      key: ValueKey(_selectedTable),
                       initialValue: _selectedTable,
                       decoration: InputDecoration(
                         labelText: strings.sqlServerSelectTable,
@@ -428,7 +474,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
                           ? null
                           : (table) {
                               if (table != null) {
-                                _discoverColumns(activeProfile, table);
+                                _runDiscovery(() => _discoverColumns(activeProfile, table));
                               }
                             },
                     ),
@@ -501,11 +547,13 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         padding: const EdgeInsets.only(bottom: 12),
         child: TextFormField(
           controller: controller,
+          enabled: !_busy,
           textDirection: textDirection,
           keyboardType: keyboardType,
           obscureText: obscureText,
           autocorrect: false,
           enableSuggestions: false,
+          enableIMEPersonalizedLearning: !obscureText,
           maxLength: obscureText ? 512 : 253,
           decoration: InputDecoration(labelText: label),
           validator: validator ??
