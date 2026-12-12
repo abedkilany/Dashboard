@@ -31,10 +31,7 @@ A separate manual Windows-only dependency resolution workflow (r02-resolve-depen
 
 The manual workflows must be merged into the default branch before GitHub
 offers them for dispatch. They were not dispatched as part of this mission.
-Both workflows currently stop at `flutter pub get --enforce-lockfile` because
-the new direct dependencies are not yet captured in `pubspec.lock`. Resolve
-and commit the lock on an authorized Windows/Android-compatible toolchain
-before dispatch; R02 did not provision an SDK or run package resolution.
+Run 48958872624 generated the R02 lock successfully. The verified LF-normalized lock is committed (87 entries; SHA-256 b29bfa836b0e09caf9f8b71a7c52b4a712edc96c9318f944c3b6af5514965d63). The registered, main-only prototype workflows remain manual and exact-SHA authorized. Collect and review original license evidence before prototype package distribution; no build or test was run.
 
 The exact Flutter inputs are `3.50.2` / revision
 `7ba05ddf9b7af365a5d690bd7c42718d74a17a75`, from the official Windows archive

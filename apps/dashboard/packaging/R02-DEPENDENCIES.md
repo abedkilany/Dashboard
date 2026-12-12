@@ -1,11 +1,6 @@
 # R02 prototype dependency evidence
 
-Reviewed against the pinned R02 branch before dependency resolution. The exact
-direct pins below are in `apps/dashboard/pubspec.yaml`; they are **not yet in
-`pubspec.lock`**. No package resolution, tests, build, or Actions run was
-performed for this inventory. Archive digests are SHA-256 values published by
-pub.dev and independently recomputed for the downloaded archives where noted.
-This is source review, not target-runtime compatibility certification.
+Direct-package source evidence below was reviewed before dependency resolution. Run [48958872624](https://github.com/abedkilany/Dashboard/actions/runs/48958872624) successfully generated the full lock; artifact 16609229381 SHA-256 `4811def9e6c2adc89188b2abf5826c090b7e8171c8b6dcf5a5086232bd64e78e`. The committed lock is byte-identical after CRLF to LF normalization (SHA-256 `b29bfa836b0e09caf9f8b71a7c52b4a712edc96c9318f944c3b6af5514965d63`, Git blob `68437208d844daa6a6744b573cd66caac0934c89`). 87 entries: 82 hosted and five SDK; 42 retained from prior lock and 45 added. Path is now direct. Full original-text review is pending; no production approval or target-runtime certification.
 
 ## Windows and Android dependency matrix
 
@@ -20,20 +15,14 @@ This is source review, not target-runtime compatibility certification.
 
 ## Transitive/native inventory status
 
-- `sqflite_common_ffi` declares `sqlite3 >=3.1.2 <5.0.0`; the source README says version 3 bundles SQLite through native build hooks. Pub.dev currently lists `sqlite3` 3.1.2 (archive SHA-256 `1d2d2afee96acccabf315e169a4d28019fa21d5217ee014840058a7fbc2008c6`), with Windows and Android platform metadata and SDK `>=3.9.999`. That is a candidate source record, **not the resolved application version**, because the R02 lockfile has not been generated.
-- `mssql_driver_with_native_tls` has compatible dependencies in its published manifest, but its complete resolved Dart/native dependency closure is not known until the app lockfile is generated. The driver archive itself is MIT and explicitly lists OpenSSL's Apache-2.0 notice. Recheck all assets/native notices included in the final installer.
-- `flutter_secure_storage` uses platform subpackages, including `flutter_secure_storage_windows`; the exact resolved versions and all platform-interface/transitive notices are not locked yet.
-- Existing manifest dependencies include `file_selector: 1.1.0` and `intl: any`; the latter is not an exact direct version in the manifest. Reconcile the full direct/transitive dependency closure and all redistribution notices after package resolution.
-- Windows release builds need the normal Flutter/Visual C++ build toolchain on the Windows runner. Android release packaging needs the Android SDK/NDK tooling on the runner. These are build-time tools, not customer runtime prerequisites. R02's manual workflows target Windows runners only; no workflow was run.
+- Resolved `sqlite3` is 3.9.3, not the earlier 3.1.2 candidate. The exact locked source and bundled native SQLite notices must be reviewed.
+- The documented direct package license types (MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0 for OpenSSL) do not identify a paid runtime license. This is not a conclusion about all 87 entries or commercial redistribution.
+- Existing R21 evidence covers the previous 42 entries; the new 45 require exact original notices. Platform-specific engine, native binary, CRT, Android SDK/Gradle dependency and final payload licensing still need review. Development tooling is not installed on customer devices.
+- Lock pinning is complete. License evidence collection uses the established R21 archive collector with the pinned Windows SDK, only after owner authorization; it does not build or test. Inspect its original notices and resolve any restrictive or missing terms before prototype distribution.
 
 ## Compatibility and release gate
 
-This evidence supports a plausible build configuration for Windows x64 and
-Android armv7/arm64/x86_64. It does not establish that the application builds,
-that TLS/auth/query behavior works against customer SQL Server versions, or
-that the packages install cleanly on supported devices. Those claims remain
-unverified until owner-authorized exact-SHA package workflows and clean-device
-checks. Before distribution: resolve and commit the app lockfile, generate a
+Build, TLS/auth/query behavior, clean-device installation and native payload closure are NOT_RUN / unverified. Before distribution: generate a
 complete SBOM, retain all applicable licenses/notices, configure Android
 backup exclusion, document the supported OS/ABI matrix, and review release
 signing and installer payloads.
