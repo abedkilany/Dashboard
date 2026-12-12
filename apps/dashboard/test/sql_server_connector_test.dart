@@ -1,0 +1,274 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import '../lib/services/credential_vault.dart';
+import '../lib/services/sql_server_connection_profile.dart';
+import '../lib/services/sql_server_connector.dart';
+
+void main() {
+  group('SQL Server connection profiles', () {
+    test('rejects invalid identifiers, host, port, and empty credentials fields',
+        () {
+      expect(
+        _profile(id: 'profile with spaces').validationErrorCode(),
+        'profileIdInvalid',
+      );
+      expect(_profile(host: 'tcp://server').validationErrorCode(), 'hostInvalid');
+      expect(_profile(port: 65536).validationErrorCode(), 'portInvalid');
+      expect(_profile(database: '').validationErrorCode(), 'databaseInvalid');
+      expect(_profile(username: '').validationErrorCode(), 'usernameInvalid');
+      expect(_profile().validationErrorCode(), isNull);
+    });
+  });
+
+  group('credential vault key isolation', () {
+    test('stores and deletes each profile password under a separate key', () async {
+      final backingStore = _FakeSecureKeyValueStore();
+      final vault = FlutterSecureCredentialVault(storage: backingStore);
+
+      await vault.savePassword(profileId: 'profile-a', password: 'secret-a');
+      await vault.savePassword(profileId: 'profile-b', password: 'secret-b');
+
+      expect(backingStore.values, hasLength(2));
+      expect(await vault.readPassword(profileId: 'profile-a'), 'secret-a');
+      expect(await vault.readPassword(profileId: 'profile-b'), 'secret-b');
+
+      await vault.deletePassword(profileId: 'profile-a');
+      expect(await vault.readPassword(profileId: 'profile-a'), isNull);
+      expect(await vault.readPassword(profileId: 'profile-b'), 'secret-b');
+      expect(backingStore.values.keys.toSet(), {
+        'dashboard.sqlserver.password.profile-b',
+      });
+    });
+
+    test('rejects malformed profile ids before touching secure storage', () async {
+      final backingStore = _FakeSecureKeyValueStore();
+      final vault = FlutterSecureCredentialVault(storage: backingStore);
+
+      await expectLater(
+        vault.savePassword(profileId: '../other', password: 'secret'),
+        throwsArgumentError,
+      );
+      expect(backingStore.values, isEmpty);
+    });
+  });
+
+  group('SQL Server connector query boundary', () {
+    test('uses TLS validation and emits only bounded SELECT statements',
+        () async {
+      final session = _FakeSqlServerSession();
+      SqlServerConnectionPolicy? openedPolicy;
+      final connector = SqlServerConnector(
+        credentialVault: _FakeCredentialVault({'profile-1': 'secret'}),
+        sessionFactory: ({
+          required profile,
+          required password,
+          required policy,
+          required connectionTimeout,
+          required queryTimeout,
+        }) async {
+          expect(password, 'secret');
+          openedPolicy = policy;
+          return session;
+        },
+      );
+      final profile = _profile();
+
+      await connector.testConnection(profile);
+      final tables = await connector.discoverTables(profile);
+      final columns = await connector.discoverColumns(profile, tables.single);
+      final preview = await connector.readPreview(
+        profile,
+        table: tables.single,
+        columns: [columns.single.name],
+        rowLimit: 10,
+      );
+
+      expect(preview, [<String, Object?>{'amount': 42}]);
+      expect(openedPolicy?.encrypt, isTrue);
+      expect(openedPolicy?.trustServerCertificate, isFalse);
+      expect(openedPolicy?.readOnlyIntent, isTrue);
+      expect(session.calls, hasLength(4));
+      expect(
+        session.calls.every((call) => call.sql.startsWith('SELECT')),
+        isTrue,
+      );
+      expect(
+        session.calls.map((call) => call.sql),
+        everyElement(isNot(contains(' INSERT '))),
+      );
+      expect(session.calls.last.parameters['rowLimit'], 10);
+      expect(session.closed, isTrue);
+    });
+
+    test('escapes SQL Server identifiers and bounds preview rows', () async {
+      final session = _FakeSqlServerSession();
+      final connector = _connector(session);
+      const unsafeTable = SqlServerTableReference(
+        schema: 'dbo]; DROP TABLE Customers;--',
+        name: 'Orders',
+      );
+
+      await connector.readPreview(
+        _profile(),
+        table: unsafeTable,
+        columns: const ['Amount]; DELETE FROM Orders;--'],
+        rowLimit: SqlServerConnector.maximumPreviewRows,
+      );
+
+      final statement = session.calls.single.sql;
+      expect(statement, startsWith('SELECT TOP (@rowLimit) '));
+      expect(
+        statement,
+        equals(
+          'SELECT TOP (@rowLimit) [Amount]]; DELETE FROM Orders;--] '
+          'FROM [dbo]]; DROP TABLE Customers;--].[Orders]',
+        ),
+      );
+      expect(session.calls.single.parameters['rowLimit'],
+          SqlServerConnector.maximumPreviewRows);
+    });
+
+    test('rejects a preview row limit above the connector cap', () async {
+      final session = _FakeSqlServerSession();
+      final connector = _connector(session);
+
+      expect(
+        () => connector.readPreview(
+          _profile(),
+          table: const SqlServerTableReference(schema: 'dbo', name: 'Orders'),
+          columns: const ['Amount'],
+          rowLimit: SqlServerConnector.maximumPreviewRows + 1,
+        ),
+        throwsA(isA<SqlServerConnectorException>().having(
+          (error) => error.code,
+          'code',
+          'rowLimitInvalid',
+        )),
+      );
+      expect(session.calls, isEmpty);
+    });
+
+    test('caps metadata discovery parameters', () async {
+      final session = _FakeSqlServerSession();
+      final connector = _connector(session);
+
+      await connector.discoverTables(_profile());
+      await connector.discoverColumns(
+        _profile(),
+        const SqlServerTableReference(schema: 'dbo', name: 'Orders'),
+      );
+
+      expect(
+        session.calls[0].parameters['rowLimit'],
+        SqlServerConnector.maximumTableResults,
+      );
+      expect(
+        session.calls[1].parameters['rowLimit'],
+        SqlServerConnector.maximumColumnResults,
+      );
+    });
+  });
+}
+
+SqlServerConnectionProfile _profile({
+  String id = 'profile-1',
+  String host = 'sql.example.test',
+  int port = 1433,
+  String database = 'reporting',
+  String username = 'dashboard_reader',
+}) =>
+    SqlServerConnectionProfile(
+      id: id,
+      name: 'Reporting',
+      host: host,
+      port: port,
+      database: database,
+      username: username,
+    );
+
+SqlServerConnector _connector(_FakeSqlServerSession session) => SqlServerConnector(
+      credentialVault: _FakeCredentialVault({'profile-1': 'secret'}),
+      sessionFactory: ({
+        required profile,
+        required password,
+        required policy,
+        required connectionTimeout,
+        required queryTimeout,
+      }) async => session,
+    );
+
+class _FakeCredentialVault implements CredentialVault {
+  _FakeCredentialVault(this.passwords);
+
+  final Map<String, String> passwords;
+
+  @override
+  Future<void> deletePassword({required String profileId}) async {
+    passwords.remove(profileId);
+  }
+
+  @override
+  Future<String?> readPassword({required String profileId}) async =>
+      passwords[profileId];
+
+  @override
+  Future<void> savePassword({
+    required String profileId,
+    required String password,
+  }) async {
+    passwords[profileId] = password;
+  }
+}
+
+class _FakeSecureKeyValueStore implements SecureKeyValueStore {
+  final Map<String, String> values = {};
+
+  @override
+  Future<void> delete({required String key}) async {
+    values.remove(key);
+  }
+
+  @override
+  Future<String?> read({required String key}) async => values[key];
+
+  @override
+  Future<void> write({required String key, required String value}) async {
+    values[key] = value;
+  }
+}
+
+class _FakeQueryCall {
+  const _FakeQueryCall(this.sql, this.parameters);
+
+  final String sql;
+  final Map<String, Object?> parameters;
+}
+
+class _FakeSqlServerSession implements SqlServerSession {
+  final List<_FakeQueryCall> calls = [];
+  bool closed = false;
+
+  @override
+  Future<void> close() async {
+    closed = true;
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> query(
+    String sql, {
+    required Map<String, Object?> parameters,
+    required Duration timeout,
+  }) async {
+    calls.add(_FakeQueryCall(sql, Map.of(parameters)));
+    if (sql.contains('dashboard_connection_ok')) {
+      return [<String, Object?>{'dashboard_connection_ok': 1}];
+    }
+    if (sql.contains('INFORMATION_SCHEMA.TABLES')) {
+      return [<String, Object?>{'TABLE_SCHEMA': 'dbo', 'TABLE_NAME': 'Orders'}];
+    }
+    if (sql.contains('INFORMATION_SCHEMA.COLUMNS')) {
+      return [<String, Object?>{'COLUMN_NAME': 'amount', 'ORDINAL_POSITION': 1}];
+    }
+    return [<String, Object?>{'amount': 42}];
+  }
+}

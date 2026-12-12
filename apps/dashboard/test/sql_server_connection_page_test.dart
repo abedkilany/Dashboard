@@ -1,0 +1,176 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import '../lib/l10n/generated/app_localizations.dart';
+import '../lib/screens/sql_server_connection_page.dart';
+import '../lib/services/credential_vault.dart';
+import '../lib/services/local_dashboard_database.dart';
+import '../lib/services/sql_server_connection_profile.dart';
+import '../lib/services/sql_server_connector.dart';
+
+void main() {
+  setUpAll(sqfliteFfiInit);
+
+  testWidgets(
+    'obscures password, persists non-secret profile, and sanitizes TLS failure',
+    (tester) async {
+      final vault = _MemoryCredentialVault();
+      var rejectConnection = false;
+
+      Future<SqlServerSession> openSession({
+        required SqlServerConnectionProfile profile,
+        required String password,
+        required SqlServerConnectionPolicy policy,
+        required Duration connectionTimeout,
+        required Duration queryTimeout,
+      }) async {
+        if (rejectConnection) {
+          throw Exception('TLS_RAW_SECRET_SENTINEL');
+        }
+        expect(policy.encrypt, isTrue);
+        expect(policy.trustServerCertificate, isFalse);
+        return _FakeSqlServerSession();
+      }
+
+      final directory = await Directory.systemTemp.createTemp(
+        'dashboard_connection_widget_',
+      );
+      final databasePath = p.join(directory.path, 'workspace.sqlite3');
+      final database = await LocalDashboardDatabase.open(
+        databaseFactory: databaseFactoryFfiNoIsolate,
+        databasePath: databasePath,
+      );
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await database.close();
+        await directory.delete(recursive: true);
+      });
+      final connector = SqlServerConnector(
+        credentialVault: vault,
+        sessionFactory: openSession,
+      );
+
+      await tester.pumpWidget(MaterialApp(
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: SqlServerConnectionPage(
+          database: database,
+          connector: connector,
+          credentialVault: vault,
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      final textFields = find.byType(TextFormField);
+      expect(tester.widget<TextFormField>(textFields.last).obscureText, isTrue);
+      await tester.enterText(textFields.at(0), 'Test source');
+      await tester.enterText(textFields.at(1), 'sql.example.test');
+      await tester.enterText(textFields.at(2), '1433');
+      await tester.enterText(textFields.at(3), 'Analytics');
+      await tester.enterText(textFields.at(4), 'dashboard_reader');
+      await tester.enterText(textFields.at(5), 'synthetic-test-password');
+      tester.testTextInput.hide();
+      await tester.pump();
+      await tester.tap(find.text('Test and save connection'));
+      await tester.pumpAndSettle();
+
+      final profiles = await database.loadSqlServerProfiles();
+      expect(profiles, hasLength(1));
+      final profile = profiles.single;
+      expect(profile.host, 'sql.example.test');
+      expect(await vault.readPassword(profileId: profile.id),
+          'synthetic-test-password');
+
+      // A saved password must not be reused against a different endpoint.
+      await tester.enterText(textFields.at(1), 'different.example.test');
+      await tester.ensureVisible(find.text('Test and save connection'));
+      await tester.tap(find.text('Test and save connection'));
+      await tester.pumpAndSettle();
+      expect((await database.loadSqlServerProfiles()).single.host, 'sql.example.test');
+      expect(await vault.readPassword(profileId: profile.id), 'synthetic-test-password');
+      await tester.enterText(textFields.at(1), 'sql.example.test');
+      rejectConnection = true;
+      await tester.tap(find.text('Test and save connection'));
+      await tester.pumpAndSettle();
+      expect(find.text('Connection could not be verified. Check the settings, network access, and certificate.'),
+          findsOneWidget);
+      expect(find.textContaining('TLS_RAW_SECRET_SENTINEL'), findsNothing);
+
+      final inspection = await databaseFactoryFfiNoIsolate.openDatabase(
+        databasePath,
+      );
+      var inspectionClosed = false;
+      addTearDown(() async {
+        if (!inspectionClosed) await inspection.close();
+      });
+      final columns = await inspection.rawQuery(
+        'PRAGMA table_info(sqlserver_profiles)',
+      );
+      expect(columns.map((row) => row['name']), isNot(contains('password')));
+      final storedRows = await inspection.query('sqlserver_profiles');
+      expect(storedRows.single, isNot(contains('password')));
+      await inspection.close();
+      inspectionClosed = true;
+    },
+  );
+}
+
+class _MemoryCredentialVault implements CredentialVault {
+  final Map<String, String> _values = {};
+
+  @override
+  Future<void> savePassword({
+    required String profileId,
+    required String password,
+  }) async {
+    _values[profileId] = password;
+  }
+
+  @override
+  Future<String?> readPassword({required String profileId}) async =>
+      _values[profileId];
+
+  @override
+  Future<void> deletePassword({required String profileId}) async {
+    _values.remove(profileId);
+  }
+}
+
+class _FakeSqlServerSession implements SqlServerSession {
+  @override
+  Future<List<Map<String, Object?>>> query(
+    String sql, {
+    required Map<String, Object?> parameters,
+    required Duration timeout,
+  }) async {
+    if (sql.contains('dashboard_connection_ok')) {
+      return const [
+        {'dashboard_connection_ok': 1},
+      ];
+    }
+    if (sql.contains('INFORMATION_SCHEMA.TABLES')) {
+      return const [
+        {'TABLE_SCHEMA': 'dbo', 'TABLE_NAME': 'example'},
+      ];
+    }
+    if (sql.contains('INFORMATION_SCHEMA.COLUMNS')) {
+      return const [
+        {'COLUMN_NAME': 'name', 'ORDINAL_POSITION': 1},
+      ];
+    }
+    return const [];
+  }
+
+  @override
+  Future<void> close() async {}
+}

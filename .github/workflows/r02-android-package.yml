@@ -1,0 +1,203 @@
+name: R02 Android standalone package
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_sha:
+        description: Full commit SHA approved for this package build
+        type: string
+        required: true
+      authorization_comment_url:
+        description: Owner authorization comment URL on Issue 145
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: r02-android-package-${{ inputs.target_sha }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: ${{ github.actor == 'abedkilany' && github.run_attempt == 1 }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      FLUTTER_VERSION: '3.50.2'
+      FLUTTER_REVISION: 7ba05ddf9b7af365a5d690bd7c42718d74a17a75
+      FLUTTER_ARCHIVE_SHA256: 66e36808bef44e7eea605e13cb18e809ff6529d4fbda8bb330a0a1e6603775e8
+      TARGET_SHA: ${{ inputs.target_sha }}
+    steps:
+      - name: Check out exact authorized revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          ref: ${{ inputs.target_sha }}
+          persist-credentials: false
+
+      - name: Verify owner authorization for exact SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHORIZATION_COMMENT_URL: ${{ inputs.authorization_comment_url }}
+        run: >-
+          ./apps/dashboard/packaging/verify-r02-authorization.ps1
+          -AuthorizationCommentUrl $env:AUTHORIZATION_COMMENT_URL
+          -TargetSha $env:TARGET_SHA
+          -Platform Android
+
+      - name: Verify source revision
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:TARGET_SHA -notmatch '^[0-9a-fA-F]{40}$') { throw 'Target SHA is not a full commit SHA' }
+          if ((git rev-parse HEAD).Trim() -ne $env:TARGET_SHA) { throw 'Checked out SHA does not match the authorized SHA' }
+
+      - name: Verify runner Android SDK without installing extra tooling
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdk = $env:ANDROID_SDK_ROOT
+          if (-not $sdk) { $sdk = $env:ANDROID_HOME }
+          if (-not $sdk -or -not (Test-Path (Join-Path $sdk 'platform-tools/adb.exe'))) { throw 'Windows runner Android SDK is unavailable' }
+          if (-not (Test-Path (Join-Path $sdk 'cmdline-tools/latest/bin/sdkmanager.bat'))) { throw 'Android SDK command-line tools are unavailable' }
+          $sdkmanager = Join-Path $sdk 'cmdline-tools/latest/bin/sdkmanager.bat'
+          $managerVersion = (& $sdkmanager --version | Select-Object -Last 1).Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $managerVersion) { throw 'Could not identify the runner Android SDK command-line tools' }
+          $installed = & $sdkmanager --list_installed
+          if ($LASTEXITCODE -ne 0) { throw 'Could not inventory runner Android SDK packages' }
+          $installedText = $installed -join "`n"
+          if ($installedText -notmatch 'platforms;android-35') { throw 'Android API 35 platform is not preinstalled on the runner' }
+          if ($installedText -notmatch 'build-tools;35\.0\.0') { throw 'Android Build Tools 35.0.0 are not preinstalled on the runner' }
+          $adbVersion = & (Join-Path $sdk 'platform-tools/adb.exe') version
+          if ($LASTEXITCODE -ne 0) { throw 'Could not identify runner Android platform-tools' }
+          "ANDROID_SDK_ROOT=$sdk" >> $env:GITHUB_ENV
+          "ANDROID_SDKMANAGER_VERSION=$managerVersion" >> $env:GITHUB_ENV
+          "## Android SDK provenance" >> $env:GITHUB_STEP_SUMMARY
+          "Runner image: $env:ImageOS $env:ImageVersion" >> $env:GITHUB_STEP_SUMMARY
+          "SDK root: $sdk" >> $env:GITHUB_STEP_SUMMARY
+          "Command-line tools: $managerVersion" >> $env:GITHUB_STEP_SUMMARY
+          "Required packages: platforms;android-35, build-tools;35.0.0" >> $env:GITHUB_STEP_SUMMARY
+          $adbVersion | Add-Content $env:GITHUB_STEP_SUMMARY
+          $installedText | Add-Content $env:GITHUB_STEP_SUMMARY
+
+      - name: Download and verify pinned Flutter SDK
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'flutter-windows.zip'
+          $root = Join-Path $env:RUNNER_TEMP 'flutter-sdk'
+          $url = "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$env:FLUTTER_VERSION-stable.zip"
+          & curl.exe --fail --location --retry 2 --output $zip $url
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter download failed' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:FLUTTER_ARCHIVE_SHA256) { throw 'Flutter archive hash mismatch' }
+          New-Item -ItemType Directory -Path $root | Out-Null
+          & tar.exe -xf $zip -C $root
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter extraction failed' }
+          $sdk = Join-Path $root 'flutter'
+          if ((git -C $sdk rev-parse HEAD).Trim() -ne $env:FLUTTER_REVISION) { throw 'Flutter revision mismatch' }
+          (Join-Path $sdk 'bin') >> $env:GITHUB_PATH
+
+      - name: Generate Android platform files in the disposable runner
+        working-directory: apps/dashboard
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path android)) {
+            flutter create --no-pub --platforms=android --project-name dashboard .
+            if ($LASTEXITCODE -ne 0) { throw 'Android platform scaffold generation failed' }
+          }
+
+      - name: Set and verify Android minimum API level
+        working-directory: apps/dashboard
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $gradlePath = if (Test-Path android/app/build.gradle.kts) {
+            Join-Path (Get-Location) 'android/app/build.gradle.kts'
+          } elseif (Test-Path android/app/build.gradle) {
+            Join-Path (Get-Location) 'android/app/build.gradle'
+          } else {
+            throw 'Generated Android app Gradle file is missing'
+          }
+          $content = Get-Content $gradlePath -Raw
+          $numeric = [regex]::Match($content, '(?m)^\s*minSdk(?:Version)?\s*(?:=\s*)?(\d+)\b')
+          if ($numeric.Success) {
+            $currentMinSdk = [int]$numeric.Groups[1].Value
+            if ($currentMinSdk -gt 23) { throw "Flutter template minSdk $currentMinSdk exceeds required API 23; review before building" }
+            $content = [regex]::Replace($content, '(?m)^(\s*minSdk(?:Version)?\s*(?:=\s*)?)\d+\b', '${1}23', 1)
+          } elseif ($content -match '(?m)^\s*minSdk\s*=\s*flutter\.minSdkVersion\s*$') {
+            $content = [regex]::Replace($content, '(?m)^(\s*minSdk\s*=\s*)flutter\.minSdkVersion\s*$', '${1}23', 1)
+          } elseif ($content -match '(?m)^\s*minSdkVersion\s+flutter\.minSdkVersion\s*$') {
+            $content = [regex]::Replace($content, '(?m)^(\s*minSdkVersion\s+)flutter\.minSdkVersion\s*$', '${1}23', 1)
+          } else {
+            throw 'Could not safely set minSdk to API 23 in the generated Gradle file'
+          }
+          Set-Content -Path $gradlePath -Value $content -NoNewline
+          $verified = Get-Content $gradlePath -Raw
+          if ($verified -notmatch '(?m)^\s*minSdk(?:Version)?\s*(?:=\s*)?23\b') { throw 'Generated Gradle file does not set minSdk to API 23' }
+
+      - name: Exclude encrypted credential preferences from Android backup
+        working-directory: apps/dashboard
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifestPath = Join-Path (Get-Location) 'android/app/src/main/AndroidManifest.xml'
+          if (-not (Test-Path $manifestPath -PathType Leaf)) { throw 'Generated Android manifest is missing' }
+          [xml]$manifest = Get-Content $manifestPath -Raw
+          $namespace = New-Object System.Xml.XmlNamespaceManager($manifest.NameTable)
+          $namespace.AddNamespace('android', 'http://schemas.android.com/apk/res/android')
+          $application = $manifest.SelectSingleNode('/manifest/application')
+          if (-not $application) { throw 'Android application manifest element is missing' }
+          $androidNs = 'http://schemas.android.com/apk/res/android'
+          $application.SetAttribute('allowBackup', $androidNs, 'false')
+          if (-not $manifest.SelectSingleNode('/manifest/uses-permission[@android:name="android.permission.INTERNET"]', $namespace)) {
+            $permission = $manifest.CreateElement('uses-permission')
+            $permission.SetAttribute('name', $androidNs, 'android.permission.INTERNET')
+            [void]$manifest.DocumentElement.InsertBefore($permission, $application)
+          }
+          $manifest.Save($manifestPath)
+          [xml]$check = Get-Content $manifestPath -Raw
+          $checkApplication = $check.SelectSingleNode('/manifest/application')
+          if ($checkApplication.GetAttribute('allowBackup', $androidNs) -ne 'false') { throw 'Android backup exclusion did not persist' }
+          $checkNs = New-Object System.Xml.XmlNamespaceManager($check.NameTable)
+          $checkNs.AddNamespace('android', $androidNs)
+          if (-not $check.SelectSingleNode('/manifest/uses-permission[@android:name="android.permission.INTERNET"]', $checkNs)) { throw 'Android internet permission did not persist' }
+
+      - name: Restore locked app dependencies
+        working-directory: apps/dashboard
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { throw 'Locked dependency restore failed' }
+
+      - name: Build one universal Android APK
+        working-directory: apps/dashboard
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter build apk --release --no-pub --target lib/main.dart
+          if ($LASTEXITCODE -ne 0) { throw 'Android release APK build failed' }
+          $apk = Join-Path (Get-Location) 'build/app/outputs/flutter-apk/app-release.apk'
+          if (-not (Test-Path $apk -PathType Leaf)) { throw 'Universal APK output is missing' }
+          $aapt = Join-Path $env:ANDROID_SDK_ROOT 'build-tools/35.0.0/aapt.exe'
+          $permissions = & $aapt dump permissions $apk
+          if ($LASTEXITCODE -ne 0 -or ($permissions -join "`n") -notmatch 'android\.permission\.INTERNET') { throw 'Release APK lacks Internet permission' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($apk)
+          try {
+            $entries = @($archive.Entries | ForEach-Object FullName)
+            foreach ($abi in @('armeabi-v7a', 'arm64-v8a', 'x86_64')) {
+              if ($entries -notcontains "lib/$abi/libflutter.so" -or $entries -notcontains "lib/$abi/libapp.so") { throw "Missing APK runtime payload for $abi" }
+            }
+            $entries | Where-Object { $_ -like 'lib/*' } | Add-Content $env:GITHUB_STEP_SUMMARY
+          } finally { $archive.Dispose() }
+          $zip = Join-Path $env:RUNNER_TEMP 'Dashboard-Prototype-universal.apk'
+          Copy-Item $apk $zip
+          Get-FileHash $zip -Algorithm SHA256 | Format-List | Out-String | Add-Content $env:GITHUB_STEP_SUMMARY
+          "APK_PATH=$zip" >> $env:GITHUB_ENV
+
+      - name: Upload prototype APK
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4
+        with:
+          name: dashboard-android-apk-${{ inputs.target_sha }}
+          path: ${{ runner.temp }}/Dashboard-Prototype-universal.apk
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,571 @@
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+
+import '../l10n/generated/app_localizations.dart';
+import '../services/credential_vault.dart';
+import '../services/local_dashboard_database.dart';
+import '../services/sql_server_connection_profile.dart';
+import '../services/sql_server_connector.dart';
+
+class SqlServerConnectionPage extends StatefulWidget {
+  const SqlServerConnectionPage({
+    required this.database,
+    required this.connector,
+    required this.credentialVault,
+    super.key,
+  });
+
+  final LocalDashboardDatabase database;
+  final SqlServerConnector connector;
+  final CredentialVault credentialVault;
+
+  @override
+  State<SqlServerConnectionPage> createState() =>
+      _SqlServerConnectionPageState();
+}
+
+class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _hostController = TextEditingController();
+  final _portController = TextEditingController(text: '1433');
+  final _databaseController = TextEditingController();
+  final _usernameController = TextEditingController();
+  final _passwordController = TextEditingController();
+  List<SqlServerConnectionProfile> _profiles = const [];
+  List<SqlServerTableReference> _tables = const [];
+  List<SqlServerColumnReference> _columns = const [];
+  List<Map<String, Object?>> _previewRows = const [];
+  String? _selectedProfileId;
+  String? _selectedStatus;
+  SqlServerConnectionProfile? _activeProfile;
+  SqlServerTableReference? _selectedTable;
+  final Set<String> _selectedColumns = {};
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfiles();
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _hostController.dispose();
+    _portController.dispose();
+    _databaseController.dispose();
+    _usernameController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadProfiles() async {
+    try {
+      final profiles = await widget.database.loadSqlServerProfiles();
+      if (!mounted) return;
+      setState(() => _profiles = profiles);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _selectedStatus = 'connectionFailed');
+    }
+  }
+
+  void _selectSavedProfile(String? id) {
+    SqlServerConnectionProfile? profile;
+    for (final candidate in _profiles) {
+      if (candidate.id == id) {
+        profile = candidate;
+        break;
+      }
+    }
+    setState(() {
+      _selectedProfileId = id;
+      _activeProfile = null;
+      _tables = const [];
+      _columns = const [];
+      _previewRows = const [];
+      _selectedTable = null;
+      _selectedColumns.clear();
+      _selectedStatus = null;
+      if (profile == null) {
+        _nameController.clear();
+        _hostController.clear();
+        _portController.text = '1433';
+        _databaseController.clear();
+        _usernameController.clear();
+      } else {
+        _nameController.text = profile.name;
+        _hostController.text = profile.host;
+        _portController.text = profile.port.toString();
+        _databaseController.text = profile.database;
+        _usernameController.text = profile.username;
+      }
+      _passwordController.clear();
+    });
+  }
+
+  String _newProfileId() {
+    final random = Random.secure();
+    final suffix = List.generate(24, (_) => random.nextInt(16).toRadixString(16))
+        .join();
+    return 'p_$suffix';
+  }
+
+  Future<void> _testAndSave() async {
+    if (_busy || !_formKey.currentState!.validate()) return;
+    final profile = SqlServerConnectionProfile(
+      id: _selectedProfileId ?? _newProfileId(),
+      name: _nameController.text.trim(),
+      host: _hostController.text.trim(),
+      port: int.parse(_portController.text.trim()),
+      database: _databaseController.text.trim(),
+      username: _usernameController.text.trim(),
+    );
+    final validationError = profile.validationErrorCode();
+    if (validationError != null) {
+      setState(() => _selectedStatus = 'connectionFailed');
+      return;
+    }
+
+    final newPassword = _passwordController.text;
+    // A stored credential must never be silently sent to a changed endpoint.
+    final original = _profiles.where((item) => item.id == profile.id).firstOrNull;
+    if (newPassword.isEmpty && (original == null ||
+        original.host != profile.host || original.port != profile.port ||
+        original.database != profile.database || original.username != profile.username)) {
+      setState(() => _selectedStatus = 'passwordNeeded');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _selectedStatus = null;
+      _activeProfile = null;
+      _tables = const [];
+      _columns = const [];
+      _selectedTable = null;
+      _selectedColumns.clear();
+      _previewRows = const [];
+    });
+    String? previousPassword;
+    var changedPassword = false;
+    var profileCommitted = false;
+    try {
+      if (newPassword.isNotEmpty) {
+        previousPassword = await widget.credentialVault.readPassword(
+          profileId: profile.id,
+        );
+        await widget.credentialVault.savePassword(
+          profileId: profile.id,
+          password: newPassword,
+        );
+        changedPassword = true;
+      }
+      await widget.connector.testConnection(profile);
+      await widget.database.saveSqlServerProfile(profile);
+      profileCommitted = true;
+      if (!mounted) return;
+      _passwordController.clear();
+      await _loadProfiles();
+      if (!mounted) return;
+      setState(() {
+        _selectedProfileId = profile.id;
+        _activeProfile = profile;
+        _selectedStatus = 'connected';
+      });
+      await _discoverTables(profile);
+    } catch (error) {
+      if (changedPassword && !profileCommitted) {
+        try {
+          if (previousPassword == null) {
+            await widget.credentialVault.deletePassword(profileId: profile.id);
+          } else {
+            await widget.credentialVault.savePassword(
+              profileId: profile.id,
+              password: previousPassword,
+            );
+          }
+        } catch (_) {
+          // Keep the user-facing failure generic; never report credential data.
+        }
+      }
+      if (mounted) {
+        setState(() => _selectedStatus =
+            error is SqlServerConnectorException &&
+                    error.code == 'credentialMissing'
+                ? 'passwordNeeded'
+                : 'connectionFailed');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _runDiscovery(Future<void> Function() operation) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _selectedStatus = null;
+      _previewRows = const [];
+    });
+    try {
+      await operation();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _discoverTables(SqlServerConnectionProfile profile) async {
+    setState(() {
+      _tables = const [];
+      _selectedTable = null;
+      _columns = const [];
+      _selectedColumns.clear();
+      _previewRows = const [];
+    });
+    try {
+      final tables = await widget.connector.discoverTables(profile);
+      if (!mounted) return;
+      setState(() {
+        _tables = tables;
+        _selectedTable = tables.isEmpty ? null : tables.first;
+        _columns = const [];
+        _selectedColumns.clear();
+        _previewRows = const [];
+      });
+      final table = _selectedTable;
+      if (table != null) await _discoverColumns(profile, table);
+    } catch (_) {
+      if (mounted) setState(() => _selectedStatus = 'tableLoadFailed');
+    }
+  }
+
+  Future<void> _discoverColumns(
+    SqlServerConnectionProfile profile,
+    SqlServerTableReference table,
+  ) async {
+    if (!mounted) return;
+    setState(() {
+      _selectedTable = table;
+      _columns = const [];
+      _selectedColumns.clear();
+      _previewRows = const [];
+    });
+    try {
+      final columns = await widget.connector.discoverColumns(profile, table);
+      if (!mounted) return;
+      setState(() {
+        _selectedTable = table;
+        _columns = columns;
+        _selectedColumns
+          ..clear()
+          ..addAll(columns.take(8).map((column) => column.name));
+        _previewRows = const [];
+      });
+    } catch (_) {
+      if (mounted) setState(() => _selectedStatus = 'tableLoadFailed');
+    }
+  }
+
+  Future<void> _readPreview() async {
+    final profile = _activeProfile;
+    final table = _selectedTable;
+    if (profile == null || table == null || _selectedColumns.isEmpty) return;
+    setState(() {
+      _busy = true;
+      _selectedStatus = null;
+      _previewRows = const [];
+    });
+    try {
+      final rows = await widget.connector.readPreview(
+        profile,
+        table: table,
+        columns: _selectedColumns.toList(growable: false),
+        rowLimit: 100,
+      );
+      if (mounted) {
+        setState(() {
+          _previewRows = rows;
+          _selectedStatus = 'previewLoaded';
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _selectedStatus = 'previewLoadFailed');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _forgetProfile() async {
+    final id = _selectedProfileId;
+    if (id == null) return;
+    setState(() => _busy = true);
+    try {
+      await widget.credentialVault.deletePassword(profileId: id);
+      await widget.database.deleteSqlServerProfile(id);
+      await _loadProfiles();
+      if (mounted) _selectSavedProfile(null);
+      if (mounted) {
+        setState(() => _selectedStatus = 'profileDeleted');
+      }
+    } catch (_) {
+      if (mounted) setState(() => _selectedStatus = 'connectionFailed');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _statusText(AppLocalizations strings) => switch (_selectedStatus) {
+        'connected' => strings.sqlServerTestPassed,
+        'connectionFailed' => strings.sqlServerTestFailed,
+        'passwordNeeded' => strings.sqlServerPasswordNeeded,
+        'tableLoadFailed' => strings.sqlServerTableLoadFailed,
+        'previewLoadFailed' => strings.sqlServerPreviewLoadFailed,
+        'profileDeleted' => strings.sqlServerProfileDeleted,
+        'previewLoaded' => strings.visualizationStatusComplete,
+        _ => '',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context);
+    final activeProfile = _activeProfile;
+    return Scaffold(
+      appBar: AppBar(title: Text(strings.sqlServerSetupHeading)),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 840),
+            child: ListView(
+              padding: const EdgeInsetsDirectional.all(24),
+              children: [
+                Text(strings.sqlServerConnectionBody),
+                const SizedBox(height: 16),
+                if (_profiles.isNotEmpty) ...[
+                  DropdownButtonFormField<String>(
+                    key: ValueKey(_selectedProfileId),
+                    initialValue: _selectedProfileId,
+                    decoration: InputDecoration(
+                      labelText: strings.sqlServerSavedProfiles,
+                    ),
+                    items: [
+                      DropdownMenuItem<String>(
+                        value: null,
+                        child: Text(strings.localConfigureConnection),
+                      ),
+                      for (final profile in _profiles)
+                        DropdownMenuItem<String>(
+                          value: profile.id,
+                          child: Text(profile.name),
+                        ),
+                    ],
+                    onChanged: _busy ? null : _selectSavedProfile,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                Form(
+                  key: _formKey,
+                  child: Column(
+                    children: [
+                      _textField(_nameController, strings.sqlServerProfileName),
+                      _textField(
+                        _hostController,
+                        strings.sqlServerHost,
+                        textDirection: TextDirection.ltr,
+                        keyboardType: TextInputType.url,
+                      ),
+                      _textField(
+                        _portController,
+                        strings.sqlServerPort,
+                        keyboardType: TextInputType.number,
+                        validator: (value) {
+                          final port = int.tryParse(value?.trim() ?? '');
+                          return port == null || port < 1 || port > 65535
+                              ? strings.sqlServerTestFailed
+                              : null;
+                        },
+                      ),
+                      _textField(
+                        _databaseController,
+                        strings.sqlServerDatabase,
+                      ),
+                      _textField(
+                        _usernameController,
+                        strings.sqlServerUsername,
+                        textDirection: TextDirection.ltr,
+                      ),
+                      _textField(
+                        _passwordController,
+                        strings.sqlServerPassword,
+                        obscureText: true,
+                        textDirection: TextDirection.ltr,
+                        validator: (value) => value == null ||
+                                (value.isEmpty && _selectedProfileId == null)
+                            ? strings.sqlServerPasswordNeeded
+                            : null,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: FilledButton.icon(
+                    onPressed: _busy ? null : _testAndSave,
+                    icon: _busy
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.security_outlined),
+                    label: Text(strings.sqlServerSaveConnect),
+                  ),
+                ),
+                if (_selectedProfileId != null) ...[
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: _busy ? null : _forgetProfile,
+                      icon: const Icon(Icons.delete_outline),
+                      label: Text(strings.sqlServerDeleteProfile),
+                    ),
+                  ),
+                ],
+                if (_selectedStatus != null) ...[
+                  const SizedBox(height: 12),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(_statusText(strings)),
+                  ),
+                ],
+                if (activeProfile != null) ...[
+                  const Divider(height: 32),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: OutlinedButton.icon(
+                      onPressed: _busy ? null : () => _runDiscovery(() => _discoverTables(activeProfile)),
+                      icon: const Icon(Icons.manage_search_outlined),
+                      label: Text(strings.sqlServerDiscoverTables),
+                    ),
+                  ),
+                  if (_tables.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(strings.sqlServerNoTables),
+                    )
+                  else ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<SqlServerTableReference>(
+                      key: ValueKey(_selectedTable),
+                      initialValue: _selectedTable,
+                      decoration: InputDecoration(
+                        labelText: strings.sqlServerSelectTable,
+                      ),
+                      items: [
+                        for (final table in _tables)
+                          DropdownMenuItem(
+                            value: table,
+                            child: Text('${table.schema}.${table.name}'),
+                          ),
+                      ],
+                      onChanged: _busy
+                          ? null
+                          : (table) {
+                              if (table != null) {
+                                _runDiscovery(() => _discoverColumns(activeProfile, table));
+                              }
+                            },
+                    ),
+                    if (_columns.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        strings.sqlServerSelectColumns,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      for (final column in _columns)
+                        CheckboxListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(column.name),
+                          value: _selectedColumns.contains(column.name),
+                          onChanged: _busy
+                              ? null
+                              : (selected) => setState(() {
+                                    if (selected == true &&
+                                        _selectedColumns.length < 16) {
+                                      _selectedColumns.add(column.name);
+                                    } else {
+                                      _selectedColumns.remove(column.name);
+                                    }
+                                    _previewRows = const [];
+                                  }),
+                        ),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: OutlinedButton.icon(
+                          onPressed: _busy || _selectedColumns.isEmpty
+                              ? null
+                              : _readPreview,
+                          icon: const Icon(Icons.preview_outlined),
+                          label: Text(strings.sqlServerReadPreview),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(strings.sqlServerPreviewLimit),
+                    ],
+                    for (var rowIndex = 0;
+                        rowIndex < _previewRows.length;
+                        rowIndex++) ...[
+                      const Divider(height: 20),
+                      for (final entry in _previewRows[rowIndex].entries)
+                        SelectableText(
+                          '${entry.key}: ${_displayValue(entry.value)}',
+                          textDirection: TextDirection.ltr,
+                        ),
+                    ],
+                  ],
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _textField(
+    TextEditingController controller,
+    String label, {
+    TextDirection? textDirection,
+    TextInputType? keyboardType,
+    bool obscureText = false,
+    String? Function(String?)? validator,
+  }) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextFormField(
+          controller: controller,
+          enabled: !_busy,
+          textDirection: textDirection,
+          keyboardType: keyboardType,
+          obscureText: obscureText,
+          autocorrect: false,
+          enableSuggestions: false,
+          enableIMEPersonalizedLearning: !obscureText,
+          maxLength: obscureText ? 512 : 253,
+          decoration: InputDecoration(labelText: label),
+          validator: validator ??
+              (value) => value == null || value.trim().isEmpty
+                  ? AppLocalizations.of(context).sqlServerTestFailed
+                  : null,
+        ),
+      );
+
+  String _displayValue(Object? value) {
+    if (value == null) return '';
+    final text = value.toString();
+    return text.length <= 240 ? text : '${text.substring(0, 240)}…';
+  }
+}

@@ -434,6 +434,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No'**
   String get dashboardNo;
+
+  /// No description provided for @localWorkspaceNameLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Workspace name'**
+  String get localWorkspaceNameLabel;
+
+  /// No description provided for @localSaveWorkspace.
+  ///
+  /// In en, this message translates to:
+  /// **'Save locally'**
+  String get localSaveWorkspace;
+
+  /// No description provided for @localConfigureConnection.
+  ///
+  /// In en, this message translates to:
+  /// **'Configure a database connection'**
+  String get localConfigureConnection;
+
+  /// No description provided for @localWorkspaceSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Workspace name saved on this device.'**
+  String get localWorkspaceSaved;
+
+  /// No description provided for @localWorkspaceNameInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a workspace name with 1 to 80 characters.'**
+  String get localWorkspaceNameInvalid;
+
+  /// No description provided for @localStorageUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Local data could not be opened or saved.'**
+  String get localStorageUnavailable;
+
+  /// No description provided for @localStorageNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Workspace preferences and synthetic records are stored on this device.'**
+  String get localStorageNote;
+
+  /// No description provided for @localSyntheticTotalsHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Synthetic totals by region'**
+  String get localSyntheticTotalsHeading;
+
+  /// No description provided for @localRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get localRetry;
+
+  String get sqlServerSetupHeading;
+  String get sqlServerConnectionBody;
+  String get sqlServerProfileName;
+  String get sqlServerHost;
+  String get sqlServerPort;
+  String get sqlServerDatabase;
+  String get sqlServerUsername;
+  String get sqlServerPassword;
+  String get sqlServerSaveConnect;
+  String get sqlServerTestPassed;
+  String get sqlServerTestFailed;
+  String get sqlServerDiscoverTables;
+  String get sqlServerSelectTable;
+  String get sqlServerSelectColumns;
+  String get sqlServerReadPreview;
+  String get sqlServerNoTables;
+  String get sqlServerPreviewLimit;
+  String get sqlServerSavedProfiles;
+  String get sqlServerDeleteProfile;
+  String get sqlServerProfileDeleted;
+  String get sqlServerPasswordNeeded;
+  String get sqlServerTableLoadFailed;
+  String get sqlServerPreviewLoadFailed;
 }
 
 class _AppLocalizationsDelegate
