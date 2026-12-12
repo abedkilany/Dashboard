@@ -4,7 +4,7 @@ publish_to: none
 version: 0.1.0+1
 
 environment:
-  sdk: '>=3.4.0 <4.0.0'
+  sdk: '>=3.13.0 <4.0.0'
 
 dependencies:
   flutter:
@@ -12,7 +12,13 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   file_selector: 1.1.0
-  intl: any
+  flutter_secure_storage: 11.2.0
+  intl: 0.20.3
+  mssql_driver_with_native_tls: 0.5.12
+  path: 1.9.1
+  path_provider: 2.1.5
+  sqflite: 2.4.7
+  sqflite_common_ffi: 2.4.8
 
 dev_dependencies:
   flutter_test:

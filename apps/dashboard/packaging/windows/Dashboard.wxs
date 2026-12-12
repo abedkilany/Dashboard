@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="Dashboard Prototype"
+    Manufacturer="Dashboard"
+    Version="$(var.ProductVersion)"
+    UpgradeCode="{8B7BDAA1-5D77-4A64-AF3D-F7A0AE680B91}"
+    Scope="perUser">
+    <SummaryInformation Description="Dashboard self-contained prototype" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Dashboard is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLFOLDER" Name="Dashboard" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="Dashboard" />
+    </StandardDirectory>
+
+    <Feature Id="MainApplication" Title="Dashboard" Level="1">
+      <ComponentGroupRef Id="ApplicationFiles" />
+      <ComponentGroupRef Id="ApplicationShortcuts" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="ApplicationFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.SourceDir)\**" />
+    </ComponentGroup>
+    <ComponentGroup Id="ApplicationShortcuts" Directory="ApplicationProgramsFolder">
+      <Component Id="StartMenuShortcut" Guid="*">
+        <Shortcut
+          Id="DashboardShortcut"
+          Name="Dashboard"
+          Target="[INSTALLFOLDER]dashboard.exe"
+          WorkingDirectory="INSTALLFOLDER" />
+        <RemoveFolder Id="RemoveDashboardProgramMenuFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\Dashboard\Prototype" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

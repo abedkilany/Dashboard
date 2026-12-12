@@ -255,4 +255,80 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get dashboardNo => 'No';
+
+  @override
+  String get localWorkspaceNameLabel => 'Workspace name';
+
+  @override
+  String get localSaveWorkspace => 'Save locally';
+
+  @override
+  String get localConfigureConnection => 'Configure a database connection';
+
+  @override
+  String get localWorkspaceSaved => 'Workspace name saved on this device.';
+
+  @override
+  String get localWorkspaceNameInvalid =>
+      'Enter a workspace name with 1 to 80 characters.';
+
+  @override
+  String get localStorageUnavailable => 'Local data could not be opened or saved.';
+
+  @override
+  String get localStorageNote =>
+      'Workspace preferences and synthetic records are stored on this device.';
+
+  @override
+  String get localSyntheticTotalsHeading => 'Synthetic totals by region';
+
+  @override
+  String get localRetry => 'Retry';
+
+  @override
+  String get sqlServerSetupHeading => 'Connect to Microsoft SQL Server';
+  @override
+  String get sqlServerConnectionBody => 'Connection settings are saved on this device. Passwords use the platform credential store. TLS certificate validation cannot be disabled. Use a read-only database account.';
+  @override
+  String get sqlServerProfileName => 'Connection name';
+  @override
+  String get sqlServerHost => 'Server host';
+  @override
+  String get sqlServerPort => 'Port';
+  @override
+  String get sqlServerDatabase => 'Database';
+  @override
+  String get sqlServerUsername => 'Username';
+  @override
+  String get sqlServerPassword => 'Password';
+  @override
+  String get sqlServerSaveConnect => 'Test and save connection';
+  @override
+  String get sqlServerTestPassed => 'Encrypted connection verified. Certificate validation is enabled.';
+  @override
+  String get sqlServerTestFailed => 'Connection could not be verified. Check the settings, network access, and certificate.';
+  @override
+  String get sqlServerDiscoverTables => 'Discover tables';
+  @override
+  String get sqlServerSelectTable => 'Table';
+  @override
+  String get sqlServerSelectColumns => 'Columns to preview';
+  @override
+  String get sqlServerReadPreview => 'Read up to 100 rows';
+  @override
+  String get sqlServerNoTables => 'No tables are available to this account.';
+  @override
+  String get sqlServerPreviewLimit => 'Preview is capped at 100 rows and 16 columns and uses a read-only SELECT.';
+  @override
+  String get sqlServerSavedProfiles => 'Saved connections';
+  @override
+  String get sqlServerDeleteProfile => 'Forget connection';
+  @override
+  String get sqlServerProfileDeleted => 'Connection and saved password removed.';
+  @override
+  String get sqlServerPasswordNeeded => 'Enter a password or select a saved connection with stored credentials.';
+  @override
+  String get sqlServerTableLoadFailed => 'Table discovery failed or is unavailable.';
+  @override
+  String get sqlServerPreviewLoadFailed => 'The bounded table preview could not be loaded.';
 }

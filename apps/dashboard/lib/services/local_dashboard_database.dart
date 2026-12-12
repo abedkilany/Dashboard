@@ -1,0 +1,199 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'sql_server_connection_profile.dart';
+
+/// Device-local storage for the standalone prototype.
+///
+/// This database stores dashboard preferences and synthetic demonstration
+/// records only. Database passwords are deliberately kept out of SQLite.
+class LocalDashboardDatabase {
+  LocalDashboardDatabase._(this._database);
+
+  static const databaseFileName = 'dashboard_v2.sqlite3';
+  static const defaultWorkspaceName = '';
+  static const _schemaVersion = 2;
+
+  final Database _database;
+
+  static Future<LocalDashboardDatabase> open({
+    DatabaseFactory? databaseFactory,
+    String? databasePath,
+  }) async {
+    final factory = databaseFactory ?? _platformDatabaseFactory();
+    final resolvedPath = databasePath ?? p.join(
+      (await getApplicationSupportDirectory()).path,
+      databaseFileName,
+    );
+    if (resolvedPath != inMemoryDatabasePath) {
+      await Directory(p.dirname(resolvedPath)).create(recursive: true);
+    }
+    final database = await factory.openDatabase(
+      resolvedPath,
+      options: OpenDatabaseOptions(
+        version: _schemaVersion,
+        onCreate: (database, version) async {
+          await database.execute('''
+            CREATE TABLE local_settings (
+              setting_key TEXT PRIMARY KEY NOT NULL,
+              setting_value TEXT NOT NULL
+            )
+          ''');
+          await database.execute('''
+            CREATE TABLE synthetic_records (
+              id INTEGER PRIMARY KEY,
+              category TEXT NOT NULL,
+              amount INTEGER NOT NULL
+            )
+          ''');
+          await _createConnectionProfiles(database);
+          await database.insert('local_settings', {
+            'setting_key': 'workspace_name',
+            'setting_value': defaultWorkspaceName,
+          });
+          await database.insert('synthetic_records', {
+            'id': 1,
+            'category': 'North',
+            'amount': 3,
+          });
+          await database.insert('synthetic_records', {
+            'id': 2,
+            'category': 'South',
+            'amount': 2,
+          });
+          await database.insert('synthetic_records', {
+            'id': 3,
+            'category': 'North',
+            'amount': 4,
+          });
+        },
+        onUpgrade: (database, oldVersion, newVersion) async {
+          if (oldVersion < 2) {
+            await _createConnectionProfiles(database);
+          }
+        },
+      ),
+    );
+    return LocalDashboardDatabase._(database);
+  }
+
+  static DatabaseFactory _platformDatabaseFactory() {
+    if (Platform.isWindows) {
+      sqfliteFfiInit();
+      return databaseFactoryFfi;
+    }
+    if (Platform.isAndroid) {
+      return databaseFactory;
+    }
+    throw UnsupportedError(
+      'The standalone prototype supports Windows and Android only.',
+    );
+  }
+
+  Future<String> loadWorkspaceName() async {
+    final rows = await _database.query(
+      'local_settings',
+      columns: ['setting_value'],
+      where: 'setting_key = ?',
+      whereArgs: ['workspace_name'],
+      limit: 1,
+    );
+    if (rows.isEmpty) return defaultWorkspaceName;
+    return rows.single['setting_value'] as String;
+  }
+
+  Future<void> saveWorkspaceName(String name) async {
+    final value = name.trim();
+    if (value.isEmpty || value.length > 80) {
+      throw ArgumentError.value(name, 'name', 'Workspace name must be 1–80 characters.');
+    }
+    await _database.update(
+      'local_settings',
+      {'setting_value': value},
+      where: 'setting_key = ?',
+      whereArgs: ['workspace_name'],
+    );
+  }
+
+  Future<int> loadSyntheticRecordCount() async {
+    final rows = await _database.rawQuery(
+      'SELECT COUNT(*) AS record_count FROM synthetic_records',
+    );
+    return Sqflite.firstIntValue(rows) ?? 0;
+  }
+
+  Future<Map<String, int>> loadSyntheticTotalsByCategory() async {
+    final rows = await _database.rawQuery('''
+      SELECT category, SUM(amount) AS total
+      FROM synthetic_records
+      GROUP BY category
+      ORDER BY category
+    ''');
+    return {
+      for (final row in rows)
+        row['category'] as String: row['total'] as int,
+    };
+  }
+
+  Future<void> saveSqlServerProfile(SqlServerConnectionProfile profile) async {
+    final validationError = profile.validationErrorCode();
+    if (validationError != null) {
+      throw ArgumentError.value(profile, 'profile', validationError);
+    }
+    await _database.insert(
+      'sqlserver_profiles',
+      {
+        'id': profile.id,
+        'name': profile.name.trim(),
+        'host': profile.host.trim(),
+        'port': profile.port,
+        'database_name': profile.database,
+        'username': profile.username,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<List<SqlServerConnectionProfile>> loadSqlServerProfiles() async {
+    final rows = await _database.query(
+      'sqlserver_profiles',
+      orderBy: 'name COLLATE NOCASE, id',
+    );
+    return List<SqlServerConnectionProfile>.unmodifiable(
+      rows.map(
+        (row) => SqlServerConnectionProfile(
+          id: row['id'] as String,
+          name: row['name'] as String,
+          host: row['host'] as String,
+          port: row['port'] as int,
+          database: row['database_name'] as String,
+          username: row['username'] as String,
+        ),
+      ),
+    );
+  }
+
+  Future<void> deleteSqlServerProfile(String profileId) => _database.delete(
+        'sqlserver_profiles',
+        where: 'id = ?',
+        whereArgs: [profileId],
+      );
+
+  static Future<void> _createConnectionProfiles(Database database) =>
+      database.execute('''
+        CREATE TABLE sqlserver_profiles (
+          id TEXT PRIMARY KEY NOT NULL,
+          name TEXT NOT NULL,
+          host TEXT NOT NULL,
+          port INTEGER NOT NULL,
+          database_name TEXT NOT NULL,
+          username TEXT NOT NULL
+        )
+      ''');
+
+  Future<void> close() => _database.close();
+}

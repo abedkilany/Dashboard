@@ -253,4 +253,80 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get dashboardNo => 'لا';
+
+  @override
+  String get localWorkspaceNameLabel => 'اسم مساحة العمل';
+
+  @override
+  String get localSaveWorkspace => 'حفظ محليًا';
+
+  @override
+  String get localConfigureConnection => 'إعداد اتصال قاعدة بيانات';
+
+  @override
+  String get localWorkspaceSaved => 'تم حفظ اسم مساحة العمل على هذا الجهاز.';
+
+  @override
+  String get localWorkspaceNameInvalid =>
+      'أدخل اسمًا لمساحة العمل من حرف واحد إلى 80 حرفًا.';
+
+  @override
+  String get localStorageUnavailable => 'تعذر فتح البيانات المحلية أو حفظها.';
+
+  @override
+  String get localStorageNote =>
+      'تُحفظ تفضيلات مساحة العمل والسجلات الاصطناعية على هذا الجهاز.';
+
+  @override
+  String get localSyntheticTotalsHeading => 'الإجماليات الاصطناعية حسب المنطقة';
+
+  @override
+  String get localRetry => 'إعادة المحاولة';
+
+  @override
+  String get sqlServerSetupHeading => 'الاتصال بـ Microsoft SQL Server';
+  @override
+  String get sqlServerConnectionBody => 'تُحفظ إعدادات الاتصال على هذا الجهاز. تُخزَّن كلمات المرور في مخزن بيانات اعتماد النظام. لا يمكن تعطيل التحقق من شهادة TLS. استخدم حساب قاعدة بيانات للقراءة فقط.';
+  @override
+  String get sqlServerProfileName => 'اسم الاتصال';
+  @override
+  String get sqlServerHost => 'مضيف الخادم';
+  @override
+  String get sqlServerPort => 'المنفذ';
+  @override
+  String get sqlServerDatabase => 'قاعدة البيانات';
+  @override
+  String get sqlServerUsername => 'اسم المستخدم';
+  @override
+  String get sqlServerPassword => 'كلمة المرور';
+  @override
+  String get sqlServerSaveConnect => 'اختبار الاتصال وحفظه';
+  @override
+  String get sqlServerTestPassed => 'تم التحقق من الاتصال المشفر. التحقق من الشهادة مفعّل.';
+  @override
+  String get sqlServerTestFailed => 'تعذر التحقق من الاتصال. راجع الإعدادات وإمكانية الوصول إلى الشبكة والشهادة.';
+  @override
+  String get sqlServerDiscoverTables => 'اكتشاف الجداول';
+  @override
+  String get sqlServerSelectTable => 'الجدول';
+  @override
+  String get sqlServerSelectColumns => 'الأعمدة المطلوب معاينتها';
+  @override
+  String get sqlServerReadPreview => 'قراءة 100 صف كحد أقصى';
+  @override
+  String get sqlServerNoTables => 'لا توجد جداول متاحة لهذا الحساب.';
+  @override
+  String get sqlServerPreviewLimit => 'تقتصر المعاينة على 100 صف و16 عمودًا وتستخدم استعلام SELECT للقراءة فقط.';
+  @override
+  String get sqlServerSavedProfiles => 'الاتصالات المحفوظة';
+  @override
+  String get sqlServerDeleteProfile => 'نسيان الاتصال';
+  @override
+  String get sqlServerProfileDeleted => 'تمت إزالة الاتصال وكلمة المرور المحفوظة.';
+  @override
+  String get sqlServerPasswordNeeded => 'أدخل كلمة مرور أو اختر اتصالًا محفوظًا ببيانات اعتماد مخزنة.';
+  @override
+  String get sqlServerTableLoadFailed => 'فشل اكتشاف الجداول أو أنه غير متاح.';
+  @override
+  String get sqlServerPreviewLoadFailed => 'تعذر تحميل معاينة الجدول المحدودة.';
 }
