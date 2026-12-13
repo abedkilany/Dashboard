@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - '.github/workflows/r02-windows-package-once-once.yml'
+      - '.github/workflows/r02-windows-package-once.yml'
 
 permissions:
   contents: read
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   package:
-    if: ${{ github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.event.before == 'c5d3d03084c0754fe55d92517e4df4a0ae0e65c4' && github.run_attempt == 1 }}
+    if: ${{ github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.event.before == '60aa84c2974daf6c3b288a0cf2c9e64cee62b3d9' && github.run_attempt == 1 }}
     runs-on: windows-2022
     timeout-minutes: 60
     defaults:
