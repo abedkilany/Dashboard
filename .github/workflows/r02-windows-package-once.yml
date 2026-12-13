@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   package:
-    if: ${{ github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.event.before == '60aa84c2974daf6c3b288a0cf2c9e64cee62b3d9' && github.run_attempt == 1 }}
+    if: ${{ github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.event.before == '6a39c627175b2acaed1c0ce6458ef49f199cb7b6' && github.run_attempt == 1 }}
     runs-on: windows-2022
     timeout-minutes: 60
     defaults:
@@ -47,9 +47,24 @@ jobs:
           $ErrorActionPreference = 'Stop'
           if ($env:TARGET_SHA -notmatch '^[0-9a-fA-F]{40}$') { throw 'Target SHA is not a full commit SHA' }
           if ((git rev-parse HEAD).Trim() -ne $env:TARGET_SHA) { throw 'Checked out SHA does not match the authorized SHA' }
-          git -c core.autocrlf=false checkout-index --force -- apps/dashboard/pubspec.lock
-          if ($LASTEXITCODE -ne 0) { throw 'Pinned lock checkout failed' }
-          if ((Get-FileHash apps/dashboard/pubspec.lock -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'b29bfa836b0e09caf9f8b71a7c52b4a712edc96c9318f944c3b6af5514965d63') { throw 'Pinned lock hash mismatch' }
+          $lockPath = Join-Path (Get-Location) 'apps/dashboard/pubspec.lock'
+          $expectedHash = 'b29bfa836b0e09caf9f8b71a7c52b4a712edc96c9318f944c3b6af5514965d63'
+          $expectedBlob = '68437208d844daa6a6744b573cd66caac0934c89'
+          $treeBlob = (git rev-parse 'HEAD:apps/dashboard/pubspec.lock').Trim()
+          if ($LASTEXITCODE -ne 0 -or $treeBlob -ne $expectedBlob) { throw 'Pinned Git lock blob mismatch' }
+          # Normalize Windows checkout CRLF only; do not accept any content change.
+          $utf8 = [System.Text.UTF8Encoding]::new($false, $true)
+          $original = [System.IO.File]::ReadAllBytes($lockPath)
+          $normalized = $utf8.GetString($original).Replace("`r`n", "`n")
+          $bytes = $utf8.GetBytes($normalized)
+          $normalizedHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+          Write-Host "Normalized lock SHA256: $normalizedHash; expected: $expectedHash"
+          if ($normalizedHash -ne $expectedHash) { throw 'Pinned normalized lock hash mismatch' }
+          [System.IO.File]::WriteAllBytes($lockPath, $bytes)
+          if ((Get-FileHash $lockPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedHash) { throw 'Written lock hash mismatch' }
+          $workingBlob = (git hash-object --no-filters -- $lockPath).Trim()
+          if ($LASTEXITCODE -ne 0 -or $workingBlob -ne $expectedBlob) { throw 'Normalized lock Git blob mismatch' }
+          "Verified normalized dependency lock: $normalizedHash" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Download and verify pinned Flutter SDK
         run: |
