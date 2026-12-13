@@ -326,6 +326,42 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sqlServerProfileDeleted => 'Connection and saved password removed.';
   @override
+  String get sqlServerNetworkFailed => 'Network connection failed. Check the server address, TCP port and firewall. [DB-NETWORK]';
+
+  @override
+  String get sqlServerConnectionTimeout => 'Connection timed out. Check that SQL Server is reachable and listening on the configured port. [DB-TIMEOUT]';
+
+  @override
+  String get sqlServerTlsFailed => 'Secure connection failed. Check the server TLS certificate, trusted certificate authority and matching server name. [DB-TLS]';
+
+  @override
+  String get sqlServerNativeTlsUnavailable => 'The bundled SQL Server TLS component could not be loaded. Contact application support. [DB-TLS-RUNTIME]';
+
+  @override
+  String get sqlServerLoginRejected => 'SQL Server rejected the login. Check the username, password and SQL authentication settings. [DB-LOGIN]';
+
+  @override
+  String get sqlServerDatabaseUnavailable => 'SQL Server could not open the requested database. Check its name, availability and account access. [DB-DATABASE]';
+
+  @override
+  String get sqlServerPermissionDenied => 'SQL Server denied the required read access. Ask the database administrator to review the read-only account permissions. [DB-PERMISSION]';
+
+  @override
+  String get sqlServerQueryTimeout => 'The verification query timed out. The connection opened, but the read-only check did not finish in time. [DB-QUERY-TIMEOUT]';
+
+  @override
+  String get sqlServerQueryFailed => 'The connection opened, but the read-only verification query failed. [DB-QUERY]';
+
+  @override
+  String get sqlServerConnectionCheckFailed => 'The verification query returned an unexpected result. Contact application support. [DB-PROBE]';
+
+  @override
+  String get sqlServerCredentialUnavailable => 'The local secure credential store could not be accessed. [DB-CREDENTIAL]';
+
+  @override
+  String get sqlServerProfileSaveFailed => 'SQL Server verification succeeded, but the local connection profile could not be saved. [DB-SAVE]';
+
+  @override
   String get sqlServerPasswordNeeded => 'Enter a password or select a saved connection with stored credentials.';
   @override
   String get sqlServerTableLoadFailed => 'Table discovery failed or is unavailable.';

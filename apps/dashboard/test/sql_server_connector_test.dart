@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import '../lib/services/credential_vault.dart';
@@ -50,6 +53,37 @@ void main() {
       );
       expect(backingStore.values, isEmpty);
     });
+  });
+
+  group('safe connection diagnostics', () {
+    final cases = <(Object, String)>[
+      (const SocketException('SECRET_NETWORK_SENTINEL'), 'networkFailed'),
+      (TimeoutException('SECRET_TIMEOUT_SENTINEL'), 'connectionTimeout'),
+      (const HandshakeException('SECRET_TLS_SENTINEL'), 'tlsFailed'),
+      (ArgumentError('Failed to load dynamic library mssql_tls.dll SECRET_NATIVE_SENTINEL'), 'nativeTlsUnavailable'),
+      (Exception('SECRET_UNKNOWN_SENTINEL'), 'connectionFailed'),
+    ];
+    for (final (failure, expectedCode) in cases) {
+      test('maps $expectedCode without exposing driver contents', () async {
+        final connector = SqlServerConnector(
+          credentialVault: _FakeCredentialVault({'profile-1': 'secret'}),
+          sessionFactory: ({
+            required profile,
+            required password,
+            required policy,
+            required connectionTimeout,
+            required queryTimeout,
+          }) async => throw failure,
+        );
+        await expectLater(
+          connector.testConnection(_profile()),
+          throwsA(isA<SqlServerConnectorException>()
+              .having((error) => error.code, 'code', expectedCode)
+              .having((error) => error.toString(), 'safe text',
+                  isNot(contains('SECRET_')))),
+        );
+      });
+    }
   });
 
   group('SQL Server connector query boundary', () {

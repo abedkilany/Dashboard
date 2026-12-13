@@ -17,7 +17,7 @@ void main() {
   setUpAll(sqfliteFfiInit);
 
   testWidgets(
-    'obscures password, persists non-secret profile, and sanitizes TLS failure',
+    'obscures password, persists non-secret profile, and classifies TLS failure',
     (tester) async {
       final vault = _MemoryCredentialVault();
       var rejectConnection = false;
@@ -30,7 +30,7 @@ void main() {
         required Duration queryTimeout,
       }) async {
         if (rejectConnection) {
-          throw Exception('TLS_RAW_SECRET_SENTINEL');
+          throw const HandshakeException('TLS_RAW_SECRET_SENTINEL');
         }
         expect(policy.encrypt, isTrue);
         expect(policy.trustServerCertificate, isFalse);
@@ -102,7 +102,7 @@ void main() {
       rejectConnection = true;
       await tester.tap(find.text('Test and save connection'));
       await tester.pumpAndSettle();
-      expect(find.text('Connection could not be verified. Check the settings, network access, and certificate.'),
+      expect(find.text('Secure connection failed. Check the server TLS certificate, trusted certificate authority and matching server name. [DB-TLS]'),
           findsOneWidget);
       expect(find.textContaining('TLS_RAW_SECRET_SENTINEL'), findsNothing);
 

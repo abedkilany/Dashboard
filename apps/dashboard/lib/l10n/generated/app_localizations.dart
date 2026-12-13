@@ -500,6 +500,18 @@ abstract class AppLocalizations {
   String get sqlServerSaveConnect;
   String get sqlServerTestPassed;
   String get sqlServerTestFailed;
+  String get sqlServerNetworkFailed;
+  String get sqlServerConnectionTimeout;
+  String get sqlServerTlsFailed;
+  String get sqlServerNativeTlsUnavailable;
+  String get sqlServerLoginRejected;
+  String get sqlServerDatabaseUnavailable;
+  String get sqlServerPermissionDenied;
+  String get sqlServerQueryTimeout;
+  String get sqlServerQueryFailed;
+  String get sqlServerConnectionCheckFailed;
+  String get sqlServerCredentialUnavailable;
+  String get sqlServerProfileSaveFailed;
   String get sqlServerDiscoverTables;
   String get sqlServerSelectTable;
   String get sqlServerSelectColumns;

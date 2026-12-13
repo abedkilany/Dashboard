@@ -151,6 +151,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
     String? previousPassword;
     var changedPassword = false;
     var profileCommitted = false;
+    var failureStage = 'credentialUnavailable';
     try {
       if (newPassword.isNotEmpty) {
         previousPassword = await widget.credentialVault.readPassword(
@@ -162,7 +163,9 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         );
         changedPassword = true;
       }
+      failureStage = 'connectionFailed';
       await widget.connector.testConnection(profile);
+      failureStage = 'profileSaveFailed';
       await widget.database.saveSqlServerProfile(profile);
       profileCommitted = true;
       if (!mounted) return;
@@ -191,11 +194,9 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         }
       }
       if (mounted) {
-        setState(() => _selectedStatus =
-            error is SqlServerConnectorException &&
-                    error.code == 'credentialMissing'
-                ? 'passwordNeeded'
-                : 'connectionFailed');
+        setState(() => _selectedStatus = error is SqlServerConnectorException
+            ? _safeConnectionStatus(error.code)
+            : failureStage);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -316,7 +317,36 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
     }
   }
 
+  String _safeConnectionStatus(String code) => switch (code) {
+        'credentialMissing' => 'passwordNeeded',
+        'networkFailed' => 'networkFailed',
+        'connectionTimeout' => 'connectionTimeout',
+        'tlsFailed' => 'tlsFailed',
+        'nativeTlsUnavailable' => 'nativeTlsUnavailable',
+        'loginRejected' => 'loginRejected',
+        'databaseUnavailable' => 'databaseUnavailable',
+        'permissionDenied' => 'permissionDenied',
+        'queryTimeout' => 'queryTimeout',
+        'queryFailed' => 'queryFailed',
+        'connectionCheckFailed' => 'connectionCheckFailed',
+        'credentialUnavailable' => 'credentialUnavailable',
+        'profileSaveFailed' => 'profileSaveFailed',
+        _ => 'connectionFailed',
+      };
+
   String _statusText(AppLocalizations strings) => switch (_selectedStatus) {
+        'networkFailed' => strings.sqlServerNetworkFailed,
+        'connectionTimeout' => strings.sqlServerConnectionTimeout,
+        'tlsFailed' => strings.sqlServerTlsFailed,
+        'nativeTlsUnavailable' => strings.sqlServerNativeTlsUnavailable,
+        'loginRejected' => strings.sqlServerLoginRejected,
+        'databaseUnavailable' => strings.sqlServerDatabaseUnavailable,
+        'permissionDenied' => strings.sqlServerPermissionDenied,
+        'queryTimeout' => strings.sqlServerQueryTimeout,
+        'queryFailed' => strings.sqlServerQueryFailed,
+        'connectionCheckFailed' => strings.sqlServerConnectionCheckFailed,
+        'credentialUnavailable' => strings.sqlServerCredentialUnavailable,
+        'profileSaveFailed' => strings.sqlServerProfileSaveFailed,
         'connected' => strings.sqlServerTestPassed,
         'connectionFailed' => strings.sqlServerTestFailed,
         'passwordNeeded' => strings.sqlServerPasswordNeeded,

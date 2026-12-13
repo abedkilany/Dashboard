@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:mssql_driver_with_native_tls/mssql_driver_with_native_tls.dart';
 
 import 'credential_vault.dart';
@@ -224,16 +227,16 @@ class SqlServerConnector {
         connectionTimeout: _connectionTimeout,
         queryTimeout: _queryTimeout,
       );
-    } catch (_) {
-      throw const SqlServerConnectorException('connectionFailed');
+    } catch (error) {
+      throw SqlServerConnectorException(_failureCode(error, opening: true));
     }
 
     try {
       return await operation(connection);
     } on SqlServerConnectorException {
       rethrow;
-    } catch (_) {
-      throw const SqlServerConnectorException('queryFailed');
+    } catch (error) {
+      throw SqlServerConnectorException(_failureCode(error, opening: false));
     } finally {
       try {
         await connection.close();
@@ -242,6 +245,83 @@ class SqlServerConnector {
       }
     }
   }
+
+  // Translate only recognized driver/OS signals into fixed, non-secret codes.
+  // Never expose arbitrary exception strings, host names or server replies.
+  static String _failureCode(Object error, {required bool opening}) {
+    if (error is TimeoutException) {
+      return opening ? 'connectionTimeout' : 'queryTimeout';
+    }
+    if (error is HandshakeException || error is TlsException) {
+      return 'tlsFailed';
+    }
+    if (error is SocketException) {
+      final osCode = error.osError?.errorCode;
+      if (osCode == 10060 || osCode == 110 || osCode == 60) {
+        return opening ? 'connectionTimeout' : 'queryTimeout';
+      }
+      return 'networkFailed';
+    }
+    if (error is MssqlException) {
+      final code = error.errorCode;
+      if (const {18452, 18456, 18470, 18487, 18488}.contains(code)) {
+        return 'loginRejected';
+      }
+      if (const {4060, 916, 942, 945}.contains(code)) {
+        return 'databaseUnavailable';
+      }
+      if (const {229, 230, 262, 297}.contains(code)) {
+        return 'permissionDenied';
+      }
+      // A nonzero unrecognized server error can contain arbitrary text;
+      // do not infer a category from that message.
+      if (code != null && code != 0) {
+        return opening ? 'connectionFailed' : 'queryFailed';
+      }
+      final message = error.message.toString().toLowerCase();
+      if (_nativeTlsLoadFailure(message)) return 'nativeTlsUnavailable';
+      if (message.contains('certificate verify failed') ||
+          message.contains('certificate verification failed') ||
+          message.contains('certificate validation failed') ||
+          message.contains('hostname mismatch') ||
+          message.contains('self-signed certificate') ||
+          message.contains('unable to get local issuer certificate') ||
+          message.contains('tls handshake') ||
+          message.contains('ssl handshake') ||
+          message.contains('server requires encryption') ||
+          message.contains('server does not support encryption')) {
+        return 'tlsFailed';
+      }
+      if (message.contains('connection timed out') ||
+          message.contains('connection timeout') ||
+          message.contains('login timeout') ||
+          message.contains('query timeout') ||
+          message.contains('timed out')) {
+        return opening ? 'connectionTimeout' : 'queryTimeout';
+      }
+      if (message.contains('connection refused') ||
+          message.contains('network is unreachable') ||
+          message.contains('no route to host') ||
+          message.contains('failed host lookup') ||
+          message.contains('socketexception')) {
+        return 'networkFailed';
+      }
+      if (message.contains('login failed for user')) return 'loginRejected';
+    }
+    if (error is ArgumentError && error.message is String &&
+        _nativeTlsLoadFailure((error.message as String).toLowerCase())) {
+      return 'nativeTlsUnavailable';
+    }
+    return opening ? 'connectionFailed' : 'queryFailed';
+  }
+
+  static bool _nativeTlsLoadFailure(String message) =>
+      (message.contains('mssql_tls') || message.contains('native tls helper')) &&
+      (message.contains('failed to load') ||
+          message.contains('could not load') ||
+          message.contains('cannot load') ||
+          message.contains('not found') ||
+          message.contains('missing'));
 
   static Future<SqlServerSession> _openMssqlSession({
     required SqlServerConnectionProfile profile,

@@ -324,6 +324,42 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get sqlServerProfileDeleted => 'تمت إزالة الاتصال وكلمة المرور المحفوظة.';
   @override
+  String get sqlServerNetworkFailed => 'فشل الاتصال بالشبكة. تحقق من عنوان الخادم والمنفذ وجدار الحماية. [DB-NETWORK]';
+
+  @override
+  String get sqlServerConnectionTimeout => 'انتهت مهلة الاتصال. تحقق من إمكانية الوصول إلى خادم SQL والمنفذ المحدد. [DB-TIMEOUT]';
+
+  @override
+  String get sqlServerTlsFailed => 'فشل الاتصال الآمن. تحقق من شهادة الخادم وجهة إصدارها الموثوقة وتطابق اسم الخادم. [DB-TLS]';
+
+  @override
+  String get sqlServerNativeTlsUnavailable => 'تعذر تحميل مكون TLS المرفق للتطبيق. تواصل مع الدعم الفني. [DB-TLS-RUNTIME]';
+
+  @override
+  String get sqlServerLoginRejected => 'رفض خادم SQL تسجيل الدخول. تحقق من اسم المستخدم وكلمة المرور وإعدادات المصادقة. [DB-LOGIN]';
+
+  @override
+  String get sqlServerDatabaseUnavailable => 'تعذر فتح قاعدة البيانات المطلوبة. تحقق من اسمها وتوفرها وصلاحية الوصول إليها. [DB-DATABASE]';
+
+  @override
+  String get sqlServerPermissionDenied => 'رفض خادم SQL صلاحية القراءة المطلوبة. اطلب من المسؤول مراجعة صلاحيات حساب القراءة فقط. [DB-PERMISSION]';
+
+  @override
+  String get sqlServerQueryTimeout => 'انتهت مهلة استعلام التحقق بعد فتح الاتصال. [DB-QUERY-TIMEOUT]';
+
+  @override
+  String get sqlServerQueryFailed => 'تم فتح الاتصال ولكن فشل استعلام التحقق للقراءة فقط. [DB-QUERY]';
+
+  @override
+  String get sqlServerConnectionCheckFailed => 'أعاد استعلام التحقق نتيجة غير متوقعة. تواصل مع الدعم الفني. [DB-PROBE]';
+
+  @override
+  String get sqlServerCredentialUnavailable => 'تعذر الوصول إلى مخزن بيانات الاعتماد الآمن المحلي. [DB-CREDENTIAL]';
+
+  @override
+  String get sqlServerProfileSaveFailed => 'نجح التحقق من الاتصال ولكن تعذر حفظ إعداداته محلياً. [DB-SAVE]';
+
+  @override
   String get sqlServerPasswordNeeded => 'أدخل كلمة مرور أو اختر اتصالًا محفوظًا ببيانات اعتماد مخزنة.';
   @override
   String get sqlServerTableLoadFailed => 'فشل اكتشاف الجداول أو أنه غير متاح.';
