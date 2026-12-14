@@ -49,7 +49,7 @@ void main() {
     ), 'new-secret');
   });
 
-  test('targeted delete preserves old credential when rollback binding differs', () async {
+  test('targeted delete with a stale binding leaves current envelope intact', () async {
     final storage = _MemorySecureStore();
     final vault = FlutterSecureCredentialVault(storage: storage);
     await vault.savePassword(
@@ -75,6 +75,24 @@ void main() {
       securityFingerprint: 'new-binding',
     );
     expect(storage.values, isEmpty);
+  });
+
+  test('mismatched fingerprint read does not delete the current envelope', () async {
+    final storage = _MemorySecureStore();
+    final vault = FlutterSecureCredentialVault(storage: storage);
+    await vault.savePassword(
+      profileId: 'profile-a',
+      securityFingerprint: 'current-binding',
+      password: 'current-secret',
+    );
+    expect(await vault.readPassword(
+      profileId: 'profile-a',
+      securityFingerprint: 'stale-binding',
+    ), isNull);
+    expect(await vault.readPassword(
+      profileId: 'profile-a',
+      securityFingerprint: 'current-binding',
+    ), 'current-secret');
   });
 
   test('caller can restore a captured prior binding after failed profile save', () async {
