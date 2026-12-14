@@ -45,7 +45,7 @@ installer:
   candidate_format: MSIX
   selection_status: owner_decision_required
   alternative_formats: [ZIP, MSI]
-  package_version: null
+  package_version: 0.1.2
   architecture: x64
   install_scope: owner_decision_required
   upgrade_and_uninstall_policy: owner_decision_required
