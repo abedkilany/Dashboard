@@ -16,7 +16,7 @@ class LocalDashboardDatabase {
 
   static const databaseFileName = 'dashboard_v2.sqlite3';
   static const defaultWorkspaceName = '';
-  static const _schemaVersion = 3;
+  static const _schemaVersion = 4;
 
   final Database _database;
 
@@ -81,6 +81,9 @@ class LocalDashboardDatabase {
             await database.execute('ALTER TABLE sqlserver_profiles ADD COLUMN trust_certificate_id TEXT');
             await database.execute('ALTER TABLE sqlserver_profiles ADD COLUMN trust_certificate_confirmed INTEGER NOT NULL DEFAULT 0');
             await database.execute('ALTER TABLE sqlserver_profiles ADD COLUMN security_fingerprint TEXT NOT NULL DEFAULT \'\'');
+          }
+          if (oldVersion < 4) {
+            await database.execute('ALTER TABLE sqlserver_profiles ADD COLUMN trust_certificate_fingerprint TEXT');
           }
         },
       ),
@@ -163,6 +166,7 @@ class LocalDashboardDatabase {
         'connect_timeout_seconds': profile.connectTimeoutSeconds,
         'certificate_host_name': profile.certificateHostName?.trim(),
         'trust_certificate_id': profile.trustCertificateId,
+        'trust_certificate_fingerprint': profile.trustCertificateFingerprint?.toLowerCase(),
         'trust_certificate_confirmed': profile.trustCertificateConfirmed ? 1 : 0,
         'security_fingerprint': profile.securityFingerprint,
       },
@@ -187,6 +191,7 @@ class LocalDashboardDatabase {
           connectTimeoutSeconds: row['connect_timeout_seconds'] as int? ?? 12,
           certificateHostName: row['certificate_host_name'] as String?,
           trustCertificateId: row['trust_certificate_id'] as String?,
+          trustCertificateFingerprint: row['trust_certificate_fingerprint'] as String?,
           trustCertificateConfirmed: (row['trust_certificate_confirmed'] as int? ?? 0) == 1,
         ),
       ),
@@ -227,6 +232,7 @@ class LocalDashboardDatabase {
           connect_timeout_seconds INTEGER NOT NULL DEFAULT 12,
           certificate_host_name TEXT,
           trust_certificate_id TEXT,
+          trust_certificate_fingerprint TEXT,
           trust_certificate_confirmed INTEGER NOT NULL DEFAULT 0,
           security_fingerprint TEXT NOT NULL DEFAULT ''
         )

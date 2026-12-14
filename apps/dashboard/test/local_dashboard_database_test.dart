@@ -113,6 +113,38 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  test('v3 migration clears certificate identity binding for legacy profiles', () async {
+    final directory = await Directory.systemTemp.createTemp('dashboard_v3_');
+    final databasePath = p.join(directory.path, 'workspace.sqlite3');
+    final old = await databaseFactoryFfiNoIsolate.openDatabase(
+      databasePath,
+      options: OpenDatabaseOptions(version: 3, onCreate: (db, version) async {
+        await db.execute('CREATE TABLE local_settings (setting_key TEXT PRIMARY KEY NOT NULL, setting_value TEXT NOT NULL)');
+        await db.execute('CREATE TABLE synthetic_records (id INTEGER PRIMARY KEY, category TEXT NOT NULL, amount INTEGER NOT NULL)');
+        await db.execute('''CREATE TABLE sqlserver_profiles (
+          id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, host TEXT NOT NULL,
+          port INTEGER NOT NULL, database_name TEXT NOT NULL, username TEXT NOT NULL,
+          connect_timeout_seconds INTEGER NOT NULL DEFAULT 12, certificate_host_name TEXT,
+          trust_certificate_id TEXT, trust_certificate_confirmed INTEGER NOT NULL DEFAULT 0,
+          security_fingerprint TEXT NOT NULL DEFAULT '')''');
+        await db.insert('local_settings', {'setting_key': 'workspace_name', 'setting_value': 'Legacy'});
+        await db.insert('sqlserver_profiles', {'id':'p_v3', 'name':'Legacy', 'host':'db.example.test', 'port':1433, 'database_name':'Analytics', 'username':'reader', 'trust_certificate_id':'0123456789abcdef0123456789abcdef'});
+      }),
+    );
+    await old.close();
+    final migrated = await LocalDashboardDatabase.open(
+      databaseFactory: databaseFactoryFfiNoIsolate,
+      databasePath: databasePath,
+    );
+    final profile = (await migrated.loadSqlServerProfiles()).single;
+    expect(profile.trustCertificateId, '0123456789abcdef0123456789abcdef');
+    expect(profile.trustCertificateFingerprint, isNull);
+    expect(profile.trustCertificateConfirmed, isFalse);
+    expect(await migrated.hasCurrentSqlServerSecurityBinding(profile), isFalse);
+    await migrated.close();
+    await directory.delete(recursive: true);
+  });
+
   test('security binding changes with endpoint and certificate policy', () {
     const base = SqlServerConnectionProfile(
       id: 'p_sample',
@@ -136,6 +168,7 @@ void main() {
       username: 'reader',
       certificateHostName: 'sql.example.test',
       trustCertificateId: '0123456789abcdef0123456789abcdef',
+      trustCertificateFingerprint: List.filled(64, 'a').join(),
     );
     expect(changedEndpoint.securityFingerprint, isNot(base.securityFingerprint));
     expect(changedCertificate.securityFingerprint, isNot(base.securityFingerprint));

@@ -13,6 +13,7 @@ class SqlServerConnectionProfile {
     this.connectTimeoutSeconds = 12,
     this.certificateHostName,
     this.trustCertificateId,
+    this.trustCertificateFingerprint,
     this.trustCertificateConfirmed = false,
   });
 
@@ -25,6 +26,7 @@ class SqlServerConnectionProfile {
   final int connectTimeoutSeconds;
   final String? certificateHostName;
   final String? trustCertificateId;
+  final String? trustCertificateFingerprint;
   final bool trustCertificateConfirmed;
 
   /// Stable non-secret binding used to invalidate credentials/consent after a
@@ -37,6 +39,7 @@ class SqlServerConnectionProfile {
         'tls-required-v1',
         certificateHostName?.trim().toLowerCase() ?? '',
         trustCertificateId ?? '',
+        trustCertificateFingerprint?.toLowerCase() ?? '',
       ].join('\u001f');
 
   /// Returns a stable validation code; connection errors never include the
@@ -67,6 +70,20 @@ class SqlServerConnectionProfile {
             certificateHostNameValue.length > 253 ||
             RegExp(r'[\s/\\@]').hasMatch(certificateHostNameValue))) {
       return 'certificateHostNameInvalid';
+    }
+    final certificateFingerprint = trustCertificateFingerprint;
+    if (certificateFingerprint != null &&
+        !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(certificateFingerprint)) {
+      return 'certificateFingerprintInvalid';
+    }
+    if (trustCertificateId == null && certificateFingerprint != null) {
+      return 'certificateFingerprintInvalid';
+    }
+    if (trustCertificateId != null && certificateFingerprint == null) {
+      return 'certificateFingerprintMissing';
+    }
+    if (trustCertificateConfirmed && trustCertificateId == null) {
+      return 'certificateConsentInvalid';
     }
     return null;
   }

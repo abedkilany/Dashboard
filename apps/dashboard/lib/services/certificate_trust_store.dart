@@ -113,9 +113,16 @@ class CertificateTrustStore {
     return metadata;
   }
 
-  Future<String> resolvePath(String id) async {
+  Future<String> resolvePath(
+    String id, {
+    required String? expectedFingerprintSha256,
+  }) async {
     _requireWindows();
     if (!_idPattern.hasMatch(id)) throw const FormatException('certificateIdInvalid');
+    if (expectedFingerprintSha256 == null ||
+        !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(expectedFingerprintSha256)) {
+      throw const FormatException('certificateFingerprintMissing');
+    }
     final directory = await _directory();
     final file = File(p.join(directory.path, '$id.pem'));
     if (!await file.exists()) throw const FileSystemException('Trusted certificate unavailable');
@@ -132,6 +139,8 @@ class CertificateTrustStore {
     final storedNotBefore = DateTime.tryParse(metadata.notBefore);
     final storedNotAfter = DateTime.tryParse(metadata.notAfter);
     if (current == null ||
+        (current['fingerprintSha256'] as String? ?? '').toLowerCase() !=
+            expectedFingerprintSha256.toLowerCase() ||
         current['subject'] != metadata.subject ||
         current['fingerprintSha256'] != metadata.fingerprintSha256 ||
         currentNotBefore == null || currentNotAfter == null ||

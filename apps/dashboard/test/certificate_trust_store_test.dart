@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
@@ -37,10 +38,19 @@ void main() {
     );
     const pem = '-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n';
     final metadata = await store.importPemBytes(Uint8List.fromList(pem.codeUnits));
-    final pemPath = await store.resolvePath(metadata.id);
+    final pemPath = await store.resolvePath(
+      metadata.id,
+      expectedFingerprintSha256: metadata.fingerprintSha256,
+    );
     expect(await File(pemPath).exists(), isTrue);
     await File(p.join(root.path, 'certificate-trust', '${metadata.id}.pem'))
         .writeAsString('-----BEGIN CERTIFICATE-----\nREPLACED\n-----END CERTIFICATE-----\n');
-    await expectLater(store.resolvePath(metadata.id), throwsFormatException);
+    final metadataPath = File(p.join(root.path, 'certificate-trust', '${metadata.id}.json'));
+    final replacedMetadata = metadata.toJson()..['fingerprintSha256'] = List.filled(64, 'b').join();
+    await metadataPath.writeAsString(jsonEncode(replacedMetadata));
+    await expectLater(
+      store.resolvePath(metadata.id, expectedFingerprintSha256: metadata.fingerprintSha256),
+      throwsFormatException,
+    );
   });
 }
