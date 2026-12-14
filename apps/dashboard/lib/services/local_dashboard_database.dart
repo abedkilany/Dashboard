@@ -16,7 +16,7 @@ class LocalDashboardDatabase {
 
   static const databaseFileName = 'dashboard_v2.sqlite3';
   static const defaultWorkspaceName = '';
-  static const _schemaVersion = 2;
+  static const _schemaVersion = 3;
 
   final Database _database;
 
@@ -74,6 +74,13 @@ class LocalDashboardDatabase {
         onUpgrade: (database, oldVersion, newVersion) async {
           if (oldVersion < 2) {
             await _createConnectionProfiles(database);
+          }
+          if (oldVersion < 3) {
+            await database.execute('ALTER TABLE sqlserver_profiles ADD COLUMN connect_timeout_seconds INTEGER NOT NULL DEFAULT 12');
+            await database.execute('ALTER TABLE sqlserver_profiles ADD COLUMN certificate_host_name TEXT');
+            await database.execute('ALTER TABLE sqlserver_profiles ADD COLUMN trust_certificate_id TEXT');
+            await database.execute('ALTER TABLE sqlserver_profiles ADD COLUMN trust_certificate_confirmed INTEGER NOT NULL DEFAULT 0');
+            await database.execute('ALTER TABLE sqlserver_profiles ADD COLUMN security_fingerprint TEXT NOT NULL DEFAULT \'\'');
           }
         },
       ),
@@ -153,6 +160,11 @@ class LocalDashboardDatabase {
         'port': profile.port,
         'database_name': profile.database,
         'username': profile.username,
+        'connect_timeout_seconds': profile.connectTimeoutSeconds,
+        'certificate_host_name': profile.certificateHostName?.trim(),
+        'trust_certificate_id': profile.trustCertificateId,
+        'trust_certificate_confirmed': profile.trustCertificateConfirmed ? 1 : 0,
+        'security_fingerprint': profile.securityFingerprint,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -172,6 +184,10 @@ class LocalDashboardDatabase {
           port: row['port'] as int,
           database: row['database_name'] as String,
           username: row['username'] as String,
+          connectTimeoutSeconds: row['connect_timeout_seconds'] as int? ?? 12,
+          certificateHostName: row['certificate_host_name'] as String?,
+          trustCertificateId: row['trust_certificate_id'] as String?,
+          trustCertificateConfirmed: (row['trust_certificate_confirmed'] as int? ?? 0) == 1,
         ),
       ),
     );
@@ -191,7 +207,12 @@ class LocalDashboardDatabase {
           host TEXT NOT NULL,
           port INTEGER NOT NULL,
           database_name TEXT NOT NULL,
-          username TEXT NOT NULL
+          username TEXT NOT NULL,
+          connect_timeout_seconds INTEGER NOT NULL DEFAULT 12,
+          certificate_host_name TEXT,
+          trust_certificate_id TEXT,
+          trust_certificate_confirmed INTEGER NOT NULL DEFAULT 0,
+          security_fingerprint TEXT NOT NULL DEFAULT ''
         )
       ''');
 

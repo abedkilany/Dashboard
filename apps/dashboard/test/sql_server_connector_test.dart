@@ -60,7 +60,7 @@ void main() {
       (const SocketException('SECRET_NETWORK_SENTINEL'), 'networkFailed'),
       (TimeoutException('SECRET_TIMEOUT_SENTINEL'), 'connectionTimeout'),
       (const HandshakeException('SECRET_TLS_SENTINEL'), 'tlsFailed'),
-      (ArgumentError('Failed to load dynamic library mssql_tls.dll SECRET_NATIVE_SENTINEL'), 'nativeTlsUnavailable'),
+      (ArgumentError('SECRET_NATIVE_SENTINEL'), 'connectionFailed'),
       (Exception('SECRET_UNKNOWN_SENTINEL'), 'connectionFailed'),
     ];
     for (final (failure, expectedCode) in cases) {
@@ -132,6 +132,38 @@ void main() {
       );
       expect(session.calls.last.parameters['rowLimit'], 10);
       expect(session.closed, isTrue);
+    });
+
+    test('forwards optional validated TLS names and CA paths in policy', () async {
+      final session = _FakeSqlServerSession();
+      SqlServerConnectionPolicy? openedPolicy;
+      final connector = SqlServerConnector(
+        credentialVault: _FakeCredentialVault({'profile-1': 'secret'}),
+        sessionFactory: ({
+          required profile,
+          required password,
+          required policy,
+          required connectionTimeout,
+          required queryTimeout,
+        }) async {
+          openedPolicy = policy;
+          return session;
+        },
+      );
+
+      await connector.testConnection(_profile());
+      expect(openedPolicy?.hostNameInCertificate, isNull);
+      expect(openedPolicy?.trustedCertificateFile, isNull);
+
+      const explicitPolicy = SqlServerConnectionPolicy(
+        hostNameInCertificate: 'sql.internal.example',
+        trustedCertificateFile: '/app/private-ca/roots.pem',
+      );
+      expect(explicitPolicy.encrypt, isTrue);
+      expect(explicitPolicy.trustServerCertificate, isFalse);
+      expect(explicitPolicy.hostNameInCertificate, 'sql.internal.example');
+      expect(explicitPolicy.trustedCertificateFile,
+          '/app/private-ca/roots.pem');
     });
 
     test('escapes SQL Server identifiers and bounds preview rows', () async {

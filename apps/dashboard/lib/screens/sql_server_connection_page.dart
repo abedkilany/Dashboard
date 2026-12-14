@@ -33,6 +33,9 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
   final _databaseController = TextEditingController();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _certificateHostController = TextEditingController();
+  final _timeoutController = TextEditingController(text: '12');
+  bool _advancedSettingsExpanded = false;
   List<SqlServerConnectionProfile> _profiles = const [];
   List<SqlServerTableReference> _tables = const [];
   List<SqlServerColumnReference> _columns = const [];
@@ -58,6 +61,8 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
     _databaseController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
+    _certificateHostController.dispose();
+    _timeoutController.dispose();
     super.dispose();
   }
 
@@ -95,12 +100,16 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         _portController.text = '1433';
         _databaseController.clear();
         _usernameController.clear();
+        _certificateHostController.clear();
+        _timeoutController.text = '12';
       } else {
         _nameController.text = profile.name;
         _hostController.text = profile.host;
         _portController.text = profile.port.toString();
         _databaseController.text = profile.database;
         _usernameController.text = profile.username;
+        _certificateHostController.text = profile.certificateHostName ?? '';
+        _timeoutController.text = profile.connectTimeoutSeconds.toString();
       }
       _passwordController.clear();
     });
@@ -122,6 +131,10 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       port: int.parse(_portController.text.trim()),
       database: _databaseController.text.trim(),
       username: _usernameController.text.trim(),
+      connectTimeoutSeconds: int.parse(_timeoutController.text.trim()),
+      certificateHostName: _certificateHostController.text.trim().isEmpty
+          ? null
+          : _certificateHostController.text.trim(),
     );
     final validationError = profile.validationErrorCode();
     if (validationError != null) {
@@ -134,7 +147,9 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
     final original = _profiles.where((item) => item.id == profile.id).firstOrNull;
     if (newPassword.isEmpty && (original == null ||
         original.host != profile.host || original.port != profile.port ||
-        original.database != profile.database || original.username != profile.username)) {
+        original.database != profile.database || original.username != profile.username ||
+        original.certificateHostName != profile.certificateHostName ||
+        original.trustCertificateId != profile.trustCertificateId)) {
       setState(() => _selectedStatus = 'passwordNeeded');
       return;
     }
@@ -434,6 +449,49 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
                                 (value.isEmpty && _selectedProfileId == null)
                             ? strings.sqlServerPasswordNeeded
                             : null,
+                      ),
+                      ExpansionTile(
+                        initiallyExpanded: _advancedSettingsExpanded,
+                        onExpansionChanged: (expanded) =>
+                            _advancedSettingsExpanded = expanded,
+                        title: Text(strings.sqlServerAdvancedSettings),
+                        children: [
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                bottom: 12,
+                              ),
+                              child: Text(strings.sqlServerTlsRequired),
+                            ),
+                          ),
+                          _textField(
+                            _certificateHostController,
+                            strings.sqlServerCertificateHostName,
+                            textDirection: TextDirection.ltr,
+                            validator: (value) {
+                              final host = value?.trim() ?? '';
+                              return host.isNotEmpty &&
+                                      (host.length > 253 ||
+                                          RegExp(r'[\s/\\@]').hasMatch(host))
+                                  ? strings.sqlServerTestFailed
+                                  : null;
+                            },
+                          ),
+                          _textField(
+                            _timeoutController,
+                            strings.sqlServerConnectTimeout,
+                            keyboardType: TextInputType.number,
+                            validator: (value) {
+                              final timeout = int.tryParse(value?.trim() ?? '');
+                              return timeout == null ||
+                                      timeout < 1 ||
+                                      timeout > 60
+                                  ? strings.sqlServerTimeoutRange
+                                  : null;
+                            },
+                          ),
+                        ],
                       ),
                     ],
                   ),

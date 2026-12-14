@@ -60,4 +60,32 @@ void main() {
     );
     await database.close();
   });
+
+  test('migrates v2 profiles with required TLS defaults', () async {
+    final directory = await Directory.systemTemp.createTemp('dashboard_v2_');
+    final databasePath = p.join(directory.path, 'workspace.sqlite3');
+    final old = await databaseFactoryFfiNoIsolate.openDatabase(
+      databasePath,
+      options: OpenDatabaseOptions(version: 2, onCreate: (db, version) async {
+        await db.execute('CREATE TABLE local_settings (setting_key TEXT PRIMARY KEY NOT NULL, setting_value TEXT NOT NULL)');
+        await db.execute('CREATE TABLE synthetic_records (id INTEGER PRIMARY KEY, category TEXT NOT NULL, amount INTEGER NOT NULL)');
+        await db.execute('CREATE TABLE sqlserver_profiles (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, database_name TEXT NOT NULL, username TEXT NOT NULL)');
+        await db.insert('local_settings', {'setting_key': 'workspace_name', 'setting_value': 'Legacy'});
+        await db.insert('sqlserver_profiles', {'id':'p_legacy', 'name':'Legacy', 'host':'db.example.test', 'port':1433, 'database_name':'Analytics', 'username':'reader'});
+      }),
+    );
+    await old.close();
+    final migrated = await LocalDashboardDatabase.open(
+      databaseFactory: databaseFactoryFfiNoIsolate,
+      databasePath: databasePath,
+    );
+    final profile = (await migrated.loadSqlServerProfiles()).single;
+    expect(profile.connectTimeoutSeconds, 12);
+    expect(profile.certificateHostName, isNull);
+    expect(profile.trustCertificateId, isNull);
+    expect(profile.trustCertificateConfirmed, isFalse);
+    expect(profile.securityFingerprint, contains('tls-required-v1'));
+    await migrated.close();
+    await directory.delete(recursive: true);
+  });
 }

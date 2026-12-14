@@ -10,6 +10,10 @@ class SqlServerConnectionProfile {
     required this.database,
     required this.username,
     this.port = 1433,
+    this.connectTimeoutSeconds = 12,
+    this.certificateHostName,
+    this.trustCertificateId,
+    this.trustCertificateConfirmed = false,
   });
 
   final String id;
@@ -18,6 +22,22 @@ class SqlServerConnectionProfile {
   final int port;
   final String database;
   final String username;
+  final int connectTimeoutSeconds;
+  final String? certificateHostName;
+  final String? trustCertificateId;
+  final bool trustCertificateConfirmed;
+
+  /// Stable non-secret binding used to invalidate credentials/consent after a
+  /// connection or TLS policy change. It is stored beside the profile only.
+  String get securityFingerprint => [
+        host.trim().toLowerCase(),
+        port.toString(),
+        database.trim().toLowerCase(),
+        username.trim(),
+        'tls-required-v1',
+        certificateHostName?.trim().toLowerCase() ?? '',
+        trustCertificateId ?? '',
+      ].join('\u001f');
 
   /// Returns a stable validation code; connection errors never include the
   /// profile password or raw connection string.
@@ -37,6 +57,16 @@ class SqlServerConnectionProfile {
     }
     if (username.trim().isEmpty || username.length > 128) {
       return 'usernameInvalid';
+    }
+    if (connectTimeoutSeconds < 1 || connectTimeoutSeconds > 60) {
+      return 'connectTimeoutInvalid';
+    }
+    final certificateHostNameValue = certificateHostName?.trim();
+    if (certificateHostNameValue != null &&
+        (certificateHostNameValue.isEmpty ||
+            certificateHostNameValue.length > 253 ||
+            RegExp(r'[\s/\\@]').hasMatch(certificateHostNameValue))) {
+      return 'certificateHostNameInvalid';
     }
     return null;
   }

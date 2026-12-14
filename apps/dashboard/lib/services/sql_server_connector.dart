@@ -58,6 +58,8 @@ class SqlServerConnectionPolicy {
     this.encrypt = true,
     this.trustServerCertificate = false,
     this.readOnlyIntent = true,
+    this.hostNameInCertificate,
+    this.trustedCertificateFile,
   });
 
   final bool encrypt;
@@ -66,6 +68,14 @@ class SqlServerConnectionPolicy {
   /// ApplicationIntent=ReadOnly requests routing to a readable replica. The
   /// server does not treat this as an authorization policy.
   final bool readOnlyIntent;
+
+  /// Optional DNS name used for TLS SNI and certificate hostname validation.
+  /// When absent, the profile host is used.
+  final String? hostNameInCertificate;
+
+  /// Optional PEM CA file for native OpenSSL verification. The driver uses
+  /// this in place of OpenSSL default trust paths when supplied.
+  final String? trustedCertificateFile;
 }
 
 /// SQL Server connector limited to metadata discovery and bounded table reads.
@@ -77,7 +87,7 @@ class SqlServerConnectionPolicy {
 class SqlServerConnector {
   SqlServerConnector({
     required CredentialVault credentialVault,
-    Duration connectionTimeout = const Duration(seconds: 12),
+    Duration? connectionTimeout,
     Duration queryTimeout = const Duration(seconds: 20),
     SqlServerSessionFactory? sessionFactory,
   })  : _credentialVault = credentialVault,
@@ -223,8 +233,11 @@ class SqlServerConnector {
       connection = await _sessionFactory(
         profile: profile,
         password: password,
-        policy: connectionPolicy,
-        connectionTimeout: _connectionTimeout,
+        policy: SqlServerConnectionPolicy(
+          hostNameInCertificate: profile.certificateHostName?.trim(),
+        ),
+        connectionTimeout: _connectionTimeout ??
+            Duration(seconds: profile.connectTimeoutSeconds),
         queryTimeout: _queryTimeout,
       );
     } catch (error) {
@@ -278,50 +291,9 @@ class SqlServerConnector {
       if (code != null && code != 0) {
         return opening ? 'connectionFailed' : 'queryFailed';
       }
-      final message = error.message.toString().toLowerCase();
-      if (_nativeTlsLoadFailure(message)) return 'nativeTlsUnavailable';
-      if (message.contains('certificate verify failed') ||
-          message.contains('certificate verification failed') ||
-          message.contains('certificate validation failed') ||
-          message.contains('hostname mismatch') ||
-          message.contains('self-signed certificate') ||
-          message.contains('unable to get local issuer certificate') ||
-          message.contains('tls handshake') ||
-          message.contains('ssl handshake') ||
-          message.contains('server requires encryption') ||
-          message.contains('server does not support encryption')) {
-        return 'tlsFailed';
-      }
-      if (message.contains('connection timed out') ||
-          message.contains('connection timeout') ||
-          message.contains('login timeout') ||
-          message.contains('query timeout') ||
-          message.contains('timed out')) {
-        return opening ? 'connectionTimeout' : 'queryTimeout';
-      }
-      if (message.contains('connection refused') ||
-          message.contains('network is unreachable') ||
-          message.contains('no route to host') ||
-          message.contains('failed host lookup') ||
-          message.contains('socketexception')) {
-        return 'networkFailed';
-      }
-      if (message.contains('login failed for user')) return 'loginRejected';
-    }
-    if (error is ArgumentError && error.message is String &&
-        _nativeTlsLoadFailure((error.message as String).toLowerCase())) {
-      return 'nativeTlsUnavailable';
     }
     return opening ? 'connectionFailed' : 'queryFailed';
   }
-
-  static bool _nativeTlsLoadFailure(String message) =>
-      (message.contains('mssql_tls') || message.contains('native tls helper')) &&
-      (message.contains('failed to load') ||
-          message.contains('could not load') ||
-          message.contains('cannot load') ||
-          message.contains('not found') ||
-          message.contains('missing'));
 
   static Future<SqlServerSession> _openMssqlSession({
     required SqlServerConnectionProfile profile,
@@ -338,6 +310,9 @@ class SqlServerConnector {
       database: profile.database,
       encrypt: policy.encrypt,
       trustServerCertificate: policy.trustServerCertificate,
+      trustedCertificateFile: policy.trustedCertificateFile,
+      hostNameInCertificate:
+          policy.hostNameInCertificate ?? profile.host.trim(),
       timeout: connectionTimeout,
       queryTimeout: queryTimeout,
       readOnlyIntent: policy.readOnlyIntent,
