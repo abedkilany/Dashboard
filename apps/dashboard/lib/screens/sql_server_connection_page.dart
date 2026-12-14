@@ -16,12 +16,14 @@ class SqlServerConnectionPage extends StatefulWidget {
     required this.database,
     required this.connector,
     required this.credentialVault,
+    this.certificateTrustStore,
     super.key,
   });
 
   final LocalDashboardDatabase database;
   final SqlServerConnector connector;
   final CredentialVault credentialVault;
+  final CertificateTrustStore? certificateTrustStore;
 
   @override
   State<SqlServerConnectionPage> createState() =>
@@ -39,9 +41,12 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
   final _certificateHostController = TextEditingController();
   final _timeoutController = TextEditingController(text: '12');
   bool _advancedSettingsExpanded = false;
-  final _certificateTrustStore = CertificateTrustStore();
+  static final _defaultCertificateTrustStore = CertificateTrustStore();
+  CertificateTrustStore get _certificateTrustStore =>
+      widget.certificateTrustStore ?? _defaultCertificateTrustStore;
   TrustedCertificateMetadata? _trustedCertificate;
   String? _trustCertificateId;
+  String? _trustCertificateFingerprint;
   bool _trustConsentForCurrentBinding = false;
   List<SqlServerConnectionProfile> _profiles = const [];
   List<SqlServerTableReference> _tables = const [];
@@ -120,6 +125,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       }
       _passwordController.clear();
       _trustCertificateId = profile?.trustCertificateId;
+      _trustCertificateFingerprint = profile?.trustCertificateFingerprint;
       _trustConsentForCurrentBinding = profile?.trustCertificateConfirmed ?? false;
       _trustedCertificate = null;
     });
@@ -130,6 +136,13 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
 
   Future<void> _loadTrustedCertificate(String id) async {
     try {
+      final profile = _profiles.where((item) => item.trustCertificateId == id).firstOrNull;
+      final fingerprint = profile?.trustCertificateFingerprint ??
+          _trustCertificateFingerprint;
+      await _certificateTrustStore.resolvePath(
+        id,
+        expectedFingerprintSha256: fingerprint,
+      );
       final metadata = await _certificateTrustStore.metadataFor(id);
       if (mounted && _trustCertificateId == id) {
         setState(() => _trustedCertificate = metadata);
@@ -155,6 +168,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       setState(() {
         _trustedCertificate = metadata;
         _trustCertificateId = metadata.id;
+        _trustCertificateFingerprint = metadata.fingerprintSha256;
         _trustConsentForCurrentBinding = false;
       });
     } catch (_) {
@@ -184,6 +198,8 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
           ? null
           : _certificateHostController.text.trim(),
       trustCertificateId: _trustCertificateId,
+        trustCertificateFingerprint: _trustCertificateFingerprint,
+      trustCertificateFingerprint: _trustCertificateFingerprint,
       trustCertificateConfirmed: _trustConsentForCurrentBinding,
     );
     final validationError = profile.validationErrorCode();
@@ -199,7 +215,8 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         original.host != profile.host || original.port != profile.port ||
         original.database != profile.database || original.username != profile.username ||
         original.certificateHostName != profile.certificateHostName ||
-        original.trustCertificateId != profile.trustCertificateId)) {
+        original.trustCertificateId != profile.trustCertificateId ||
+        original.trustCertificateFingerprint != profile.trustCertificateFingerprint)) {
       setState(() => _selectedStatus = 'passwordNeeded');
       return;
     }
@@ -210,6 +227,21 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
             !original.trustCertificateConfirmed)) {
       final metadata = _trustedCertificate;
       if (metadata == null) {
+        setState(() => _selectedStatus = 'certificateUnavailable');
+        return;
+      }
+      try {
+        await _certificateTrustStore.resolvePath(
+          metadata.id,
+          expectedFingerprintSha256: profile.trustCertificateFingerprint,
+        );
+        final latest = await _certificateTrustStore.metadataFor(metadata.id);
+        if (latest.fingerprintSha256 != metadata.fingerprintSha256 ||
+            latest.notAfter != metadata.notAfter) {
+          setState(() => _selectedStatus = 'certificateUnavailable');
+          return;
+        }
+      } catch (_) {
         setState(() => _selectedStatus = 'certificateUnavailable');
         return;
       }
@@ -236,6 +268,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         connectTimeoutSeconds: profile.connectTimeoutSeconds,
         certificateHostName: profile.certificateHostName,
         trustCertificateId: profile.trustCertificateId,
+        trustCertificateFingerprint: profile.trustCertificateFingerprint,
         trustCertificateConfirmed: true,
       );
     }
@@ -402,6 +435,10 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
   Future<void> _forgetProfile() async {
     final id = _selectedProfileId;
     if (id == null) return;
+    final certificateId = _profiles
+        .where((profile) => profile.id == id)
+        .map((profile) => profile.trustCertificateId)
+        .firstOrNull;
     final strings = AppLocalizations.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
@@ -426,6 +463,10 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       await widget.credentialVault.deletePassword(profileId: id);
       await widget.database.deleteSqlServerProfile(id);
       await _loadProfiles();
+      if (certificateId != null &&
+          !_profiles.any((profile) => profile.trustCertificateId == certificateId)) {
+        await _certificateTrustStore.delete(certificateId);
+      }
       if (mounted) _selectSavedProfile(null);
       if (mounted) {
         setState(() => _selectedStatus = 'profileDeleted');

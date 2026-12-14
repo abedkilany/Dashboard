@@ -9,12 +9,79 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../lib/l10n/generated/app_localizations.dart';
 import '../lib/screens/sql_server_connection_page.dart';
 import '../lib/services/credential_vault.dart';
+import '../lib/services/certificate_trust_store.dart';
 import '../lib/services/local_dashboard_database.dart';
 import '../lib/services/sql_server_connection_profile.dart';
 import '../lib/services/sql_server_connector.dart';
 
 void main() {
   setUpAll(sqfliteFfiInit);
+
+  testWidgets('certificate consent precedes connection and endpoint changes require password', (tester) async {
+    final vault = _MemoryCredentialVault();
+    var connectionAttempts = 0;
+    Future<SqlServerSession> openSession({
+      required SqlServerConnectionProfile profile,
+      required String password,
+      required SqlServerConnectionPolicy policy,
+      required Duration connectionTimeout,
+      required Duration queryTimeout,
+    }) async {
+      connectionAttempts++;
+      return _FakeSqlServerSession();
+    }
+
+    final directory = await Directory.systemTemp.createTemp('dashboard_trust_widget_');
+    final database = await LocalDashboardDatabase.open(
+      databaseFactory: databaseFactoryFfiNoIsolate,
+      databasePath: p.join(directory.path, 'workspace.sqlite3'),
+    );
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await database.close();
+      await directory.delete(recursive: true);
+    });
+    final profile = SqlServerConnectionProfile(
+      id: 'p_trust_test', name: 'Trusted source', host: 'sql.example.test',
+      database: 'Analytics', username: 'reader', trustCertificateId: 'a' * 32,
+      trustCertificateFingerprint: 'b' * 64, trustCertificateConfirmed: false,
+    );
+    await database.saveSqlServerProfile(profile);
+    await vault.savePassword(profileId: profile.id, password: 'synthetic-password');
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: const [
+        AppLocalizations.delegate, GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
+      ],
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: SqlServerConnectionPage(
+        database: database,
+        connector: SqlServerConnector(credentialVault: vault, sessionFactory: openSession),
+        credentialVault: vault,
+        certificateTrustStore: _FakeCertificateTrustStore(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Saved connections'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Trusted source').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Test and save connection'));
+    await tester.pumpAndSettle();
+    expect(find.text('Trust this certificate authority?'), findsOneWidget);
+    expect(connectionAttempts, 0);
+    expect(find.textContaining('SHA-256:'), findsOneWidget);
+    await tester.tap(find.text('Trust for this connection'));
+    await tester.pumpAndSettle();
+    expect(connectionAttempts, 1);
+    expect((await database.loadSqlServerProfiles()).single.trustCertificateConfirmed, isTrue);
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Server host'), 'other.example.test');
+    await tester.tap(find.text('Test and save connection'));
+    await tester.pumpAndSettle();
+    expect(connectionAttempts, 1);
+    expect(find.textContaining('Enter a password'), findsOneWidget);
+  });
 
   testWidgets(
     'obscures password, persists non-secret profile, and classifies TLS failure',
@@ -181,6 +248,30 @@ class _MemoryCredentialVault implements CredentialVault {
   Future<void> deletePassword({required String profileId}) async {
     _values.remove(profileId);
   }
+}
+
+class _FakeCertificateTrustStore extends CertificateTrustStore {
+  static const metadata = TrustedCertificateMetadata(
+    id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    subject: 'CN=Test Internal CA',
+    fingerprintSha256: 'b' * 64,
+    notBefore: '2026-01-01T00:00:00.000Z',
+    notAfter: '2027-01-01T00:00:00.000Z',
+  );
+
+  @override
+  Future<String> resolvePath(String id, {required String? expectedFingerprintSha256}) async {
+    if (id != metadata.id || expectedFingerprintSha256 != metadata.fingerprintSha256) {
+      throw const FormatException('certificateTrustMaterialChanged');
+    }
+    return 'synthetic-trust-file-path';
+  }
+
+  @override
+  Future<TrustedCertificateMetadata> metadataFor(String id) async => metadata;
+
+  @override
+  Future<void> delete(String id) async {}
 }
 
 class _FakeSqlServerSession implements SqlServerSession {
