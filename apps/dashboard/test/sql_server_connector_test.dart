@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import '../lib/services/certificate_trust_store.dart';
 import '../lib/services/credential_vault.dart';
 import '../lib/services/sql_server_connection_profile.dart';
 import '../lib/services/sql_server_connector.dart';
@@ -22,7 +23,7 @@ void main() {
       expect(_profile().validationErrorCode(), isNull);
     });
 
-    test('fails closed when selected certificate trust cannot be resolved',
+    test('fails closed when selected certificate trust lacks consent',
         () async {
       var sessionFactoryCalled = false;
       final connector = SqlServerConnector(
@@ -44,11 +45,79 @@ void main() {
         throwsA(isA<SqlServerConnectorException>().having(
           (error) => error.code,
           'code',
+          'certificateTrustConfirmationRequired',
+        )),
+      );
+      expect(sessionFactoryCalled, isFalse);
+    });
+
+    test('fails closed when confirmed certificate trust cannot be resolved',
+        () async {
+      var sessionFactoryCalled = false;
+      final connector = SqlServerConnector(
+        credentialVault: _FakeCredentialVault({'profile-1': 'secret'}),
+        certificateTrustStore: _FakeCertificateTrustStore(
+          onResolve: (_) async => throw const FileSystemException('missing'),
+        ),
+        sessionFactory: ({
+          required profile,
+          required password,
+          required policy,
+          required connectionTimeout,
+          required queryTimeout,
+        }) async {
+          sessionFactoryCalled = true;
+          return _FakeSqlServerSession();
+        },
+      );
+
+      await expectLater(
+        connector.testConnection(_profile(
+          trustCertificateId: '0123456789abcdef0123456789abcdef',
+          trustCertificateConfirmed: true,
+        )),
+        throwsA(isA<SqlServerConnectorException>().having(
+          (error) => error.code,
+          'code',
           'certificateTrustUnavailable',
         )),
       );
       expect(sessionFactoryCalled, isFalse);
     });
+
+    if (Platform.isWindows) {
+      test('passes confirmed managed CA path to the TLS driver policy',
+          () async {
+        final session = _FakeSqlServerSession();
+        SqlServerConnectionPolicy? openedPolicy;
+        final connector = SqlServerConnector(
+          credentialVault: _FakeCredentialVault({'profile-1': 'secret'}),
+          certificateTrustStore: _FakeCertificateTrustStore(
+            onResolve: (_) async => r'C:\app-support\certificate-trust\ca.pem',
+          ),
+          sessionFactory: ({
+            required profile,
+            required password,
+            required policy,
+            required connectionTimeout,
+            required queryTimeout,
+          }) async {
+            openedPolicy = policy;
+            return session;
+          },
+        );
+
+        await connector.testConnection(_profile(
+          trustCertificateId: '0123456789abcdef0123456789abcdef',
+          trustCertificateConfirmed: true,
+        ));
+
+        expect(openedPolicy?.trustedCertificateFile,
+            r'C:\app-support\certificate-trust\ca.pem');
+        expect(openedPolicy?.encrypt, isTrue);
+        expect(openedPolicy?.trustServerCertificate, isFalse);
+      });
+    }
   });
 
   group('credential vault key isolation', () {
@@ -272,6 +341,7 @@ SqlServerConnectionProfile _profile({
   int connectTimeoutSeconds = 12,
   String? certificateHostName,
   String? trustCertificateId,
+  bool trustCertificateConfirmed = false,
 }) =>
     SqlServerConnectionProfile(
       id: id,
@@ -283,7 +353,17 @@ SqlServerConnectionProfile _profile({
       connectTimeoutSeconds: connectTimeoutSeconds,
       certificateHostName: certificateHostName,
       trustCertificateId: trustCertificateId,
+      trustCertificateConfirmed: trustCertificateConfirmed,
     );
+
+class _FakeCertificateTrustStore extends CertificateTrustStore {
+  _FakeCertificateTrustStore({required this.onResolve});
+
+  final Future<String> Function(String id) onResolve;
+
+  @override
+  Future<String> resolvePath(String id) => onResolve(id);
+}
 
 SqlServerConnector _connector(_FakeSqlServerSession session) => SqlServerConnector(
       credentialVault: _FakeCredentialVault({'profile-1': 'secret'}),
