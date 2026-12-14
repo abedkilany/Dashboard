@@ -1,0 +1,179 @@
+name: R02 Windows MSI — secure connection profiles 0.1.2
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r02-windows-msi-compat-012.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: r02-windows-package-e2bd6d0cb4f048524e07897c00a1ad1f500ff7bd
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: ${{ github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.event.before == 'b5732dba4a1a88d9fde551f317e82c3ed258777a' && github.run_attempt == 1 }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      FLUTTER_VERSION: '3.50.2'
+      FLUTTER_REVISION: 7ba05ddf9b7af365a5d690bd7c42718d74a17a75
+      FLUTTER_ARCHIVE_SHA256: 66e36808bef44e7eea605e13cb18e809ff6529d4fbda8bb330a0a1e6603775e8
+      TARGET_SHA: e2bd6d0cb4f048524e07897c00a1ad1f500ff7bd
+    steps:
+      # The owner explicitly requested a Windows installer in chat and previously
+      # delegated execution to the lead. This is a single packaging run, not a
+      # test or acceptance run. Existing manual validation gates remain unchanged.
+      - name: Record Windows-only prototype packaging scope
+        run: |
+          "Owner-requested Windows x64 internal prototype MSI only; target $env:TARGET_SHA" >> $env:GITHUB_STEP_SUMMARY
+          "Android deferred. No automated tests, app launch, customer data or commercial release. Source-license review: Issue #145 comment 7651144417." >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Check out pinned revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          ref: 'e2bd6d0cb4f048524e07897c00a1ad1f500ff7bd'
+          persist-credentials: false
+
+      - name: Verify source revision
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:TARGET_SHA -notmatch '^[0-9a-fA-F]{40}$') { throw 'Target SHA is not a full commit SHA' }
+          if ((git rev-parse HEAD).Trim() -ne $env:TARGET_SHA) { throw 'Checked out SHA does not match the authorized SHA' }
+          $lockPath = Join-Path (Get-Location) 'apps/dashboard/pubspec.lock'
+          $expectedHash = 'b29bfa836b0e09caf9f8b71a7c52b4a712edc96c9318f944c3b6af5514965d63'
+          $expectedBlob = '68437208d844daa6a6744b573cd66caac0934c89'
+          $treeBlob = (git rev-parse 'HEAD:apps/dashboard/pubspec.lock').Trim()
+          if ($LASTEXITCODE -ne 0 -or $treeBlob -ne $expectedBlob) { throw 'Pinned Git lock blob mismatch' }
+          # Normalize Windows checkout CRLF only; do not accept any content change.
+          $utf8 = [System.Text.UTF8Encoding]::new($false, $true)
+          $original = [System.IO.File]::ReadAllBytes($lockPath)
+          $normalized = $utf8.GetString($original).Replace("`r`n", "`n")
+          $bytes = $utf8.GetBytes($normalized)
+          $normalizedHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+          Write-Host "Normalized lock SHA256: $normalizedHash; expected: $expectedHash"
+          if ($normalizedHash -ne $expectedHash) { throw 'Pinned normalized lock hash mismatch' }
+          [System.IO.File]::WriteAllBytes($lockPath, $bytes)
+          if ((Get-FileHash $lockPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedHash) { throw 'Written lock hash mismatch' }
+          $workingBlob = (git hash-object --no-filters -- $lockPath).Trim()
+          if ($LASTEXITCODE -ne 0 -or $workingBlob -ne $expectedBlob) { throw 'Normalized lock Git blob mismatch' }
+          "Verified normalized dependency lock: $normalizedHash" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Download and verify pinned Flutter SDK
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'flutter-windows.zip'
+          $root = Join-Path $env:RUNNER_TEMP 'flutter-sdk'
+          $url = "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$env:FLUTTER_VERSION-stable.zip"
+          & curl.exe --fail --location --retry 2 --output $zip $url
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter download failed' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:FLUTTER_ARCHIVE_SHA256) { throw 'Flutter archive hash mismatch' }
+          New-Item -ItemType Directory -Path $root | Out-Null
+          & tar.exe -xf $zip -C $root
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter extraction failed' }
+          $sdk = Join-Path $root 'flutter'
+          if ((git -C $sdk rev-parse HEAD).Trim() -ne $env:FLUTTER_REVISION) { throw 'Flutter revision mismatch' }
+          (Join-Path $sdk 'bin') >> $env:GITHUB_PATH
+
+      - name: Restore locked app dependencies
+        working-directory: apps/dashboard
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { throw 'Locked dependency restore failed' }
+
+      - name: Build Windows application bundle
+        working-directory: apps/dashboard
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter build windows --release --no-pub --target lib/main.dart --build-name=0.1.2 --build-number=3
+          if ($LASTEXITCODE -ne 0) { throw 'Windows release build failed' }
+          $release = Join-Path (Get-Location) 'build/windows/x64/runner/Release'
+          foreach ($file in @('dashboard.exe', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat', 'data/flutter_assets')) {
+            if (-not (Test-Path (Join-Path $release $file))) { throw "Missing Flutter release payload: $file" }
+          }
+          "WINDOWS_RELEASE=$release" >> $env:GITHUB_ENV
+
+      - name: Include app-local Microsoft C++ runtime
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (-not (Test-Path $vswhere)) { throw 'Visual Studio locator not found on runner' }
+          $vs = @((& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath) | Where-Object { $_ })
+          if ($vs.Count -ne 1) { throw 'Expected one Visual Studio C++ toolchain' }
+          $redistRoot = Join-Path $vs[0] 'VC\Redist\MSVC'
+          if (-not (Test-Path $redistRoot -PathType Container)) { throw "Missing VC redist root: $redistRoot" }
+          $requiredCrt = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll')
+          # v143 is a toolset alias, not a System.Version. Only sort numeric directories.
+          $candidates = @(Get-ChildItem -LiteralPath $redistRoot -Directory | Where-Object {
+            $parsed = $null
+            [version]::TryParse($_.Name, [ref]$parsed)
+          } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object {
+            Join-Path $_.FullName 'x64\Microsoft.VC143.CRT'
+          })
+          $candidates += (Join-Path $redistRoot 'v143\x64\Microsoft.VC143.CRT')
+          $crt = $null
+          foreach ($candidate in $candidates) {
+            if (-not (Test-Path -LiteralPath $candidate -PathType Container)) { continue }
+            $missing = @($requiredCrt | Where-Object { -not (Test-Path -LiteralPath (Join-Path $candidate $_) -PathType Leaf) })
+            if ($missing.Count -eq 0) { $crt = $candidate; break }
+          }
+          if (-not $crt) { throw "Complete app-local x64 VC143 CRT not found. Candidates: $($candidates -join '; ')" }
+          Write-Host "Selected x64 VC143 CRT: $crt"
+          Copy-Item (Join-Path $crt '*') $env:WINDOWS_RELEASE -Recurse -Force
+          foreach ($dll in @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'flutter_secure_storage_windows_plugin.dll')) {
+            if (-not (Test-Path (Join-Path $env:WINDOWS_RELEASE $dll) -PathType Leaf)) { throw "Missing app-local runtime/plugin: $dll" }
+          }
+          Get-ChildItem $env:WINDOWS_RELEASE -Recurse -File | ForEach-Object {
+            "$($_.FullName.Substring($env:WINDOWS_RELEASE.Length + 1)) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash)"
+          } | Add-Content $env:GITHUB_STEP_SUMMARY
+
+      - name: Include original dependency notices
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'r02-license-evidence.zip'
+          & curl.exe --fail --location --retry 2 --header "Authorization: Bearer $env:GH_TOKEN" --header "Accept: application/vnd.github+json" --output $zip "https://api.github.com/repos/abedkilany/Dashboard/actions/artifacts/16614852557/zip"
+          if ($LASTEXITCODE -ne 0) { throw 'License evidence download failed' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'b0b4154c0128bccca0b3e7e7861dfc9687afb262087a98d3d4099ff9dbbfc7ab') { throw 'License artifact hash mismatch' }
+          $out = Join-Path $env:RUNNER_TEMP 'r02-license-original'
+          Expand-Archive -LiteralPath $zip -DestinationPath $out
+          $report = Get-Content (Join-Path $out 'notices/inventory.json') -Raw | ConvertFrom-Json
+          if ($report.packages.Count -ne 87 -or $report.errors.Count -ne 0 -or $report.lock_sha256 -ne 'b29bfa836b0e09caf9f8b71a7c52b4a712edc96c9318f944c3b6af5514965d63') { throw 'Unexpected license inventory' }
+          Copy-Item (Join-Path $out 'notices') (Join-Path $env:WINDOWS_RELEASE 'THIRD_PARTY_NOTICES') -Recurse
+          if (-not (Test-Path (Join-Path $env:WINDOWS_RELEASE 'data/flutter_assets/NOTICES.Z'))) { throw 'Generated Flutter notices missing' }
+          @('Internal unsigned Windows x64 prototype only.', 'Use synthetic data only. Do not distribute commercially.', 'Native and CRT redistribution review and clean-device operation remain unverified.', 'Android is deferred.') | Set-Content -Encoding utf8 (Join-Path $env:WINDOWS_RELEASE 'PROTOTYPE-README.txt')
+
+      - name: Build one per-user MSI
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $toolPath = Join-Path $env:RUNNER_TEMP 'wix-tool'
+          dotnet tool install wix --version 5.0.2 --tool-path $toolPath --ignore-failed-sources
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned WiX Toolset install failed' }
+          $msi = Join-Path $env:RUNNER_TEMP 'Dashboard-Prototype-0.1.2-x64.msi'
+          $versionLine = Select-String -Path ./apps/dashboard/pubspec.yaml -Pattern '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)(?:\+[0-9]+)?\s*$' | Select-Object -First 1
+          if (-not $versionLine) { throw 'Unable to derive a three-part package version from pubspec.yaml' }
+          if ($versionLine.Matches[0].Groups[1].Value -ne '0.1.2') { throw 'Unexpected source version; review upgrade plan' }
+          # Increment MSI ProductVersion and Flutter build version for in-place upgrade.
+          $productVersion = '0.1.2'
+          & (Join-Path $toolPath 'wix.exe') build ./apps/dashboard/packaging/windows/Dashboard.wxs -d "SourceDir=$env:WINDOWS_RELEASE" -d "ProductVersion=$productVersion" -arch x64 -o $msi
+          if ($LASTEXITCODE -ne 0) { throw 'WiX MSI packaging failed' }
+          if (-not (Test-Path $msi -PathType Leaf)) { throw 'MSI output is missing' }
+          Get-FileHash $msi -Algorithm SHA256 | Format-List | Out-String | Add-Content $env:GITHUB_STEP_SUMMARY
+          "MSI_PATH=$msi" >> $env:GITHUB_ENV
+
+      - name: Upload prototype MSI
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4
+        with:
+          name: dashboard-windows-msi-e2bd6d0cb4f048524e07897c00a1ad1f500ff7bd
+          path: ${{ runner.temp }}/Dashboard-Prototype-0.1.2-x64.msi
+          if-no-files-found: error
+          retention-days: 30
