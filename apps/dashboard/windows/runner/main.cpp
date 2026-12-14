@@ -9,10 +9,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <codecvt>
 #include <iomanip>
 #include <memory>
-#include <locale>
+#include <exception>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -59,8 +58,9 @@ std::string ToIso8601(const FILETIME& file_time) {
   if (!FileTimeToSystemTime(&file_time, &value)) return {};
   char text[32]{};
   std::snprintf(text, sizeof(text), "%04u-%02u-%02uT%02u:%02u:%02uZ",
-                value.wYear, value.wMonth, value.wDay, value.wHour,
-                value.wMinute, value.wSecond);
+                static_cast<unsigned>(value.wYear), static_cast<unsigned>(value.wMonth),
+                static_cast<unsigned>(value.wDay), static_cast<unsigned>(value.wHour),
+                static_cast<unsigned>(value.wMinute), static_cast<unsigned>(value.wSecond));
   return text;
 }
 
@@ -84,12 +84,22 @@ bool ValidatePem(const std::vector<uint8_t>& input, flutter::EncodableMap* resul
   const size_t begin = pem.find(kBegin);
   const size_t end = pem.find(kEnd);
   if (begin == std::string::npos || end == std::string::npos ||
+      end <= begin + sizeof(kBegin) - 1 ||
       pem.find(kBegin, begin + sizeof(kBegin) - 1) != std::string::npos ||
       pem.find(kEnd, end + sizeof(kEnd) - 1) != std::string::npos ||
       pem.find_first_not_of(" \t\r\n", 0) < begin ||
       pem.find_first_not_of(" \t\r\n", end + sizeof(kEnd) - 1) != std::string::npos) {
     *error = "certificatePemInvalid";
     return false;
+  }
+  // Reject embedded control characters or non-base64 payloads before CryptoAPI.
+  const size_t body_start = begin + sizeof(kBegin) - 1;
+  for (size_t i = body_start; i < end; ++i) {
+    const char ch = pem[i];
+    const bool valid = (ch >= 'A' && ch <= 'Z') ||
+        (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') ||
+        ch == '+' || ch == '/' || ch == '=' || ch == '\r' || ch == '\n';
+    if (!valid) { *error = "certificatePemInvalid"; return false; }
   }
   const DWORD pem_length = static_cast<DWORD>(pem.size());
   DWORD der_length = 0;
@@ -157,9 +167,25 @@ bool ValidatePem(const std::vector<uint8_t>& input, flutter::EncodableMap* resul
     *error = validity < 0 ? "certificateNotYetValid" : "certificateExpired";
     return false;
   }
-  std::wstring_convert<std::codecvt_utf8<wchar_t>> utf8;
+  std::string subject_utf8;
+  if (!subject.empty()) {
+    const int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+        subject.data(), static_cast<int>(subject.size()), nullptr, 0, nullptr, nullptr);
+    if (count <= 0) {
+      CertFreeCertificateContext(cert);
+      *error = "certificateMetadataInvalid";
+      return false;
+    }
+    subject_utf8.resize(static_cast<size_t>(count));
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, subject.data(),
+        static_cast<int>(subject.size()), subject_utf8.data(), count, nullptr, nullptr) != count) {
+      CertFreeCertificateContext(cert);
+      *error = "certificateMetadataInvalid";
+      return false;
+    }
+  }
   (*result)[flutter::EncodableValue("subject")] =
-      flutter::EncodableValue(utf8.to_bytes(subject));
+      flutter::EncodableValue(subject_utf8);
   (*result)[flutter::EncodableValue("fingerprintSha256")] =
       flutter::EncodableValue(ToHex(hash));
   (*result)[flutter::EncodableValue("notBefore")] =
@@ -224,11 +250,15 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, wchar_t*, int show_command)
         }
         flutter::EncodableMap metadata;
         std::string error;
-        if (!ValidatePem(*bytes, &metadata, &error)) {
-          result->Error(error, "Certificate validation failed.");
-          return;
+        try {
+          if (!ValidatePem(*bytes, &metadata, &error)) {
+            result->Error(error, "Certificate validation failed.");
+            return;
+          }
+          result->Success(flutter::EncodableValue(metadata));
+        } catch (...) {
+          result->Error("certificateValidationFailed", "Certificate validation failed.");
         }
-        result->Success(flutter::EncodableValue(metadata));
       });
   host.flutter_view = host.controller->view()->GetNativeWindow();
   SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&host));

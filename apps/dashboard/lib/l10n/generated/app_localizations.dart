@@ -506,6 +506,11 @@ abstract class AppLocalizations {
   String get sqlServerTrustCertificateBody;
   String get sqlServerTrustCertificateConfirm;
   String get sqlServerCertificateImportFailed;
+  String get sqlServerPemFileType;
+  String get sqlServerCertificateTrustUnavailable;
+  String get sqlServerCertificateConsentRequired;
+  String get sqlServerResetCertificate;
+  String get sqlServerCertificateResetNote;
   String get sqlServerProfileName;
   String get sqlServerHost;
   String get sqlServerPort;

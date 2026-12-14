@@ -139,6 +139,28 @@ void main() {
     );
   });
 
+  test('rejects an oversized managed certificate before invoking native parser', () async {
+    final root = await Directory.systemTemp.createTemp('certificate_store_oversized_');
+    final channel = const MethodChannel('test/certificate_oversized');
+    final binding = TestDefaultBinaryMessengerBinding.instance;
+    var calls = 0;
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      calls++;
+      return _validNativeMetadata();
+    });
+    addTearDown(() async {
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      await root.delete(recursive: true);
+    });
+    final store = _store(root, channel);
+    final metadata = await store.importPemBytes(_validPemBytes());
+    final path = p.join(root.path, 'certificate-trust', '${metadata.id}.pem');
+    await File(path).writeAsBytes(Uint8List(CertificateTrustStore.maximumPemBytes + 1));
+    await expectLater(store.resolvePath(metadata.id,
+        expectedFingerprintSha256: metadata.fingerprintSha256), throwsFormatException);
+    expect(calls, 1);
+  });
+
   // Covers a missing profile-bound SHA-256 value before any disk lookup.
   test('fails closed when expected profile fingerprint is missing', () async {
     final root = await Directory.systemTemp.createTemp('certificate_store_missing_fp_');

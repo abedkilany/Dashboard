@@ -84,6 +84,7 @@ class LocalDashboardDatabase {
           }
           if (oldVersion < 4) {
             await database.execute('ALTER TABLE sqlserver_profiles ADD COLUMN trust_certificate_fingerprint TEXT');
+            await database.execute('UPDATE sqlserver_profiles SET trust_certificate_confirmed = 0, security_fingerprint = \'\'');
           }
         },
       ),
@@ -180,8 +181,9 @@ class LocalDashboardDatabase {
       orderBy: 'name COLLATE NOCASE, id',
     );
     return List<SqlServerConnectionProfile>.unmodifiable(
-      rows.map(
-        (row) => SqlServerConnectionProfile(
+      rows.map((row) {
+        SqlServerConnectionProfile decode({required bool confirmed}) =>
+            SqlServerConnectionProfile(
           id: row['id'] as String,
           name: row['name'] as String,
           host: row['host'] as String,
@@ -192,9 +194,16 @@ class LocalDashboardDatabase {
           certificateHostName: row['certificate_host_name'] as String?,
           trustCertificateId: row['trust_certificate_id'] as String?,
           trustCertificateFingerprint: row['trust_certificate_fingerprint'] as String?,
-          trustCertificateConfirmed: (row['trust_certificate_confirmed'] as int? ?? 0) == 1,
-        ),
-      ),
+          trustCertificateConfirmed: confirmed,
+        );
+        final unconfirmed = decode(confirmed: false);
+        final validConsent =
+            (row['trust_certificate_confirmed'] as int? ?? 0) == 1 &&
+            unconfirmed.trustCertificateId != null &&
+            unconfirmed.validationErrorCode() == null &&
+            row['security_fingerprint'] == unconfirmed.securityFingerprint;
+        return validConsent ? decode(confirmed: true) : unconfirmed;
+      }),
     );
   }
 

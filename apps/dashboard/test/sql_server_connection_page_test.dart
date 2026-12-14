@@ -48,6 +48,7 @@ void main() {
     );
     await database.saveSqlServerProfile(profile);
     await vault.savePassword(profileId: profile.id, securityFingerprint: profile.securityFingerprint, password: 'synthetic-password');
+    final trustStore = _FakeCertificateTrustStore();
     await tester.pumpWidget(MaterialApp(
       localizationsDelegates: const [
         AppLocalizations.delegate, GlobalMaterialLocalizations.delegate,
@@ -56,9 +57,10 @@ void main() {
       supportedLocales: AppLocalizations.supportedLocales,
       home: SqlServerConnectionPage(
         database: database,
-        connector: SqlServerConnector(credentialVault: vault, sessionFactory: openSession),
+        connector: SqlServerConnector(credentialVault: vault, sessionFactory: openSession,
+            certificateTrustStore: trustStore),
         credentialVault: vault,
-        certificateTrustStore: _FakeCertificateTrustStore(),
+        certificateTrustStore: trustStore,
       ),
     ));
     await tester.pumpAndSettle();
@@ -66,6 +68,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Trusted source').last);
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Test and save connection'));
+    await tester.tap(find.text('Test and save connection'));
+    await tester.pumpAndSettle();
+    expect(connectionAttempts, 0);
+    expect(find.textContaining('Enter a password'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Password'), 'synthetic-password');
+    await tester.ensureVisible(find.text('Test and save connection'));
     await tester.tap(find.text('Test and save connection'));
     await tester.pumpAndSettle();
     expect(find.text('Trust this certificate authority?'), findsOneWidget);
@@ -81,7 +90,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(connectionAttempts, 1);
     expect(find.textContaining('Enter a password'), findsOneWidget);
-  });
+  }, skip: !Platform.isWindows);
 
   testWidgets(
     'obscures password, persists non-secret profile, and classifies TLS failure',
@@ -178,7 +187,9 @@ void main() {
       final advancedProfile = (await database.loadSqlServerProfiles()).single;
       expect(advancedProfile.connectTimeoutSeconds, 25);
       expect(advancedProfile.certificateHostName, 'sql-certificate.example.test');
-      expect(find.textContaining('Custom certificate authority import is not available yet'), findsOneWidget);
+      expect(find.textContaining(Platform.isWindows
+          ? 'On Windows, imported CA certificates'
+          : 'Custom certificate authority import is not available yet'), findsOneWidget);
 
       // A saved password must not be reused against a different endpoint.
       await tester.enterText(textFields.at(1), 'different.example.test');
@@ -186,7 +197,8 @@ void main() {
       await tester.tap(find.text('Test and save connection'));
       await tester.pumpAndSettle();
       expect((await database.loadSqlServerProfiles()).single.host, 'sql.example.test');
-      expect(await vault.readPassword(profileId: profile.id, securityFingerprint: profile.securityFingerprint), 'synthetic-test-password');
+      expect(await vault.readPassword(profileId: profile.id, securityFingerprint: profile.securityFingerprint), isNull);
+      expect(await vault.readPassword(profileId: profile.id, securityFingerprint: advancedProfile.securityFingerprint), 'synthetic-test-password');
       await tester.enterText(textFields.at(1), 'sql.example.test');
       rejectConnection = true;
       await tester.enterText(textFields.at(5), 'replacement-password');
@@ -232,7 +244,7 @@ void main() {
       await tester.tap(find.text('Forget connection').last);
       await tester.pumpAndSettle();
       expect(await database.loadSqlServerProfiles(), isEmpty);
-      expect(await vault.readPassword(profileId: profile.id, securityFingerprint: profile.securityFingerprint), isNull);
+      expect(await vault.readPassword(profileId: profile.id, securityFingerprint: advancedProfile.securityFingerprint), isNull);
     },
   );
 }
@@ -259,7 +271,7 @@ class _MemorySecureKeyValueStore implements SecureKeyValueStore {
 }
 
 class _FakeCertificateTrustStore extends CertificateTrustStore {
-  static const metadata = TrustedCertificateMetadata(
+  static final metadata = TrustedCertificateMetadata(
     id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     subject: 'CN=Test Internal CA',
     fingerprintSha256: 'b' * 64,

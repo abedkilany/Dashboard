@@ -316,6 +316,21 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get sqlServerTrustCertificateConfirm => 'الوثوق لهذا الاتصال';
   @override
+  String get sqlServerPemFileType => 'شهادة PEM';
+
+  @override
+  String get sqlServerCertificateTrustUnavailable => 'شهادة جهة الإصدار المحددة مفقودة أو غير صالحة أو منتهية أو غير مطابقة لهذا الاتصال. استورد شهادة صالحة أو أزل الاختيار. [DB-CA]';
+
+  @override
+  String get sqlServerCertificateConsentRequired => 'أكّد الثقة لهذا الاتصال وأعد إدخال كلمة المرور. [DB-CA-CONSENT]';
+
+  @override
+  String get sqlServerResetCertificate => 'إزالة جهة الإصدار المحددة';
+
+  @override
+  String get sqlServerCertificateResetNote => 'تمت إزالة اختيار الشهادة من المسودة. أدخل كلمة المرور واختبر الاتصال لحفظ التغيير؛ يبقى الاتصال المحفوظ دون تغيير حتى ينجح التحقق.';
+
+  @override
   String get sqlServerCertificateImportFailed => 'تعذر التحقق من الشهادة أو استيرادها. اختر شهادة جهة إصدار PEM صالحة وغير منتهية.';
   @override
   String get sqlServerProfileName => 'اسم الاتصال';

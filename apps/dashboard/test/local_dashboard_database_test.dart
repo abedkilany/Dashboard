@@ -145,6 +145,35 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  test('inconsistent persisted security binding revokes saved CA consent', () async {
+    final directory = await Directory.systemTemp.createTemp('dashboard_binding_');
+    final path = p.join(directory.path, 'workspace.sqlite3');
+    final database = await LocalDashboardDatabase.open(
+      databaseFactory: databaseFactoryFfiNoIsolate, databasePath: path,
+    );
+    final profile = SqlServerConnectionProfile(
+      id: 'p_bound', name: 'Synthetic', host: 'sql.example.test',
+      database: 'Analytics', username: 'reader',
+      trustCertificateId: 'a' * 32, trustCertificateFingerprint: 'b' * 64,
+      trustCertificateConfirmed: true,
+    );
+    await database.saveSqlServerProfile(profile);
+    expect((await database.loadSqlServerProfiles()).single.trustCertificateConfirmed, isTrue);
+    await database.close();
+    final raw = await databaseFactoryFfiNoIsolate.openDatabase(path);
+    await raw.update('sqlserver_profiles', {'host': 'changed.example.test'},
+        where: 'id = ?', whereArgs: [profile.id]);
+    await raw.close();
+    final reopened = await LocalDashboardDatabase.open(
+      databaseFactory: databaseFactoryFfiNoIsolate, databasePath: path,
+    );
+    final restored = (await reopened.loadSqlServerProfiles()).single;
+    expect(restored.trustCertificateConfirmed, isFalse);
+    expect(await reopened.hasCurrentSqlServerSecurityBinding(restored), isFalse);
+    await reopened.close();
+    await directory.delete(recursive: true);
+  });
+
   test('security binding changes with endpoint and certificate policy', () {
     const base = SqlServerConnectionProfile(
       id: 'p_sample',
@@ -160,7 +189,7 @@ void main() {
       database: 'Analytics',
       username: 'reader',
     );
-    const changedCertificate = SqlServerConnectionProfile(
+    final changedCertificate = SqlServerConnectionProfile(
       id: 'p_sample',
       name: 'Sample',
       host: 'db.example.test',

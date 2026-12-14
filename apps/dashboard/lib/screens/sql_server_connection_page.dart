@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:file_selector/file_selector.dart';
 
@@ -130,50 +131,91 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       _trustedCertificate = null;
     });
     if (profile?.trustCertificateId case final certificateId?) {
-      _loadTrustedCertificate(certificateId);
+      _loadTrustedCertificate(certificateId, profile!.trustCertificateFingerprint);
     }
   }
 
-  Future<void> _loadTrustedCertificate(String id) async {
+  Future<void> _loadTrustedCertificate(String id, String? fingerprint) async {
     try {
-      final profile = _profiles.where((item) => item.trustCertificateId == id).firstOrNull;
-      final fingerprint = profile?.trustCertificateFingerprint ??
-          _trustCertificateFingerprint;
       await _certificateTrustStore.resolvePath(
         id,
         expectedFingerprintSha256: fingerprint,
       );
       final metadata = await _certificateTrustStore.metadataFor(id);
-      if (mounted && _trustCertificateId == id) {
+      if (mounted && _trustCertificateId == id &&
+          _trustCertificateFingerprint == fingerprint) {
         setState(() => _trustedCertificate = metadata);
       }
     } catch (_) {
-      if (mounted) setState(() => _selectedStatus = 'certificateUnavailable');
+      if (mounted && _trustCertificateId == id &&
+          _trustCertificateFingerprint == fingerprint) {
+        setState(() {
+          _trustedCertificate = null;
+          _trustConsentForCurrentBinding = false;
+          _selectedStatus = 'certificateTrustUnavailable';
+        });
+      }
     }
   }
 
   Future<void> _importCertificate() async {
+    if (_busy) return;
     if (defaultTargetPlatform != TargetPlatform.windows) {
       if (mounted) setState(() => _selectedStatus = 'certificateUnavailable');
       return;
     }
+    setState(() => _busy = true);
     try {
-      final file = await openFile(acceptedTypeGroups: const [
-        XTypeGroup(label: 'PEM certificate', extensions: ['pem', 'crt', 'cer']),
+      final file = await openFile(acceptedTypeGroups: [
+        XTypeGroup(label: AppLocalizations.of(context).sqlServerPemFileType,
+            extensions: const ['pem', 'crt', 'cer']),
       ]);
-      if (file == null) return;
-      final Uint8List bytes = await file.readAsBytes();
-      final metadata = await _certificateTrustStore.importPemBytes(bytes);
+      if (file == null || !mounted) return;
+      final length = await file.length();
+      if (length <= 0 || length > CertificateTrustStore.maximumPemBytes) {
+        throw const FormatException('certificateSizeInvalid');
+      }
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in file.openRead()) {
+        if (bytes.length + chunk.length > CertificateTrustStore.maximumPemBytes) {
+          throw const FormatException('certificateSizeInvalid');
+        }
+        bytes.add(chunk);
+      }
+      if (!mounted) return;
+      final metadata = await _certificateTrustStore.importPemBytes(bytes.takeBytes());
       if (!mounted) return;
       setState(() {
         _trustedCertificate = metadata;
         _trustCertificateId = metadata.id;
         _trustCertificateFingerprint = metadata.fingerprintSha256;
         _trustConsentForCurrentBinding = false;
+        _passwordController.clear();
+        _selectedStatus = null;
       });
     } catch (_) {
       if (mounted) setState(() => _selectedStatus = 'certificateImportFailed');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _resetCertificate() {
+    if (_busy) return;
+    setState(() {
+      _trustedCertificate = null;
+      _trustCertificateId = null;
+      _trustCertificateFingerprint = null;
+      _trustConsentForCurrentBinding = false;
+      _passwordController.clear();
+      _activeProfile = null;
+      _tables = const [];
+      _columns = const [];
+      _selectedTable = null;
+      _selectedColumns.clear();
+      _previewRows = const [];
+      _selectedStatus = 'certificateReset';
+    });
   }
 
   String _newProfileId() {
@@ -185,6 +227,15 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
 
   Future<void> _testAndSave() async {
     if (_busy || !_formKey.currentState!.validate()) return;
+    setState(() => _busy = true);
+    try {
+      await _testAndSaveLocked();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _testAndSaveLocked() async {
     final strings = AppLocalizations.of(context);
     var profile = SqlServerConnectionProfile(
       id: _selectedProfileId ?? _newProfileId(),
@@ -210,20 +261,24 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
     final newPassword = _passwordController.text;
     // A stored credential must never be silently sent to a changed endpoint.
     final original = _profiles.where((item) => item.id == profile.id).firstOrNull;
-    if (newPassword.isEmpty && (original == null ||
-        original.host != profile.host || original.port != profile.port ||
-        original.database != profile.database || original.username != profile.username ||
-        original.certificateHostName != profile.certificateHostName ||
-        original.trustCertificateId != profile.trustCertificateId ||
-        original.trustCertificateFingerprint != profile.trustCertificateFingerprint)) {
+    bool bindingCurrent = false;
+    try {
+      bindingCurrent = original != null &&
+          original.securityFingerprint == profile.securityFingerprint &&
+          await widget.database.hasCurrentSqlServerSecurityBinding(original);
+    } catch (_) {
+      if (mounted) setState(() => _selectedStatus = 'profileSaveFailed');
+      return;
+    }
+    if (!mounted) return;
+    final needsConsent = profile.trustCertificateId != null &&
+        (!_trustConsentForCurrentBinding || !bindingCurrent ||
+            original?.trustCertificateConfirmed != true);
+    if (newPassword.isEmpty && (!bindingCurrent || needsConsent)) {
       setState(() => _selectedStatus = 'passwordNeeded');
       return;
     }
-    if (profile.trustCertificateId != null &&
-        (!_trustConsentForCurrentBinding ||
-            original == null ||
-            original.securityFingerprint != profile.securityFingerprint ||
-            !original.trustCertificateConfirmed)) {
+    if (needsConsent) {
       final metadata = _trustedCertificate;
       if (metadata == null) {
         setState(() => _selectedStatus = 'certificateUnavailable');
@@ -235,15 +290,17 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
           expectedFingerprintSha256: profile.trustCertificateFingerprint,
         );
         final latest = await _certificateTrustStore.metadataFor(metadata.id);
+        if (!mounted) return;
         if (latest.fingerprintSha256 != metadata.fingerprintSha256 ||
             latest.notAfter != metadata.notAfter) {
-          setState(() => _selectedStatus = 'certificateUnavailable');
+          setState(() => _selectedStatus = 'certificateTrustUnavailable');
           return;
         }
       } catch (_) {
-        setState(() => _selectedStatus = 'certificateUnavailable');
+        if (mounted) setState(() => _selectedStatus = 'certificateTrustUnavailable');
         return;
       }
+      if (!mounted) return;
       final consent = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -260,7 +317,6 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         ),
       );
       if (consent != true || !mounted) return;
-      _trustConsentForCurrentBinding = true;
       profile = SqlServerConnectionProfile(
         id: profile.id, name: profile.name, host: profile.host,
         port: profile.port, database: profile.database, username: profile.username,
@@ -308,6 +364,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       if (!mounted) return;
       setState(() {
         _selectedProfileId = profile.id;
+        _trustConsentForCurrentBinding = profile.trustCertificateConfirmed;
         _activeProfile = profile;
         _selectedStatus = 'connected';
       });
@@ -330,8 +387,6 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
             ? _safeConnectionStatus(error.code)
             : failureStage);
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -432,7 +487,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
 
   Future<void> _forgetProfile() async {
     final id = _selectedProfileId;
-    if (id == null) return;
+    if (id == null || _busy) return;
     final certificateId = _profiles
         .where((profile) => profile.id == id)
         .map((profile) => profile.trustCertificateId)
@@ -458,13 +513,9 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
     if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      await widget.credentialVault.deletePassword(
-        profileId: id,
-        securityFingerprint: _profiles
-            .where((profile) => profile.id == id)
-            .firstOrNull
-            ?.securityFingerprint,
-      );
+      // Forget removes every credential envelope for this ID, including
+      // legacy or mismatched bindings that are intentionally unreadable.
+      await widget.credentialVault.deletePassword(profileId: id);
       await widget.database.deleteSqlServerProfile(id);
       await _loadProfiles();
       if (certificateId != null &&
@@ -496,6 +547,10 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         'connectionCheckFailed' => 'connectionCheckFailed',
         'credentialUnavailable' => 'credentialUnavailable',
         'profileSaveFailed' => 'profileSaveFailed',
+        'certificateTrustUnavailable' => 'certificateTrustUnavailable',
+        'certificateTrustConfirmationRequired' => 'certificateTrustConfirmationRequired',
+        'certificateFingerprintMissing' => 'certificateTrustUnavailable',
+        'certificateFingerprintInvalid' => 'certificateTrustUnavailable',
         _ => 'connectionFailed',
       };
 
@@ -519,6 +574,9 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         'previewLoadFailed' => strings.sqlServerPreviewLoadFailed,
         'profileDeleted' => strings.sqlServerProfileDeleted,
         'certificateImportFailed' => strings.sqlServerCertificateImportFailed,
+        'certificateTrustUnavailable' => strings.sqlServerCertificateTrustUnavailable,
+        'certificateTrustConfirmationRequired' => strings.sqlServerCertificateConsentRequired,
+        'certificateReset' => strings.sqlServerCertificateResetNote,
         'certificateUnavailable' => strings.sqlServerCustomCaUnavailable,
         'previewLoaded' => strings.visualizationStatusComplete,
         _ => '',
@@ -636,6 +694,14 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
                               label: Text(strings.sqlServerImportCertificate),
                             ),
                           ),
+                          if (_trustCertificateId != null)
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: TextButton(
+                                onPressed: _busy ? null : _resetCertificate,
+                                child: Text(strings.sqlServerResetCertificate),
+                              ),
+                            ),
                           if (_trustedCertificate != null)
                             SelectableText(
                               '${_trustedCertificate!.subject}\nSHA-256: ${_trustedCertificate!.fingerprintSha256}\n${_trustedCertificate!.notBefore} – ${_trustedCertificate!.notAfter}',

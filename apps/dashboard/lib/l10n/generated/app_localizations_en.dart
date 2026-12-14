@@ -318,6 +318,21 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sqlServerTrustCertificateConfirm => 'Trust for this connection';
   @override
+  String get sqlServerPemFileType => 'PEM certificate';
+
+  @override
+  String get sqlServerCertificateTrustUnavailable => 'The selected CA certificate is missing, invalid, expired, or does not match this connection. Import a valid CA or reset the certificate selection. [DB-CA]';
+
+  @override
+  String get sqlServerCertificateConsentRequired => 'Confirm trust for this connection and re-enter the password. [DB-CA-CONSENT]';
+
+  @override
+  String get sqlServerResetCertificate => 'Remove selected CA';
+
+  @override
+  String get sqlServerCertificateResetNote => 'CA selection cleared for this draft. Enter the password and test to save the change; the saved connection is unchanged until verification succeeds.';
+
+  @override
   String get sqlServerCertificateImportFailed => 'The certificate could not be validated or imported. Choose a valid, unexpired PEM CA certificate.';
   @override
   String get sqlServerProfileName => 'Connection name';
