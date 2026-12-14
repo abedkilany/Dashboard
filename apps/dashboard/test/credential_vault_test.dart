@@ -49,6 +49,38 @@ void main() {
     ), 'new-secret');
   });
 
+  test('opaque snapshot restores a legacy secure-store value without exposing it', () async {
+    final storage = _MemorySecureStore()
+      ..values['dashboard.sqlserver.password.profile-a'] = 'legacy-secret';
+    final vault = FlutterSecureCredentialVault(storage: storage);
+    final snapshot = await vault.captureSnapshot(profileId: 'profile-a');
+    expect(snapshot.toString(), isNot(contains('legacy-secret')));
+    await vault.savePassword(
+      profileId: 'profile-a',
+      securityFingerprint: 'new-binding',
+      password: 'new-secret',
+    );
+    await vault.restoreSnapshot(profileId: 'profile-a', snapshot: snapshot);
+    expect(storage.values['dashboard.sqlserver.password.profile-a'], 'legacy-secret');
+    expect(await vault.readPassword(
+      profileId: 'profile-a',
+      securityFingerprint: 'new-binding',
+    ), isNull);
+  });
+
+  test('opaque empty snapshot deletes a failed first credential save', () async {
+    final storage = _MemorySecureStore();
+    final vault = FlutterSecureCredentialVault(storage: storage);
+    final snapshot = await vault.captureSnapshot(profileId: 'profile-a');
+    await vault.savePassword(
+      profileId: 'profile-a',
+      securityFingerprint: 'new-binding',
+      password: 'new-secret',
+    );
+    await vault.restoreSnapshot(profileId: 'profile-a', snapshot: snapshot);
+    expect(storage.values, isEmpty);
+  });
+
   test('targeted delete with a stale binding leaves current envelope intact', () async {
     final storage = _MemorySecureStore();
     final vault = FlutterSecureCredentialVault(storage: storage);

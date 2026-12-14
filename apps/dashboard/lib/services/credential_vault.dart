@@ -5,6 +5,13 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// Credential storage boundary. Secret values must never be written to SQLite,
 /// logs, diagnostics, or connection-profile serialization.
 abstract interface class CredentialVault {
+  Future<CredentialVaultSnapshot> captureSnapshot({required String profileId});
+
+  Future<void> restoreSnapshot({
+    required String profileId,
+    required CredentialVaultSnapshot snapshot,
+  });
+
   Future<void> savePassword({
     required String profileId,
     required String securityFingerprint,
@@ -20,6 +27,17 @@ abstract interface class CredentialVault {
     required String profileId,
     String? securityFingerprint,
   });
+}
+
+/// Opaque rollback handle. It intentionally exposes no raw value or secret
+/// representation; callers may retain it only for the duration of one save.
+final class CredentialVaultSnapshot {
+  const CredentialVaultSnapshot._(this._rawValue);
+
+  final String? _rawValue;
+
+  @override
+  String toString() => 'CredentialVaultSnapshot(<opaque>)';
 }
 
 /// Small injectable storage boundary used to verify per-profile key isolation.
@@ -99,6 +117,27 @@ class FlutterSecureCredentialVault implements CredentialVault {
     await _storage.delete(key: key);
   }
 
+  @override
+  Future<CredentialVaultSnapshot> captureSnapshot({
+    required String profileId,
+  }) async => CredentialVaultSnapshot._(
+        await _storage.read(key: _keyFor(profileId)),
+      );
+
+  @override
+  Future<void> restoreSnapshot({
+    required String profileId,
+    required CredentialVaultSnapshot snapshot,
+  }) async {
+    final key = _keyFor(profileId);
+    final rawValue = snapshot._rawValue;
+    if (rawValue == null) {
+      await _storage.delete(key: key);
+    } else {
+      await _storage.write(key: key, value: rawValue);
+    }
+  }
+
   static Map<String, Object?>? _decodeEnvelope(String? raw) {
     if (raw == null) return null;
     try {
@@ -141,3 +180,4 @@ class _FlutterSecureKeyValueStore implements SecureKeyValueStore {
   @override
   Future<void> delete({required String key}) => _storage.delete(key: key);
 }
+
