@@ -285,13 +285,16 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
     var changedPassword = false;
     var profileCommitted = false;
     var failureStage = 'credentialUnavailable';
+    final oldFingerprint = original?.securityFingerprint;
     try {
       if (newPassword.isNotEmpty) {
         previousPassword = await widget.credentialVault.readPassword(
           profileId: profile.id,
+          securityFingerprint: oldFingerprint ?? profile.securityFingerprint,
         );
         await widget.credentialVault.savePassword(
           profileId: profile.id,
+          securityFingerprint: profile.securityFingerprint,
           password: newPassword,
         );
         changedPassword = true;
@@ -315,10 +318,14 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       if (changedPassword && !profileCommitted) {
         try {
           if (previousPassword == null) {
-            await widget.credentialVault.deletePassword(profileId: profile.id);
+            await widget.credentialVault.deletePassword(
+              profileId: profile.id,
+              securityFingerprint: profile.securityFingerprint,
+            );
           } else {
             await widget.credentialVault.savePassword(
               profileId: profile.id,
+              securityFingerprint: oldFingerprint ?? profile.securityFingerprint,
               password: previousPassword,
             );
           }
@@ -459,7 +466,13 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
     if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      await widget.credentialVault.deletePassword(profileId: id);
+      await widget.credentialVault.deletePassword(
+        profileId: id,
+        securityFingerprint: _profiles
+            .where((profile) => profile.id == id)
+            .firstOrNull
+            ?.securityFingerprint,
+      );
       await widget.database.deleteSqlServerProfile(id);
       await _loadProfiles();
       if (certificateId != null &&

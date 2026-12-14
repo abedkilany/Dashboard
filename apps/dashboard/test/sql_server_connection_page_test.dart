@@ -47,7 +47,7 @@ void main() {
       trustCertificateFingerprint: 'b' * 64, trustCertificateConfirmed: false,
     );
     await database.saveSqlServerProfile(profile);
-    await vault.savePassword(profileId: profile.id, password: 'synthetic-password');
+    await vault.savePassword(profileId: profile.id, securityFingerprint: profile.securityFingerprint, password: 'synthetic-password');
     await tester.pumpWidget(MaterialApp(
       localizationsDelegates: const [
         AppLocalizations.delegate, GlobalMaterialLocalizations.delegate,
@@ -155,7 +155,7 @@ void main() {
       expect(profiles, hasLength(1));
       final profile = profiles.single;
       expect(profile.host, 'sql.example.test');
-      expect(await vault.readPassword(profileId: profile.id),
+      expect(await vault.readPassword(profileId: profile.id, securityFingerprint: profile.securityFingerprint),
           'synthetic-test-password');
 
       // Advanced security settings preserve a bounded timeout and optional
@@ -186,14 +186,22 @@ void main() {
       await tester.tap(find.text('Test and save connection'));
       await tester.pumpAndSettle();
       expect((await database.loadSqlServerProfiles()).single.host, 'sql.example.test');
-      expect(await vault.readPassword(profileId: profile.id), 'synthetic-test-password');
+      expect(await vault.readPassword(profileId: profile.id, securityFingerprint: profile.securityFingerprint), 'synthetic-test-password');
       await tester.enterText(textFields.at(1), 'sql.example.test');
       rejectConnection = true;
+      await tester.enterText(textFields.at(5), 'replacement-password');
       await tester.tap(find.text('Test and save connection'));
       await tester.pumpAndSettle();
       expect(find.text('Secure connection failed. Check the server TLS certificate, trusted certificate authority and matching server name. [DB-TLS]'),
           findsOneWidget);
       expect(find.textContaining('TLS_RAW_SECRET_SENTINEL'), findsNothing);
+      expect(
+        await vault.readPassword(
+          profileId: profile.id,
+          securityFingerprint: advancedProfile.securityFingerprint,
+        ),
+        'synthetic-test-password',
+      );
 
       final inspection = await databaseFactoryFfiNoIsolate.openDatabase(
         databasePath,
@@ -224,29 +232,35 @@ void main() {
       await tester.tap(find.text('Forget connection').last);
       await tester.pumpAndSettle();
       expect(await database.loadSqlServerProfiles(), isEmpty);
-      expect(await vault.readPassword(profileId: profile.id), isNull);
+      expect(await vault.readPassword(profileId: profile.id, securityFingerprint: profile.securityFingerprint), isNull);
     },
   );
 }
 
 class _MemoryCredentialVault implements CredentialVault {
-  final Map<String, String> _values = {};
+  final Map<String, ({String fingerprint, String password})> _values = {};
 
   @override
   Future<void> savePassword({
     required String profileId,
+    required String securityFingerprint,
     required String password,
   }) async {
-    _values[profileId] = password;
+    _values[profileId] = (fingerprint: securityFingerprint, password: password);
   }
 
   @override
-  Future<String?> readPassword({required String profileId}) async =>
-      _values[profileId];
+  Future<String?> readPassword({required String profileId, required String securityFingerprint}) async {
+    final value = _values[profileId];
+    return value?.fingerprint == securityFingerprint ? value?.password : null;
+  }
 
   @override
-  Future<void> deletePassword({required String profileId}) async {
-    _values.remove(profileId);
+  Future<void> deletePassword({required String profileId, String? securityFingerprint}) async {
+    final value = _values[profileId];
+    if (securityFingerprint == null || value?.fingerprint == securityFingerprint) {
+      _values.remove(profileId);
+    }
   }
 }
 
