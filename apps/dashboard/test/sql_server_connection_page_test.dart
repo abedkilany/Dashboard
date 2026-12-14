@@ -237,30 +237,24 @@ void main() {
   );
 }
 
-class _MemoryCredentialVault implements CredentialVault {
-  final Map<String, ({String fingerprint, String password})> _values = {};
+class _MemoryCredentialVault extends FlutterSecureCredentialVault {
+  _MemoryCredentialVault() : super(storage: _MemorySecureKeyValueStore());
+}
+
+class _MemorySecureKeyValueStore implements SecureKeyValueStore {
+  final Map<String, String> _values = {};
 
   @override
-  Future<void> savePassword({
-    required String profileId,
-    required String securityFingerprint,
-    required String password,
-  }) async {
-    _values[profileId] = (fingerprint: securityFingerprint, password: password);
+  Future<void> write({required String key, required String value}) async {
+    _values[key] = value;
   }
 
   @override
-  Future<String?> readPassword({required String profileId, required String securityFingerprint}) async {
-    final value = _values[profileId];
-    return value?.fingerprint == securityFingerprint ? value?.password : null;
-  }
+  Future<String?> read({required String key}) async => _values[key];
 
   @override
-  Future<void> deletePassword({required String profileId, String? securityFingerprint}) async {
-    final value = _values[profileId];
-    if (securityFingerprint == null || value?.fingerprint == securityFingerprint) {
-      _values.remove(profileId);
-    }
+  Future<void> delete({required String key}) async {
+    _values.remove(key);
   }
 }
 

@@ -281,16 +281,14 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       _selectedColumns.clear();
       _previewRows = const [];
     });
-    String? previousPassword;
+    CredentialVaultSnapshot? previousCredentialSnapshot;
     var changedPassword = false;
     var profileCommitted = false;
     var failureStage = 'credentialUnavailable';
-    final oldFingerprint = original?.securityFingerprint;
     try {
       if (newPassword.isNotEmpty) {
-        previousPassword = await widget.credentialVault.readPassword(
+        previousCredentialSnapshot = await widget.credentialVault.captureSnapshot(
           profileId: profile.id,
-          securityFingerprint: oldFingerprint ?? profile.securityFingerprint,
         );
         await widget.credentialVault.savePassword(
           profileId: profile.id,
@@ -317,16 +315,10 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
     } catch (error) {
       if (changedPassword && !profileCommitted) {
         try {
-          if (previousPassword == null) {
-            await widget.credentialVault.deletePassword(
+          if (previousCredentialSnapshot != null) {
+            await widget.credentialVault.restoreSnapshot(
               profileId: profile.id,
-              securityFingerprint: profile.securityFingerprint,
-            );
-          } else {
-            await widget.credentialVault.savePassword(
-              profileId: profile.id,
-              securityFingerprint: oldFingerprint ?? profile.securityFingerprint,
-              password: previousPassword,
+              snapshot: previousCredentialSnapshot,
             );
           }
         } catch (_) {
