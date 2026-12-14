@@ -288,6 +288,24 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get sqlServerConnectionBody => 'تُحفظ إعدادات الاتصال على هذا الجهاز. تُخزَّن كلمات المرور في مخزن بيانات اعتماد النظام. لا يمكن تعطيل التحقق من شهادة TLS. استخدم حساب قاعدة بيانات للقراءة فقط.';
   @override
+  String get sqlServerAdvancedSettings => 'إعدادات الأمان المتقدمة';
+  @override
+  String get sqlServerTlsRequired => 'التشفير والتحقق من سلسلة الشهادة وهوية الخادم مطلوبون دائماً ولا يمكن تعطيلهم.';
+  @override
+  String get sqlServerCertificateHostName => 'اسم المضيف المتوقع في الشهادة (اختياري)';
+  @override
+  String get sqlServerConnectTimeout => 'مهلة الاتصال (بالثواني)';
+  @override
+  String get sqlServerTimeoutRange => 'أدخل مهلة من 1 إلى 60 ثانية.';
+  @override
+  String get sqlServerCustomCaUnavailable => 'استيراد جهة إصدار شهادات مخصصة غير متاح حالياً. استخدم شهادة موثوقة على هذا الجهاز.';
+  @override
+  String get sqlServerForgetConfirmationTitle => 'هل تريد نسيان هذا الاتصال؟';
+  @override
+  String get sqlServerForgetConfirmationBody => 'سيؤدي ذلك إلى إزالة الاتصال المحفوظ وكلمة مروره من هذا الجهاز.';
+  @override
+  String get localCancel => 'إلغاء';
+  @override
   String get sqlServerProfileName => 'اسم الاتصال';
   @override
   String get sqlServerHost => 'مضيف الخادم';

@@ -316,6 +316,25 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
   Future<void> _forgetProfile() async {
     final id = _selectedProfileId;
     if (id == null) return;
+    final strings = AppLocalizations.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(strings.sqlServerForgetConfirmationTitle),
+        content: Text(strings.sqlServerForgetConfirmationBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(strings.localCancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(strings.sqlServerDeleteProfile),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
     try {
       await widget.credentialVault.deletePassword(profileId: id);
@@ -463,6 +482,15 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
                                 bottom: 12,
                               ),
                               child: Text(strings.sqlServerTlsRequired),
+                            ),
+                          ),
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                bottom: 12,
+                              ),
+                              child: Text(strings.sqlServerCustomCaUnavailable),
                             ),
                           ),
                           _textField(

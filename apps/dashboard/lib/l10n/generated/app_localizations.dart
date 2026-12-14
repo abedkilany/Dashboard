@@ -491,6 +491,15 @@ abstract class AppLocalizations {
 
   String get sqlServerSetupHeading;
   String get sqlServerConnectionBody;
+  String get sqlServerAdvancedSettings;
+  String get sqlServerTlsRequired;
+  String get sqlServerCertificateHostName;
+  String get sqlServerConnectTimeout;
+  String get sqlServerTimeoutRange;
+  String get sqlServerCustomCaUnavailable;
+  String get sqlServerForgetConfirmationTitle;
+  String get sqlServerForgetConfirmationBody;
+  String get localCancel;
   String get sqlServerProfileName;
   String get sqlServerHost;
   String get sqlServerPort;

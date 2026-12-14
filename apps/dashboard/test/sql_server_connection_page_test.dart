@@ -91,6 +91,28 @@ void main() {
       expect(await vault.readPassword(profileId: profile.id),
           'synthetic-test-password');
 
+      // Advanced security settings preserve a bounded timeout and optional
+      // certificate identity override in the profile.
+      await tester.tap(find.text('Advanced security settings'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Expected certificate host name (optional)'),
+        'sql-certificate.example.test',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Connection timeout (seconds)'),
+        '25',
+      );
+      await tester.enterText(textFields.at(5), 'synthetic-test-password');
+      tester.testTextInput.hide();
+      await tester.pump();
+      await tester.tap(find.text('Test and save connection'));
+      await tester.pumpAndSettle();
+      final advancedProfile = (await database.loadSqlServerProfiles()).single;
+      expect(advancedProfile.connectTimeoutSeconds, 25);
+      expect(advancedProfile.certificateHostName, 'sql-certificate.example.test');
+      expect(find.textContaining('Custom certificate authority import is not available yet'), findsOneWidget);
+
       // A saved password must not be reused against a different endpoint.
       await tester.enterText(textFields.at(1), 'different.example.test');
       await tester.ensureVisible(find.text('Test and save connection'));
@@ -121,6 +143,21 @@ void main() {
       expect(storedRows.single, isNot(contains('password')));
       await inspection.close();
       inspectionClosed = true;
+
+      await tester.ensureVisible(find.text('Forget connection'));
+      await tester.tap(find.text('Forget connection'));
+      await tester.pumpAndSettle();
+      expect(find.text('Forget this connection?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(await database.loadSqlServerProfiles(), hasLength(1));
+      await tester.ensureVisible(find.text('Forget connection'));
+      await tester.tap(find.text('Forget connection'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Forget connection').last);
+      await tester.pumpAndSettle();
+      expect(await database.loadSqlServerProfiles(), isEmpty);
+      expect(await vault.readPassword(profileId: profile.id), isNull);
     },
   );
 }

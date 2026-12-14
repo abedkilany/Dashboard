@@ -290,6 +290,24 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sqlServerConnectionBody => 'Connection settings are saved on this device. Passwords use the platform credential store. TLS certificate validation cannot be disabled. Use a read-only database account.';
   @override
+  String get sqlServerAdvancedSettings => 'Advanced security settings';
+  @override
+  String get sqlServerTlsRequired => 'Encryption, certificate chain validation and server identity checks are required. These settings cannot be disabled.';
+  @override
+  String get sqlServerCertificateHostName => 'Expected certificate host name (optional)';
+  @override
+  String get sqlServerConnectTimeout => 'Connection timeout (seconds)';
+  @override
+  String get sqlServerTimeoutRange => 'Enter a timeout from 1 to 60 seconds.';
+  @override
+  String get sqlServerCustomCaUnavailable => 'Custom certificate authority import is not available yet. Use a certificate trusted by this device.';
+  @override
+  String get sqlServerForgetConfirmationTitle => 'Forget this connection?';
+  @override
+  String get sqlServerForgetConfirmationBody => 'This removes the saved connection and its password from this device.';
+  @override
+  String get localCancel => 'Cancel';
+  @override
   String get sqlServerProfileName => 'Connection name';
   @override
   String get sqlServerHost => 'Server host';
