@@ -32,8 +32,9 @@ abstract interface class CredentialVault {
 /// Opaque rollback handle. It intentionally exposes no raw value or secret
 /// representation; callers may retain it only for the duration of one save.
 final class CredentialVaultSnapshot {
-  const CredentialVaultSnapshot._(this._rawValue);
+  const CredentialVaultSnapshot._(this._profileId, this._rawValue);
 
+  final String _profileId;
   final String? _rawValue;
 
   @override
@@ -121,6 +122,7 @@ class FlutterSecureCredentialVault implements CredentialVault {
   Future<CredentialVaultSnapshot> captureSnapshot({
     required String profileId,
   }) async => CredentialVaultSnapshot._(
+        profileId,
         await _storage.read(key: _keyFor(profileId)),
       );
 
@@ -129,6 +131,9 @@ class FlutterSecureCredentialVault implements CredentialVault {
     required String profileId,
     required CredentialVaultSnapshot snapshot,
   }) async {
+    if (snapshot._profileId != profileId) {
+      throw ArgumentError.value(profileId, 'profileId', 'Snapshot belongs to another profile');
+    }
     final key = _keyFor(profileId);
     final rawValue = snapshot._rawValue;
     if (rawValue == null) {

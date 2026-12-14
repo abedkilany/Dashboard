@@ -81,6 +81,23 @@ void main() {
     expect(storage.values, isEmpty);
   });
 
+  test('snapshot cannot restore a value into a different profile key', () async {
+    final storage = _MemorySecureStore()
+      ..values['dashboard.sqlserver.password.profile-b'] = 'sentinel';
+    final vault = FlutterSecureCredentialVault(storage: storage);
+    await vault.savePassword(
+      profileId: 'profile-a',
+      securityFingerprint: 'binding-a',
+      password: 'secret-a',
+    );
+    final snapshot = await vault.captureSnapshot(profileId: 'profile-a');
+    await expectLater(
+      vault.restoreSnapshot(profileId: 'profile-b', snapshot: snapshot),
+      throwsArgumentError,
+    );
+    expect(storage.values['dashboard.sqlserver.password.profile-b'], 'sentinel');
+  });
+
   test('targeted delete with a stale binding leaves current envelope intact', () async {
     final storage = _MemorySecureStore();
     final vault = FlutterSecureCredentialVault(storage: storage);
