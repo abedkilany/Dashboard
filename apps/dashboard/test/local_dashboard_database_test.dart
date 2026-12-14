@@ -112,4 +112,41 @@ void main() {
     await migrated.close();
     await directory.delete(recursive: true);
   });
+
+  test('security binding changes with endpoint and certificate policy', () {
+    const base = SqlServerConnectionProfile(
+      id: 'p_sample',
+      name: 'Sample',
+      host: 'db.example.test',
+      database: 'Analytics',
+      username: 'reader',
+    );
+    const changedEndpoint = SqlServerConnectionProfile(
+      id: 'p_sample',
+      name: 'Sample',
+      host: 'other.example.test',
+      database: 'Analytics',
+      username: 'reader',
+    );
+    const changedCertificate = SqlServerConnectionProfile(
+      id: 'p_sample',
+      name: 'Sample',
+      host: 'db.example.test',
+      database: 'Analytics',
+      username: 'reader',
+      certificateHostName: 'sql.example.test',
+      trustCertificateId: '0123456789abcdef0123456789abcdef',
+    );
+    expect(changedEndpoint.securityFingerprint, isNot(base.securityFingerprint));
+    expect(changedCertificate.securityFingerprint, isNot(base.securityFingerprint));
+    expect(base.validationErrorCode(), isNull);
+    expect(const SqlServerConnectionProfile(
+      id: 'p_sample',
+      name: 'Sample',
+      host: 'db.example.test',
+      database: 'Analytics',
+      username: 'reader',
+      connectTimeoutSeconds: 61,
+    ).validationErrorCode(), 'connectTimeoutInvalid');
+  });
 }

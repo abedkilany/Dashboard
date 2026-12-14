@@ -1,10 +1,22 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
 #include <windows.h>
+#include <wincrypt.h>
 
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <codecvt>
+#include <iomanip>
 #include <memory>
+#include <locale>
 #include <optional>
+#include <sstream>
+#include <string>
+#include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -40,6 +52,122 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam,
       return 0;
   }
   return DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+std::string ToIso8601(const FILETIME& file_time) {
+  SYSTEMTIME value{};
+  if (!FileTimeToSystemTime(&file_time, &value)) return {};
+  char text[32]{};
+  std::snprintf(text, sizeof(text), "%04u-%02u-%02uT%02u:%02u:%02uZ",
+                value.wYear, value.wMonth, value.wDay, value.wHour,
+                value.wMinute, value.wSecond);
+  return text;
+}
+
+std::string ToHex(const std::vector<BYTE>& bytes) {
+  std::ostringstream result;
+  result << std::hex << std::setfill('0');
+  for (const BYTE byte : bytes) result << std::setw(2) << static_cast<int>(byte);
+  return result.str();
+}
+
+bool ValidatePem(const std::vector<uint8_t>& input, flutter::EncodableMap* result,
+                 std::string* error) {
+  constexpr size_t kMaximumPemBytes = 64 * 1024;
+  if (input.empty() || input.size() > kMaximumPemBytes) {
+    *error = "certificateSizeInvalid";
+    return false;
+  }
+  const std::string pem(input.begin(), input.end());
+  constexpr char kBegin[] = "-----BEGIN CERTIFICATE-----";
+  constexpr char kEnd[] = "-----END CERTIFICATE-----";
+  const size_t begin = pem.find(kBegin);
+  const size_t end = pem.find(kEnd);
+  if (begin == std::string::npos || end == std::string::npos ||
+      pem.find(kBegin, begin + sizeof(kBegin) - 1) != std::string::npos ||
+      pem.find(kEnd, end + sizeof(kEnd) - 1) != std::string::npos ||
+      pem.find_first_not_of(" \t\r\n", 0) < begin ||
+      pem.find_first_not_of(" \t\r\n", end + sizeof(kEnd) - 1) != std::string::npos) {
+    *error = "certificatePemInvalid";
+    return false;
+  }
+  const DWORD pem_length = static_cast<DWORD>(pem.size());
+  DWORD der_length = 0;
+  if (!CryptStringToBinaryA(pem.c_str(), pem_length, CRYPT_STRING_BASE64HEADER,
+                            nullptr, &der_length, nullptr, nullptr) ||
+      der_length == 0 || der_length > kMaximumPemBytes) {
+    *error = "certificatePemInvalid";
+    return false;
+  }
+  std::vector<BYTE> der(der_length);
+  if (!CryptStringToBinaryA(pem.c_str(), pem_length, CRYPT_STRING_BASE64HEADER,
+                            der.data(), &der_length, nullptr, nullptr)) {
+    *error = "certificatePemInvalid";
+    return false;
+  }
+  PCCERT_CONTEXT cert = CertCreateCertificateContext(
+      X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, der.data(), der_length);
+  if (!cert) {
+    *error = "certificateInvalid";
+    return false;
+  }
+  const PCCERT_EXTENSION constraints_extension = CertFindExtension(
+      szOID_BASIC_CONSTRAINTS2, cert->pCertInfo->cExtension,
+      cert->pCertInfo->rgExtension);
+  PCERT_BASIC_CONSTRAINTS2_INFO constraints = nullptr;
+  DWORD constraints_size = 0;
+  const bool constraints_decoded = constraints_extension && CryptDecodeObjectEx(
+      X509_ASN_ENCODING, X509_BASIC_CONSTRAINTS2,
+      constraints_extension->Value.pbData, constraints_extension->Value.cbData,
+      CRYPT_DECODE_ALLOC_FLAG, nullptr, &constraints, &constraints_size);
+  const bool is_ca = constraints_decoded && constraints && constraints->fCA;
+  if (constraints) LocalFree(constraints);
+  if (!is_ca) {
+    CertFreeCertificateContext(cert);
+    *error = "certificateNotCa";
+    return false;
+  }
+  std::wstring subject;
+  const DWORD subject_size = CertGetNameStringW(
+      cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, nullptr, nullptr, 0);
+  if (subject_size > 1 && subject_size < 4096) {
+    subject.resize(subject_size);
+    CertGetNameStringW(cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, nullptr,
+                       subject.data(), subject_size);
+    if (!subject.empty() && subject.back() == L'\0') subject.pop_back();
+  }
+  DWORD hash_size = 0;
+  if (!CertGetCertificateContextProperty(cert, CERT_SHA256_HASH_PROP_ID,
+                                         nullptr, &hash_size) ||
+      hash_size != 32) {
+    CertFreeCertificateContext(cert);
+    *error = "certificateFingerprintFailed";
+    return false;
+  }
+  std::vector<BYTE> hash(hash_size);
+  if (!CertGetCertificateContextProperty(cert, CERT_SHA256_HASH_PROP_ID,
+                                         hash.data(), &hash_size)) {
+    CertFreeCertificateContext(cert);
+    *error = "certificateFingerprintFailed";
+    return false;
+  }
+  const LONG validity = CertVerifyTimeValidity(nullptr, cert->pCertInfo);
+  if (validity != 0) {
+    CertFreeCertificateContext(cert);
+    *error = validity < 0 ? "certificateNotYetValid" : "certificateExpired";
+    return false;
+  }
+  std::wstring_convert<std::codecvt_utf8<wchar_t>> utf8;
+  (*result)[flutter::EncodableValue("subject")] =
+      flutter::EncodableValue(utf8.to_bytes(subject));
+  (*result)[flutter::EncodableValue("fingerprintSha256")] =
+      flutter::EncodableValue(ToHex(hash));
+  (*result)[flutter::EncodableValue("notBefore")] =
+      flutter::EncodableValue(ToIso8601(cert->pCertInfo->NotBefore));
+  (*result)[flutter::EncodableValue("notAfter")] =
+      flutter::EncodableValue(ToIso8601(cert->pCertInfo->NotAfter));
+  CertFreeCertificateContext(cert);
+  return true;
 }
 }  // namespace
 
@@ -79,6 +207,29 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, wchar_t*, int show_command)
     return EXIT_FAILURE;
   }
   RegisterPlugins(host.controller->engine());
+  auto certificate_channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      host.controller->engine()->messenger(), "dashboard/certificate_trust",
+      &flutter::StandardMethodCodec::GetInstance());
+  certificate_channel->SetMethodCallHandler(
+      [](const flutter::MethodCall<flutter::EncodableValue>& call,
+         std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        if (call.method_name() != "validatePem") {
+          result->NotImplemented();
+          return;
+        }
+        const auto* bytes = std::get_if<std::vector<uint8_t>>(call.arguments());
+        if (!bytes) {
+          result->Error("certificatePemInvalid", "Expected PEM bytes.");
+          return;
+        }
+        flutter::EncodableMap metadata;
+        std::string error;
+        if (!ValidatePem(*bytes, &metadata, &error)) {
+          result->Error(error, "Certificate validation failed.");
+          return;
+        }
+        result->Success(flutter::EncodableValue(metadata));
+      });
   host.flutter_view = host.controller->view()->GetNativeWindow();
   SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&host));
   SetParent(host.flutter_view, hwnd);

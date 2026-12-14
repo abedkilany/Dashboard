@@ -1,0 +1,152 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+/// Validated public certificate metadata shown before the user grants trust.
+class TrustedCertificateMetadata {
+  const TrustedCertificateMetadata({
+    required this.id,
+    required this.subject,
+    required this.fingerprintSha256,
+    required this.notBefore,
+    required this.notAfter,
+  });
+
+  final String id;
+  final String subject;
+  final String fingerprintSha256;
+  final String notBefore;
+  final String notAfter;
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'subject': subject,
+        'fingerprintSha256': fingerprintSha256,
+        'notBefore': notBefore,
+        'notAfter': notAfter,
+      };
+
+  factory TrustedCertificateMetadata.fromJson(Map<String, Object?> json) =>
+      TrustedCertificateMetadata(
+        id: json['id']! as String,
+        subject: json['subject']! as String,
+        fingerprintSha256: json['fingerprintSha256']! as String,
+        notBefore: json['notBefore']! as String,
+        notAfter: json['notAfter']! as String,
+      );
+}
+
+/// Windows-only app-managed PEM trust material.
+///
+/// The selected PEM bytes are validated by the bundled Windows runner before
+/// they are copied under application support. SQLite stores only [id].
+class CertificateTrustStore {
+  CertificateTrustStore({MethodChannel? channel})
+      : _channel = channel ?? const MethodChannel('dashboard/certificate_trust');
+
+  static const maximumPemBytes = 64 * 1024;
+  static final _idPattern = RegExp(r'^[a-f0-9]{32}$');
+  final MethodChannel _channel;
+
+  Future<TrustedCertificateMetadata> importPemBytes(Uint8List bytes) async {
+    _requireWindows();
+    if (bytes.isEmpty || bytes.length > maximumPemBytes) {
+      throw const FormatException('certificateSizeInvalid');
+    }
+    final pem = ascii.decode(bytes, allowInvalid: false);
+    if (!pem.startsWith('-----BEGIN CERTIFICATE-----') ||
+        !pem.trimRight().endsWith('-----END CERTIFICATE-----') ||
+        '-----BEGIN CERTIFICATE-----'.allMatches(pem).length != 1 ||
+        '-----END CERTIFICATE-----'.allMatches(pem).length != 1) {
+      throw const FormatException('certificatePemInvalid');
+    }
+    final validated = await _channel.invokeMapMethod<String, Object?>(
+      'validatePem',
+      bytes,
+    );
+    if (validated == null ||
+        validated['subject'] is! String ||
+        validated['fingerprintSha256'] is! String ||
+        validated['notBefore'] is! String ||
+        validated['notAfter'] is! String) {
+      throw const FormatException('certificateMetadataInvalid');
+    }
+    final notBefore = DateTime.tryParse(validated['notBefore']! as String);
+    final notAfter = DateTime.tryParse(validated['notAfter']! as String);
+    final now = DateTime.now().toUtc();
+    if (notBefore == null || notAfter == null ||
+        notBefore.toUtc().isAfter(now) || !notAfter.toUtc().isAfter(now)) {
+      throw const FormatException('certificateValidityInvalid');
+    }
+    final id = _newId();
+    final metadata = TrustedCertificateMetadata(
+      id: id,
+      subject: validated['subject']! as String,
+      fingerprintSha256: validated['fingerprintSha256']! as String,
+      notBefore: notBefore.toUtc().toIso8601String(),
+      notAfter: notAfter.toUtc().toIso8601String(),
+    );
+    final directory = await _directory();
+    await directory.create(recursive: true);
+    final certFile = File(p.join(directory.path, '$id.pem'));
+    final metadataFile = File(p.join(directory.path, '$id.json'));
+    try {
+      await certFile.writeAsBytes(bytes, flush: true);
+      await metadataFile.writeAsString(jsonEncode(metadata.toJson()), flush: true);
+    } catch (_) {
+      if (await certFile.exists()) await certFile.delete();
+      if (await metadataFile.exists()) await metadataFile.delete();
+      rethrow;
+    }
+    return metadata;
+  }
+
+  Future<String> resolvePath(String id) async {
+    _requireWindows();
+    if (!_idPattern.hasMatch(id)) throw const FormatException('certificateIdInvalid');
+    final file = File(p.join((await _directory()).path, '$id.pem'));
+    if (!await file.exists()) throw const FileSystemException('Trusted certificate unavailable');
+    return file.path;
+  }
+
+  Future<TrustedCertificateMetadata> metadataFor(String id) async {
+    _requireWindows();
+    if (!_idPattern.hasMatch(id)) throw const FormatException('certificateIdInvalid');
+    final file = File(p.join((await _directory()).path, '$id.json'));
+    final decoded = jsonDecode(await file.readAsString());
+    if (decoded is! Map<String, Object?> || decoded['id'] != id) {
+      throw const FormatException('certificateMetadataInvalid');
+    }
+    return TrustedCertificateMetadata.fromJson(decoded);
+  }
+
+  Future<void> delete(String id) async {
+    _requireWindows();
+    if (!_idPattern.hasMatch(id)) throw const FormatException('certificateIdInvalid');
+    final dir = await _directory();
+    for (final extension in const ['pem', 'json']) {
+      final file = File(p.join(dir.path, '$id.$extension'));
+      if (await file.exists()) await file.delete();
+    }
+  }
+
+  Future<Directory> _directory() async => Directory(
+        p.join((await getApplicationSupportDirectory()).path, 'certificate-trust'),
+      );
+
+  static String _newId() => List.generate(
+        32,
+        (_) => Random.secure().nextInt(16).toRadixString(16),
+      ).join();
+
+  static void _requireWindows() {
+    if (!Platform.isWindows) {
+      throw UnsupportedError('Trusted PEM certificates are supported on Windows only.');
+    }
+  }
+}
