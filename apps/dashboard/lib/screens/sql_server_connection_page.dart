@@ -290,12 +290,12 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         previousCredentialSnapshot = await widget.credentialVault.captureSnapshot(
           profileId: profile.id,
         );
+        changedPassword = true;
         await widget.credentialVault.savePassword(
           profileId: profile.id,
           securityFingerprint: profile.securityFingerprint,
           password: newPassword,
         );
-        changedPassword = true;
       }
       failureStage = 'connectionFailed';
       await widget.connector.testConnection(profile);
