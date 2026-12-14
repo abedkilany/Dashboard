@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// Non-secret SQL Server connection settings stored in the local profile DB.
 ///
 /// The password is intentionally not part of this value object. Store it via
@@ -31,16 +33,22 @@ class SqlServerConnectionProfile {
 
   /// Stable non-secret binding used to invalidate credentials/consent after a
   /// connection or TLS policy change. It is stored beside the profile only.
-  String get securityFingerprint => [
-        host.trim().toLowerCase(),
-        port.toString(),
-        database.trim().toLowerCase(),
-        username.trim(),
-        'tls-required-v1',
-        certificateHostName?.trim().toLowerCase() ?? '',
-        trustCertificateId ?? '',
-        trustCertificateFingerprint?.toLowerCase() ?? '',
-      ].join('\u001f');
+  String get securityFingerprint {
+    final values = <String>[
+      host.trim().toLowerCase(),
+      port.toString(),
+      database, // Preserve exact bytes, including case and whitespace.
+      username, // Preserve exact bytes for case-sensitive installations.
+      'tls-required-v1',
+      connectTimeoutSeconds.toString(),
+      certificateHostName?.trim().toLowerCase() ?? '',
+      trustCertificateId ?? '',
+      trustCertificateFingerprint?.toLowerCase() ?? '',
+    ];
+    // Length prefixes make the tuple unambiguous even when fields contain
+    // punctuation or Unicode. Byte lengths make encoding canonical.
+    return values.map((value) => '${utf8.encode(value).length}:$value').join();
+  }
 
   /// Returns a stable validation code; connection errors never include the
   /// profile password or raw connection string.

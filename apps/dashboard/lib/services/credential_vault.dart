@@ -1,13 +1,25 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Credential storage boundary. Secret values must never be written to SQLite,
 /// logs, diagnostics, or connection-profile serialization.
 abstract interface class CredentialVault {
-  Future<void> savePassword({required String profileId, required String password});
+  Future<void> savePassword({
+    required String profileId,
+    required String securityFingerprint,
+    required String password,
+  });
 
-  Future<String?> readPassword({required String profileId});
+  Future<String?> readPassword({
+    required String profileId,
+    required String securityFingerprint,
+  });
 
-  Future<void> deletePassword({required String profileId});
+  Future<void> deletePassword({
+    required String profileId,
+    String? securityFingerprint,
+  });
 }
 
 /// Small injectable storage boundary used to verify per-profile key isolation.
@@ -40,19 +52,78 @@ class FlutterSecureCredentialVault implements CredentialVault {
   @override
   Future<void> savePassword({
     required String profileId,
+    required String securityFingerprint,
     required String password,
   }) async {
     if (password.isEmpty) throw ArgumentError('Password must not be empty.');
-    await _storage.write(key: _keyFor(profileId), value: password);
+    _validateFingerprint(securityFingerprint);
+    final key = _keyFor(profileId);
+    await _storage.write(
+      key: key,
+      value: jsonEncode({
+        'v': 2,
+        'fingerprint': securityFingerprint,
+        'password': password,
+      }),
+    );
   }
 
   @override
-  Future<String?> readPassword({required String profileId}) =>
-      _storage.read(key: _keyFor(profileId));
+  Future<String?> readPassword({
+    required String profileId,
+    required String securityFingerprint,
+  }) async {
+    _validateFingerprint(securityFingerprint);
+    final raw = await _storage.read(key: _keyFor(profileId));
+    final envelope = _decodeEnvelope(raw);
+    if (envelope == null || envelope['fingerprint'] != securityFingerprint) {
+      return null;
+    }
+    return envelope['password'] as String;
+  }
 
   @override
-  Future<void> deletePassword({required String profileId}) =>
-      _storage.delete(key: _keyFor(profileId));
+  Future<void> deletePassword({
+    required String profileId,
+    String? securityFingerprint,
+  }) async {
+    final key = _keyFor(profileId);
+    if (securityFingerprint == null) {
+      await _storage.delete(key: key);
+      return;
+    }
+    _validateFingerprint(securityFingerprint);
+    final raw = await _storage.read(key: key);
+    final envelope = _decodeEnvelope(raw);
+    if (envelope == null || envelope['fingerprint'] != securityFingerprint) return;
+    await _storage.delete(key: key);
+  }
+
+  static Map<String, Object?>? _decodeEnvelope(String? raw) {
+    if (raw == null) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic> || decoded['v'] != 2 ||
+          decoded['fingerprint'] is! String ||
+          decoded['password'] is! String ||
+          (decoded['password'] as String).isEmpty) {
+        // Legacy plaintext entries are deliberately not exposed as credentials.
+        return null;
+      }
+      return <String, Object?>{
+        'fingerprint': decoded['fingerprint'] as String,
+        'password': decoded['password'] as String,
+      };
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static void _validateFingerprint(String fingerprint) {
+    if (fingerprint.isEmpty || fingerprint.length > 4096) {
+      throw ArgumentError.value(fingerprint, 'securityFingerprint', 'Invalid security fingerprint');
+    }
+  }
 }
 
 class _FlutterSecureKeyValueStore implements SecureKeyValueStore {
