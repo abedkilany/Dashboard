@@ -102,7 +102,7 @@ class SqlServerConnector {
   static const connectionPolicy = SqlServerConnectionPolicy();
 
   final CredentialVault _credentialVault;
-  final Duration _connectionTimeout;
+  final Duration? _connectionTimeout;
   final Duration _queryTimeout;
   final SqlServerSessionFactory _sessionFactory;
 
@@ -217,6 +217,12 @@ class SqlServerConnector {
     final validationCode = profile.validationErrorCode();
     if (validationCode != null) {
       throw SqlServerConnectorException(validationCode);
+    }
+    // The pinned driver accepts CA roots only through a PEM filesystem path.
+    // Until an app-managed certificate store can safely resolve this ID, never
+    // silently connect using default roots when the profile selected a CA.
+    if (profile.trustCertificateId != null) {
+      throw const SqlServerConnectorException('certificateTrustUnavailable');
     }
     late final String? password;
     try {

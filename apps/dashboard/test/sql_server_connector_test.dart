@@ -21,6 +21,34 @@ void main() {
       expect(_profile(username: '').validationErrorCode(), 'usernameInvalid');
       expect(_profile().validationErrorCode(), isNull);
     });
+
+    test('fails closed when selected certificate trust cannot be resolved',
+        () async {
+      var sessionFactoryCalled = false;
+      final connector = SqlServerConnector(
+        credentialVault: _FakeCredentialVault({'profile-1': 'secret'}),
+        sessionFactory: ({
+          required profile,
+          required password,
+          required policy,
+          required connectionTimeout,
+          required queryTimeout,
+        }) async {
+          sessionFactoryCalled = true;
+          return _FakeSqlServerSession();
+        },
+      );
+
+      await expectLater(
+        connector.testConnection(_profile(trustCertificateId: 'cert-1')),
+        throwsA(isA<SqlServerConnectorException>().having(
+          (error) => error.code,
+          'code',
+          'certificateTrustUnavailable',
+        )),
+      );
+      expect(sessionFactoryCalled, isFalse);
+    });
   });
 
   group('credential vault key isolation', () {
@@ -61,6 +89,7 @@ void main() {
       (TimeoutException('SECRET_TIMEOUT_SENTINEL'), 'connectionTimeout'),
       (const HandshakeException('SECRET_TLS_SENTINEL'), 'tlsFailed'),
       (ArgumentError('SECRET_NATIVE_SENTINEL'), 'connectionFailed'),
+      (const MssqlException('SECRET_DRIVER_SENTINEL'), 'connectionFailed'),
       (Exception('SECRET_UNKNOWN_SENTINEL'), 'connectionFailed'),
     ];
     for (final (failure, expectedCode) in cases) {
@@ -134,9 +163,10 @@ void main() {
       expect(session.closed, isTrue);
     });
 
-    test('forwards optional validated TLS names and CA paths in policy', () async {
+    test('uses profile connection timeout and certificate hostname', () async {
       final session = _FakeSqlServerSession();
       SqlServerConnectionPolicy? openedPolicy;
+      Duration? openedTimeout;
       final connector = SqlServerConnector(
         credentialVault: _FakeCredentialVault({'profile-1': 'secret'}),
         sessionFactory: ({
@@ -147,23 +177,20 @@ void main() {
           required queryTimeout,
         }) async {
           openedPolicy = policy;
+          openedTimeout = connectionTimeout;
           return session;
         },
       );
 
-      await connector.testConnection(_profile());
-      expect(openedPolicy?.hostNameInCertificate, isNull);
+      await connector.testConnection(_profile(
+        connectTimeoutSeconds: 37,
+        certificateHostName: 'sql.internal.example',
+      ));
+      expect(openedPolicy?.hostNameInCertificate, 'sql.internal.example');
       expect(openedPolicy?.trustedCertificateFile, isNull);
-
-      const explicitPolicy = SqlServerConnectionPolicy(
-        hostNameInCertificate: 'sql.internal.example',
-        trustedCertificateFile: '/app/private-ca/roots.pem',
-      );
-      expect(explicitPolicy.encrypt, isTrue);
-      expect(explicitPolicy.trustServerCertificate, isFalse);
-      expect(explicitPolicy.hostNameInCertificate, 'sql.internal.example');
-      expect(explicitPolicy.trustedCertificateFile,
-          '/app/private-ca/roots.pem');
+      expect(openedTimeout, const Duration(seconds: 37));
+      expect(openedPolicy?.encrypt, isTrue);
+      expect(openedPolicy?.trustServerCertificate, isFalse);
     });
 
     test('escapes SQL Server identifiers and bounds preview rows', () async {
@@ -242,6 +269,9 @@ SqlServerConnectionProfile _profile({
   int port = 1433,
   String database = 'reporting',
   String username = 'dashboard_reader',
+  int connectTimeoutSeconds = 12,
+  String? certificateHostName,
+  String? trustCertificateId,
 }) =>
     SqlServerConnectionProfile(
       id: id,
@@ -250,6 +280,9 @@ SqlServerConnectionProfile _profile({
       port: port,
       database: database,
       username: username,
+      connectTimeoutSeconds: connectTimeoutSeconds,
+      certificateHostName: certificateHostName,
+      trustCertificateId: trustCertificateId,
     );
 
 SqlServerConnector _connector(_FakeSqlServerSession session) => SqlServerConnector(
