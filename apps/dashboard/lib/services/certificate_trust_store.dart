@@ -46,12 +46,19 @@ class TrustedCertificateMetadata {
 /// The selected PEM bytes are validated by the bundled Windows runner before
 /// they are copied under application support. SQLite stores only [id].
 class CertificateTrustStore {
-  CertificateTrustStore({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel('dashboard/certificate_trust');
+  CertificateTrustStore({
+    MethodChannel? channel,
+    Future<Directory> Function()? supportDirectory,
+    bool? windowsOverride,
+  })  : _channel = channel ?? const MethodChannel('dashboard/certificate_trust'),
+        _supportDirectory = supportDirectory,
+        _windowsOverride = windowsOverride;
 
   static const maximumPemBytes = 64 * 1024;
   static final _idPattern = RegExp(r'^[a-f0-9]{32}$');
   final MethodChannel _channel;
+  final Future<Directory> Function()? _supportDirectory;
+  final bool? _windowsOverride;
 
   Future<TrustedCertificateMetadata> importPemBytes(Uint8List bytes) async {
     _requireWindows();
@@ -109,8 +116,30 @@ class CertificateTrustStore {
   Future<String> resolvePath(String id) async {
     _requireWindows();
     if (!_idPattern.hasMatch(id)) throw const FormatException('certificateIdInvalid');
-    final file = File(p.join((await _directory()).path, '$id.pem'));
+    final directory = await _directory();
+    final file = File(p.join(directory.path, '$id.pem'));
     if (!await file.exists()) throw const FileSystemException('Trusted certificate unavailable');
+    if (await file.length() > maximumPemBytes) {
+      throw const FormatException('certificateSizeInvalid');
+    }
+    final metadata = await metadataFor(id);
+    final current = await _channel.invokeMapMethod<String, Object?>(
+      'validatePem',
+      await file.readAsBytes(),
+    );
+    final currentNotBefore = DateTime.tryParse(current?['notBefore'] as String? ?? '');
+    final currentNotAfter = DateTime.tryParse(current?['notAfter'] as String? ?? '');
+    final storedNotBefore = DateTime.tryParse(metadata.notBefore);
+    final storedNotAfter = DateTime.tryParse(metadata.notAfter);
+    if (current == null ||
+        current['subject'] != metadata.subject ||
+        current['fingerprintSha256'] != metadata.fingerprintSha256 ||
+        currentNotBefore == null || currentNotAfter == null ||
+        storedNotBefore == null || storedNotAfter == null ||
+        currentNotBefore.toUtc() != storedNotBefore.toUtc() ||
+        currentNotAfter.toUtc() != storedNotAfter.toUtc()) {
+      throw const FormatException('certificateTrustMaterialChanged');
+    }
     return file.path;
   }
 
@@ -135,9 +164,12 @@ class CertificateTrustStore {
     }
   }
 
-  Future<Directory> _directory() async => Directory(
-        p.join((await getApplicationSupportDirectory()).path, 'certificate-trust'),
-      );
+  Future<Directory> _directory() async {
+    final support = _supportDirectory == null
+        ? await getApplicationSupportDirectory()
+        : await _supportDirectory();
+    return Directory(p.join(support.path, 'certificate-trust'));
+  }
 
   static String _newId() => List.generate(
         32,
@@ -145,7 +177,7 @@ class CertificateTrustStore {
       ).join();
 
   static void _requireWindows() {
-    if (!Platform.isWindows) {
+    if (!(_windowsOverride ?? Platform.isWindows)) {
       throw UnsupportedError('Trusted PEM certificates are supported on Windows only.');
     }
   }
