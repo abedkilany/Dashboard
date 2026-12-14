@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:mssql_driver_with_native_tls/mssql_driver_with_native_tls.dart';
 
+import 'certificate_trust_store.dart';
 import 'credential_vault.dart';
 import 'sql_server_connection_profile.dart';
 
@@ -87,10 +88,13 @@ class SqlServerConnectionPolicy {
 class SqlServerConnector {
   SqlServerConnector({
     required CredentialVault credentialVault,
+    CertificateTrustStore? certificateTrustStore,
     Duration? connectionTimeout,
     Duration queryTimeout = const Duration(seconds: 20),
     SqlServerSessionFactory? sessionFactory,
   })  : _credentialVault = credentialVault,
+        _certificateTrustStore =
+            certificateTrustStore ?? CertificateTrustStore(),
         _connectionTimeout = connectionTimeout,
         _queryTimeout = queryTimeout,
         _sessionFactory = sessionFactory ?? _openMssqlSession;
@@ -102,6 +106,7 @@ class SqlServerConnector {
   static const connectionPolicy = SqlServerConnectionPolicy();
 
   final CredentialVault _credentialVault;
+  final CertificateTrustStore _certificateTrustStore;
   final Duration? _connectionTimeout;
   final Duration _queryTimeout;
   final SqlServerSessionFactory _sessionFactory;
@@ -218,11 +223,23 @@ class SqlServerConnector {
     if (validationCode != null) {
       throw SqlServerConnectorException(validationCode);
     }
-    // The pinned driver accepts CA roots only through a PEM filesystem path.
-    // Until an app-managed certificate store can safely resolve this ID, never
-    // silently connect using default roots when the profile selected a CA.
-    if (profile.trustCertificateId != null) {
-      throw const SqlServerConnectorException('certificateTrustUnavailable');
+    String? trustedCertificateFile;
+    final trustCertificateId = profile.trustCertificateId;
+    if (trustCertificateId != null) {
+      if (!profile.trustCertificateConfirmed) {
+        throw const SqlServerConnectorException(
+          'certificateTrustConfirmationRequired',
+        );
+      }
+      if (!Platform.isWindows) {
+        throw const SqlServerConnectorException('certificateTrustUnavailable');
+      }
+      try {
+        trustedCertificateFile =
+            await _certificateTrustStore.resolvePath(trustCertificateId);
+      } catch (_) {
+        throw const SqlServerConnectorException('certificateTrustUnavailable');
+      }
     }
     late final String? password;
     try {
@@ -241,6 +258,7 @@ class SqlServerConnector {
         password: password,
         policy: SqlServerConnectionPolicy(
           hostNameInCertificate: profile.certificateHostName?.trim(),
+          trustedCertificateFile: trustedCertificateFile,
         ),
         connectionTimeout: _connectionTimeout ??
             Duration(seconds: profile.connectTimeoutSeconds),
