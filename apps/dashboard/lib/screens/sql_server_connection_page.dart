@@ -198,7 +198,6 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
           ? null
           : _certificateHostController.text.trim(),
       trustCertificateId: _trustCertificateId,
-        trustCertificateFingerprint: _trustCertificateFingerprint,
       trustCertificateFingerprint: _trustCertificateFingerprint,
       trustCertificateConfirmed: _trustConsentForCurrentBinding,
     );
