@@ -33,6 +33,7 @@ void main() {
       username: 'dashboard_reader',
     );
     await firstOpen.saveSqlServerProfile(profile);
+    expect(await firstOpen.hasCurrentSqlServerSecurityBinding(profile), isTrue);
     await firstOpen.close();
 
     final reopened = await LocalDashboardDatabase.open(
@@ -44,6 +45,7 @@ void main() {
     expect(profiles, hasLength(1));
     expect(profiles.single.host, 'db.example.test');
     expect(profiles.single.username, 'dashboard_reader');
+    expect(await reopened.hasCurrentSqlServerSecurityBinding(profiles.single), isTrue);
     await reopened.close();
     await directory.delete(recursive: true);
   });
@@ -85,6 +87,28 @@ void main() {
     expect(profile.trustCertificateId, isNull);
     expect(profile.trustCertificateConfirmed, isFalse);
     expect(profile.securityFingerprint, contains('tls-required-v1'));
+    expect(await migrated.hasCurrentSqlServerSecurityBinding(profile), isFalse);
+    await migrated.close();
+    await directory.delete(recursive: true);
+  });
+
+  test('migrates v1 database without profile table to v3', () async {
+    final directory = await Directory.systemTemp.createTemp('dashboard_v1_');
+    final databasePath = p.join(directory.path, 'workspace.sqlite3');
+    final old = await databaseFactoryFfiNoIsolate.openDatabase(
+      databasePath,
+      options: OpenDatabaseOptions(version: 1, onCreate: (db, version) async {
+        await db.execute('CREATE TABLE local_settings (setting_key TEXT PRIMARY KEY NOT NULL, setting_value TEXT NOT NULL)');
+        await db.execute('CREATE TABLE synthetic_records (id INTEGER PRIMARY KEY, category TEXT NOT NULL, amount INTEGER NOT NULL)');
+        await db.insert('local_settings', {'setting_key': 'workspace_name', 'setting_value': 'Legacy'});
+      }),
+    );
+    await old.close();
+    final migrated = await LocalDashboardDatabase.open(
+      databaseFactory: databaseFactoryFfiNoIsolate,
+      databasePath: databasePath,
+    );
+    expect(await migrated.loadSqlServerProfiles(), isEmpty);
     await migrated.close();
     await directory.delete(recursive: true);
   });

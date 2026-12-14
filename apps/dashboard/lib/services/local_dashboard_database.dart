@@ -73,7 +73,7 @@ class LocalDashboardDatabase {
         },
         onUpgrade: (database, oldVersion, newVersion) async {
           if (oldVersion < 2) {
-            await _createConnectionProfiles(database);
+            await _createLegacyConnectionProfiles(database);
           }
           if (oldVersion < 3) {
             await database.execute('ALTER TABLE sqlserver_profiles ADD COLUMN connect_timeout_seconds INTEGER NOT NULL DEFAULT 12');
@@ -193,6 +193,22 @@ class LocalDashboardDatabase {
     );
   }
 
+  /// Returns whether persisted credentials/consent still belong to this
+  /// endpoint and TLS policy. Empty legacy bindings intentionally fail closed.
+  Future<bool> hasCurrentSqlServerSecurityBinding(
+    SqlServerConnectionProfile profile,
+  ) async {
+    final rows = await _database.query(
+      'sqlserver_profiles',
+      columns: ['security_fingerprint'],
+      where: 'id = ?',
+      whereArgs: [profile.id],
+      limit: 1,
+    );
+    return rows.isNotEmpty &&
+        rows.single['security_fingerprint'] == profile.securityFingerprint;
+  }
+
   Future<void> deleteSqlServerProfile(String profileId) => _database.delete(
         'sqlserver_profiles',
         where: 'id = ?',
@@ -213,6 +229,18 @@ class LocalDashboardDatabase {
           trust_certificate_id TEXT,
           trust_certificate_confirmed INTEGER NOT NULL DEFAULT 0,
           security_fingerprint TEXT NOT NULL DEFAULT ''
+        )
+      ''');
+
+  static Future<void> _createLegacyConnectionProfiles(Database database) =>
+      database.execute('''
+        CREATE TABLE sqlserver_profiles (
+          id TEXT PRIMARY KEY NOT NULL,
+          name TEXT NOT NULL,
+          host TEXT NOT NULL,
+          port INTEGER NOT NULL,
+          database_name TEXT NOT NULL,
+          username TEXT NOT NULL
         )
       ''');
 
