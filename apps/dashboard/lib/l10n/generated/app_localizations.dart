@@ -500,6 +500,12 @@ abstract class AppLocalizations {
   String get sqlServerForgetConfirmationTitle;
   String get sqlServerForgetConfirmationBody;
   String get localCancel;
+  String get sqlServerCustomCaAvailableNote;
+  String get sqlServerImportCertificate;
+  String get sqlServerTrustCertificateTitle;
+  String get sqlServerTrustCertificateBody;
+  String get sqlServerTrustCertificateConfirm;
+  String get sqlServerCertificateImportFailed;
   String get sqlServerProfileName;
   String get sqlServerHost;
   String get sqlServerPort;

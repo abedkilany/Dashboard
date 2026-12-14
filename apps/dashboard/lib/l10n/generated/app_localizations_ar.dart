@@ -306,6 +306,18 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get localCancel => 'إلغاء';
   @override
+  String get sqlServerCustomCaAvailableNote => 'على Windows، تُخزَّن شهادات جهات الإصدار المستوردة في بيانات التطبيق الخاصة ولا تُستخدم لهذا الاتصال إلا بعد التأكيد.';
+  @override
+  String get sqlServerImportCertificate => 'استيراد شهادة جهة إصدار موثوقة (PEM)';
+  @override
+  String get sqlServerTrustCertificateTitle => 'هل تريد الوثوق بجهة إصدار الشهادة هذه؟';
+  @override
+  String get sqlServerTrustCertificateBody => 'راجع هوية الشهادة ونطاق الاتصال أدناه. يتيح الوثوق بها استخدام جهة الإصدار للتحقق من شهادة الخادم لهذا الاتصال. أكّد ذلك قبل إرسال كلمة المرور.';
+  @override
+  String get sqlServerTrustCertificateConfirm => 'الوثوق لهذا الاتصال';
+  @override
+  String get sqlServerCertificateImportFailed => 'تعذر التحقق من الشهادة أو استيرادها. اختر شهادة جهة إصدار PEM صالحة وغير منتهية.';
+  @override
   String get sqlServerProfileName => 'اسم الاتصال';
   @override
   String get sqlServerHost => 'مضيف الخادم';

@@ -1,9 +1,12 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:file_selector/file_selector.dart';
 
 import '../l10n/generated/app_localizations.dart';
 import '../services/credential_vault.dart';
+import '../services/certificate_trust_store.dart';
 import '../services/local_dashboard_database.dart';
 import '../services/sql_server_connection_profile.dart';
 import '../services/sql_server_connector.dart';
@@ -36,6 +39,10 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
   final _certificateHostController = TextEditingController();
   final _timeoutController = TextEditingController(text: '12');
   bool _advancedSettingsExpanded = false;
+  final _certificateTrustStore = CertificateTrustStore();
+  TrustedCertificateMetadata? _trustedCertificate;
+  String? _trustCertificateId;
+  bool _trustConsentForCurrentBinding = false;
   List<SqlServerConnectionProfile> _profiles = const [];
   List<SqlServerTableReference> _tables = const [];
   List<SqlServerColumnReference> _columns = const [];
@@ -112,7 +119,47 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         _timeoutController.text = profile.connectTimeoutSeconds.toString();
       }
       _passwordController.clear();
+      _trustCertificateId = profile?.trustCertificateId;
+      _trustConsentForCurrentBinding = profile?.trustCertificateConfirmed ?? false;
+      _trustedCertificate = null;
     });
+    if (profile?.trustCertificateId case final certificateId?) {
+      _loadTrustedCertificate(certificateId);
+    }
+  }
+
+  Future<void> _loadTrustedCertificate(String id) async {
+    try {
+      final metadata = await _certificateTrustStore.metadataFor(id);
+      if (mounted && _trustCertificateId == id) {
+        setState(() => _trustedCertificate = metadata);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _selectedStatus = 'certificateUnavailable');
+    }
+  }
+
+  Future<void> _importCertificate() async {
+    if (defaultTargetPlatform != TargetPlatform.windows) {
+      if (mounted) setState(() => _selectedStatus = 'certificateUnavailable');
+      return;
+    }
+    try {
+      final file = await openFile(acceptedTypeGroups: const [
+        XTypeGroup(label: 'PEM certificate', extensions: ['pem', 'crt', 'cer']),
+      ]);
+      if (file == null) return;
+      final Uint8List bytes = await file.readAsBytes();
+      final metadata = await _certificateTrustStore.importPemBytes(bytes);
+      if (!mounted) return;
+      setState(() {
+        _trustedCertificate = metadata;
+        _trustCertificateId = metadata.id;
+        _trustConsentForCurrentBinding = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _selectedStatus = 'certificateImportFailed');
+    }
   }
 
   String _newProfileId() {
@@ -124,7 +171,8 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
 
   Future<void> _testAndSave() async {
     if (_busy || !_formKey.currentState!.validate()) return;
-    final profile = SqlServerConnectionProfile(
+    final strings = AppLocalizations.of(context);
+    var profile = SqlServerConnectionProfile(
       id: _selectedProfileId ?? _newProfileId(),
       name: _nameController.text.trim(),
       host: _hostController.text.trim(),
@@ -135,6 +183,8 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       certificateHostName: _certificateHostController.text.trim().isEmpty
           ? null
           : _certificateHostController.text.trim(),
+      trustCertificateId: _trustCertificateId,
+      trustCertificateConfirmed: _trustConsentForCurrentBinding,
     );
     final validationError = profile.validationErrorCode();
     if (validationError != null) {
@@ -152,6 +202,42 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         original.trustCertificateId != profile.trustCertificateId)) {
       setState(() => _selectedStatus = 'passwordNeeded');
       return;
+    }
+    if (profile.trustCertificateId != null &&
+        (!_trustConsentForCurrentBinding ||
+            original == null ||
+            original.securityFingerprint != profile.securityFingerprint ||
+            !original.trustCertificateConfirmed)) {
+      final metadata = _trustedCertificate;
+      if (metadata == null) {
+        setState(() => _selectedStatus = 'certificateUnavailable');
+        return;
+      }
+      final consent = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(strings.sqlServerTrustCertificateTitle),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(strings.sqlServerTrustCertificateBody),
+            const SizedBox(height: 8),
+            SelectableText('${metadata.subject}\nSHA-256: ${metadata.fingerprintSha256}\n${metadata.notBefore} – ${metadata.notAfter}\n${profile.host}:${profile.port} / ${profile.database} / ${profile.username}', textDirection: TextDirection.ltr),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(strings.localCancel)),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(strings.sqlServerTrustCertificateConfirm)),
+          ],
+        ),
+      );
+      if (consent != true || !mounted) return;
+      _trustConsentForCurrentBinding = true;
+      profile = SqlServerConnectionProfile(
+        id: profile.id, name: profile.name, host: profile.host,
+        port: profile.port, database: profile.database, username: profile.username,
+        connectTimeoutSeconds: profile.connectTimeoutSeconds,
+        certificateHostName: profile.certificateHostName,
+        trustCertificateId: profile.trustCertificateId,
+        trustCertificateConfirmed: true,
+      );
     }
     setState(() {
       _busy = true;
@@ -387,6 +473,8 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         'tableLoadFailed' => strings.sqlServerTableLoadFailed,
         'previewLoadFailed' => strings.sqlServerPreviewLoadFailed,
         'profileDeleted' => strings.sqlServerProfileDeleted,
+        'certificateImportFailed' => strings.sqlServerCertificateImportFailed,
+        'certificateUnavailable' => strings.sqlServerCustomCaUnavailable,
         'previewLoaded' => strings.visualizationStatusComplete,
         _ => '',
       };
@@ -490,9 +578,24 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
                               padding: const EdgeInsetsDirectional.only(
                                 bottom: 12,
                               ),
-                              child: Text(strings.sqlServerCustomCaUnavailable),
+                              child: Text(defaultTargetPlatform == TargetPlatform.windows
+                                  ? strings.sqlServerCustomCaAvailableNote
+                                  : strings.sqlServerCustomCaUnavailable),
                             ),
                           ),
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: OutlinedButton.icon(
+                              onPressed: _busy || defaultTargetPlatform != TargetPlatform.windows ? null : _importCertificate,
+                              icon: const Icon(Icons.file_open_outlined),
+                              label: Text(strings.sqlServerImportCertificate),
+                            ),
+                          ),
+                          if (_trustedCertificate != null)
+                            SelectableText(
+                              '${_trustedCertificate!.subject}\nSHA-256: ${_trustedCertificate!.fingerprintSha256}\n${_trustedCertificate!.notBefore} – ${_trustedCertificate!.notAfter}',
+                              textDirection: TextDirection.ltr,
+                            ),
                           _textField(
                             _certificateHostController,
                             strings.sqlServerCertificateHostName,

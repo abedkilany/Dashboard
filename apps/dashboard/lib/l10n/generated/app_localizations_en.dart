@@ -308,6 +308,18 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get localCancel => 'Cancel';
   @override
+  String get sqlServerCustomCaAvailableNote => "On Windows, imported CA certificates are stored in this app's private data and trusted for this connection only after confirmation.";
+  @override
+  String get sqlServerImportCertificate => 'Import trusted CA certificate (PEM)';
+  @override
+  String get sqlServerTrustCertificateTitle => 'Trust this certificate authority?';
+  @override
+  String get sqlServerTrustCertificateBody => 'Review the certificate identity and connection scope below. Trusting it allows this certificate authority to validate the server certificate for this connection. Confirm before the password is sent.';
+  @override
+  String get sqlServerTrustCertificateConfirm => 'Trust for this connection';
+  @override
+  String get sqlServerCertificateImportFailed => 'The certificate could not be validated or imported. Choose a valid, unexpired PEM CA certificate.';
+  @override
   String get sqlServerProfileName => 'Connection name';
   @override
   String get sqlServerHost => 'Server host';
