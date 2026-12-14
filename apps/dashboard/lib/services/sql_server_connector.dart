@@ -246,7 +246,10 @@ class SqlServerConnector {
     }
     late final String? password;
     try {
-      password = await _credentialVault.readPassword(profileId: profile.id);
+      password = await _credentialVault.readPassword(
+        profileId: profile.id,
+        securityFingerprint: profile.securityFingerprint,
+      );
     } catch (_) {
       throw const SqlServerConnectorException('credentialUnavailable');
     }

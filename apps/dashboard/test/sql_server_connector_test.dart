@@ -148,16 +148,39 @@ void main() {
       final backingStore = _FakeSecureKeyValueStore();
       final vault = FlutterSecureCredentialVault(storage: backingStore);
 
-      await vault.savePassword(profileId: 'profile-a', password: 'secret-a');
-      await vault.savePassword(profileId: 'profile-b', password: 'secret-b');
+      await vault.savePassword(
+        profileId: 'profile-a',
+        securityFingerprint: 'profile-a-fingerprint',
+        password: 'secret-a',
+      );
+      await vault.savePassword(
+        profileId: 'profile-b',
+        securityFingerprint: 'profile-b-fingerprint',
+        password: 'secret-b',
+      );
 
       expect(backingStore.values, hasLength(2));
-      expect(await vault.readPassword(profileId: 'profile-a'), 'secret-a');
-      expect(await vault.readPassword(profileId: 'profile-b'), 'secret-b');
+      expect(await vault.readPassword(
+        profileId: 'profile-a',
+        securityFingerprint: 'profile-a-fingerprint',
+      ), 'secret-a');
+      expect(await vault.readPassword(
+        profileId: 'profile-b',
+        securityFingerprint: 'profile-b-fingerprint',
+      ), 'secret-b');
 
-      await vault.deletePassword(profileId: 'profile-a');
-      expect(await vault.readPassword(profileId: 'profile-a'), isNull);
-      expect(await vault.readPassword(profileId: 'profile-b'), 'secret-b');
+      await vault.deletePassword(
+        profileId: 'profile-a',
+        securityFingerprint: 'profile-a-fingerprint',
+      );
+      expect(await vault.readPassword(
+        profileId: 'profile-a',
+        securityFingerprint: 'profile-a-fingerprint',
+      ), isNull);
+      expect(await vault.readPassword(
+        profileId: 'profile-b',
+        securityFingerprint: 'profile-b-fingerprint',
+      ), 'secret-b');
       expect(backingStore.values.keys.toSet(), {
         'dashboard.sqlserver.password.profile-b',
       });
@@ -168,10 +191,58 @@ void main() {
       final vault = FlutterSecureCredentialVault(storage: backingStore);
 
       await expectLater(
-        vault.savePassword(profileId: '../other', password: 'secret'),
+        vault.savePassword(
+          profileId: '../other',
+          securityFingerprint: 'valid-fingerprint',
+          password: 'secret',
+        ),
         throwsArgumentError,
       );
       expect(backingStore.values, isEmpty);
+    });
+
+    test('changed profile fingerprint cannot retrieve password or open session',
+        () async {
+      final backingStore = _FakeSecureKeyValueStore();
+      final vault = FlutterSecureCredentialVault(storage: backingStore);
+      final originalProfile = _profile();
+      await vault.savePassword(
+        profileId: originalProfile.id,
+        securityFingerprint: originalProfile.securityFingerprint,
+        password: 'secret',
+      );
+      final changedProfile = _profile(host: 'other.example.test');
+      var sessionFactoryCalled = false;
+      final connector = SqlServerConnector(
+        credentialVault: vault,
+        sessionFactory: ({
+          required profile,
+          required password,
+          required policy,
+          required connectionTimeout,
+          required queryTimeout,
+        }) async {
+          sessionFactoryCalled = true;
+          return _FakeSqlServerSession();
+        },
+      );
+
+      await expectLater(
+        connector.testConnection(changedProfile),
+        throwsA(isA<SqlServerConnectorException>().having(
+          (error) => error.code,
+          'code',
+          'credentialMissing',
+        )),
+      );
+      expect(
+        await vault.readPassword(
+          profileId: changedProfile.id,
+          securityFingerprint: changedProfile.securityFingerprint,
+        ),
+        isNull,
+      );
+      expect(sessionFactoryCalled, isFalse);
     });
   });
 
@@ -417,17 +488,24 @@ class _FakeCredentialVault implements CredentialVault {
   final Map<String, String> passwords;
 
   @override
-  Future<void> deletePassword({required String profileId}) async {
+  Future<void> deletePassword({
+    required String profileId,
+    String? securityFingerprint,
+  }) async {
     passwords.remove(profileId);
   }
 
   @override
-  Future<String?> readPassword({required String profileId}) async =>
+  Future<String?> readPassword({
+    required String profileId,
+    required String securityFingerprint,
+  }) async =>
       passwords[profileId];
 
   @override
   Future<void> savePassword({
     required String profileId,
+    required String securityFingerprint,
     required String password,
   }) async {
     passwords[profileId] = password;
