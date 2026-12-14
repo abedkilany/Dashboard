@@ -236,7 +236,10 @@ class SqlServerConnector {
       }
       try {
         trustedCertificateFile =
-            await _certificateTrustStore.resolvePath(trustCertificateId);
+            await _certificateTrustStore.resolvePath(
+          trustCertificateId,
+          expectedFingerprintSha256: profile.trustCertificateFingerprint,
+        );
       } catch (_) {
         throw const SqlServerConnectorException('certificateTrustUnavailable');
       }

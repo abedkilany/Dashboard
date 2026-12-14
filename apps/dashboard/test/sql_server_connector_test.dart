@@ -21,6 +21,18 @@ void main() {
       expect(_profile(database: '').validationErrorCode(), 'databaseInvalid');
       expect(_profile(username: '').validationErrorCode(), 'usernameInvalid');
       expect(_profile().validationErrorCode(), isNull);
+      expect(
+        _profile(trustCertificateId: '0123456789abcdef0123456789abcdef')
+            .validationErrorCode(),
+        'certificateFingerprintMissing',
+      );
+      expect(
+        _profile(
+          trustCertificateId: '0123456789abcdef0123456789abcdef',
+          trustCertificateFingerprint: 'invalid',
+        ).validationErrorCode(),
+        'certificateFingerprintInvalid',
+      );
     });
 
     test('fails closed when selected certificate trust lacks consent',
@@ -41,7 +53,10 @@ void main() {
       );
 
       await expectLater(
-        connector.testConnection(_profile(trustCertificateId: 'cert-1')),
+        connector.testConnection(_profile(
+          trustCertificateId: '0123456789abcdef0123456789abcdef',
+          trustCertificateFingerprint: _certificateFingerprint,
+        )),
         throwsA(isA<SqlServerConnectorException>().having(
           (error) => error.code,
           'code',
@@ -51,13 +66,17 @@ void main() {
       expect(sessionFactoryCalled, isFalse);
     });
 
-    test('fails closed when confirmed certificate trust cannot be resolved',
+    test('fails closed when resolved CA fingerprint mismatches consent',
         () async {
       var sessionFactoryCalled = false;
+      String? receivedFingerprint;
       final connector = SqlServerConnector(
         credentialVault: _FakeCredentialVault({'profile-1': 'secret'}),
         certificateTrustStore: _FakeCertificateTrustStore(
-          onResolve: (_) async => throw const FileSystemException('missing'),
+          onResolve: (id, {required expectedFingerprintSha256}) async {
+            receivedFingerprint = expectedFingerprintSha256;
+            throw const FormatException('certificateTrustMaterialChanged');
+          },
         ),
         sessionFactory: ({
           required profile,
@@ -74,6 +93,7 @@ void main() {
       await expectLater(
         connector.testConnection(_profile(
           trustCertificateId: '0123456789abcdef0123456789abcdef',
+          trustCertificateFingerprint: _certificateFingerprint,
           trustCertificateConfirmed: true,
         )),
         throwsA(isA<SqlServerConnectorException>().having(
@@ -83,6 +103,7 @@ void main() {
         )),
       );
       expect(sessionFactoryCalled, isFalse);
+      expect(receivedFingerprint, _certificateFingerprint);
     });
 
     if (Platform.isWindows) {
@@ -93,7 +114,8 @@ void main() {
         final connector = SqlServerConnector(
           credentialVault: _FakeCredentialVault({'profile-1': 'secret'}),
           certificateTrustStore: _FakeCertificateTrustStore(
-            onResolve: (_) async => r'C:\app-support\certificate-trust\ca.pem',
+            onResolve: (id, {required expectedFingerprintSha256}) async =>
+                r'C:\app-support\certificate-trust\ca.pem',
           ),
           sessionFactory: ({
             required profile,
@@ -109,6 +131,7 @@ void main() {
 
         await connector.testConnection(_profile(
           trustCertificateId: '0123456789abcdef0123456789abcdef',
+          trustCertificateFingerprint: _certificateFingerprint,
           trustCertificateConfirmed: true,
         ));
 
@@ -341,6 +364,7 @@ SqlServerConnectionProfile _profile({
   int connectTimeoutSeconds = 12,
   String? certificateHostName,
   String? trustCertificateId,
+  String? trustCertificateFingerprint,
   bool trustCertificateConfirmed = false,
 }) =>
     SqlServerConnectionProfile(
@@ -353,16 +377,27 @@ SqlServerConnectionProfile _profile({
       connectTimeoutSeconds: connectTimeoutSeconds,
       certificateHostName: certificateHostName,
       trustCertificateId: trustCertificateId,
+      trustCertificateFingerprint: trustCertificateFingerprint,
       trustCertificateConfirmed: trustCertificateConfirmed,
     );
+
+const _certificateFingerprint =
+    '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
 class _FakeCertificateTrustStore extends CertificateTrustStore {
   _FakeCertificateTrustStore({required this.onResolve});
 
-  final Future<String> Function(String id) onResolve;
+  final Future<String> Function(
+    String id, {
+    required String? expectedFingerprintSha256,
+  }) onResolve;
 
   @override
-  Future<String> resolvePath(String id) => onResolve(id);
+  Future<String> resolvePath(
+    String id, {
+    required String? expectedFingerprintSha256,
+  }) =>
+      onResolve(id, expectedFingerprintSha256: expectedFingerprintSha256);
 }
 
 SqlServerConnector _connector(_FakeSqlServerSession session) => SqlServerConnector(
