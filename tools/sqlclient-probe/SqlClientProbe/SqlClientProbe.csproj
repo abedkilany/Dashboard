@@ -15,7 +15,10 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <None Include="..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\licenses\Microsoft.Data.SqlClient.SNI.LICENSE.txt" Link="Microsoft.Data.SqlClient.SNI.LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\licenses\DOTNET-LICENSE.txt" Link="DOTNET-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\licenses\DOTNET-THIRD-PARTY-NOTICES.txt" Link="DOTNET-THIRD-PARTY-NOTICES.txt" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

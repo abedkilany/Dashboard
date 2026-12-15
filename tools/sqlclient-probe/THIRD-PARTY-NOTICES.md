@@ -38,8 +38,30 @@ The native Windows SNI runtime package carries Microsoft's Software License Term
 
 ## .NET SDK and runtime
 
-The .NET SDK and runtime are distributed under the MIT License. See the notices shipped with the selected .NET 10 SDK/runtime and <https://dotnet.microsoft.com/platform/support/policy/dotnet-core>.
+The .NET SDK and runtime are distributed under the MIT License. The license and third-party notice files from the pinned SDK are included as [DOTNET-LICENSE.txt](licenses/DOTNET-LICENSE.txt) and [DOTNET-THIRD-PARTY-NOTICES.txt](licenses/DOTNET-THIRD-PARTY-NOTICES.txt). See <https://dotnet.microsoft.com/platform/support/policy/dotnet-core>.
 
 ## Dependency inventory status
 
-This notice is a source-preparation draft. SqlClient 8.0.0 also resolves managed dependencies. A complete package-by-package notice inventory depends on the generated `packages.lock.json`, which could not be produced because this environment has no .NET SDK. Complete and review the inventory before distributing a publish folder or ZIP; do not treat this draft as final license evidence.
+The generated `SqlClientProbe/packages.lock.json` resolves these NuGet packages:
+
+| Package | Version | License |
+|---|---:|---|
+| Microsoft.Bcl.Cryptography | 10.0.16 | MIT |
+| Microsoft.Data.SqlClient | 8.0.0 | MIT |
+| Microsoft.Data.SqlClient.Extensions.Abstractions | 8.0.0 | MIT |
+| Microsoft.Data.SqlClient.Internal.Logging | 8.0.0 | MIT |
+| Microsoft.Data.SqlClient.SNI.runtime | 8.0.0 | Microsoft Software License Terms; see included license file |
+| Microsoft.Extensions.Caching.Abstractions | 10.0.15 | MIT |
+| Microsoft.Extensions.Caching.Memory | 10.0.15 | MIT |
+| Microsoft.Extensions.DependencyInjection.Abstractions | 10.0.15 | MIT |
+| Microsoft.Extensions.Logging.Abstractions | 10.0.15 | MIT |
+| Microsoft.Extensions.Options | 10.0.15 | MIT |
+| Microsoft.Extensions.Primitives | 10.0.15 | MIT |
+| Microsoft.SqlServer.Server | 1.0.0 | MIT |
+| System.Configuration.ConfigurationManager | 10.0.15 | MIT |
+| System.Diagnostics.EventLog | 10.0.15 | MIT |
+| System.Security.Cryptography.Pkcs | 10.0.15 | MIT |
+| System.Security.Cryptography.ProtectedData | 10.0.15 | MIT |
+| System.Threading.RateLimiting | 10.0.15 | MIT |
+
+The published self-contained runtime has its own license and third-party notices. Review that exact payload during the separately authorized publish; this source inventory does not prove which notices the publish output contains.
