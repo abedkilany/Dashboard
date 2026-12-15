@@ -161,6 +161,21 @@ void main() {
     expect(calls, 1);
   });
 
+  test('rejects a malformed native SHA-256 fingerprint during import', () async {
+    final root = await Directory.systemTemp.createTemp('certificate_bad_fingerprint_');
+    const channel = MethodChannel('test/certificate_bad_fingerprint');
+    final binding = TestDefaultBinaryMessengerBinding.instance;
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async =>
+        _validNativeMetadata()..['fingerprintSha256'] = 'not-a-sha256');
+    addTearDown(() async {
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      await root.delete(recursive: true);
+    });
+    await expectLater(_store(root, channel).importPemBytes(_validPemBytes()),
+        throwsFormatException);
+    expect(await Directory(p.join(root.path, 'certificate-trust')).exists(), isFalse);
+  });
+
   // Covers a missing profile-bound SHA-256 value before any disk lookup.
   test('fails closed when expected profile fingerprint is missing', () async {
     final root = await Directory.systemTemp.createTemp('certificate_store_missing_fp_');
