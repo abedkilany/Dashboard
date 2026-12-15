@@ -1,0 +1,135 @@
+name: R02 SqlClient probe — Windows x64 self-contained — runtime metadata repair
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r02-sqlclient-probe-package-final.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: ${{ github.actor == 'abedkilany' && github.ref == 'refs/heads/main' && github.event.before == '44af464793984c4344f60c926af33c0b36d3c8f4' && github.run_attempt == 1 }}
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET_SHA: cfb994d001f0b86e86b3475b8dea2ecf777785d1
+      SDK_VERSION: '10.0.405'
+      RUNTIME_VERSION: '10.0.16'
+      SDK_SHA512: '0f6f74b00a3a610520f722ae54ef00fdd5039df797eae23f42ed705a0d7d156759ca4aedbf888f5039d60d75e9a547e330e03e3f73a567a06c519fb09237c282'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Check out authorized probe revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'cfb994d001f0b86e86b3475b8dea2ecf777785d1'
+          persist-credentials: false
+
+      - name: Verify source and dependency lock
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -ne $env:TARGET_SHA) { throw 'Unexpected source SHA' }
+          $blob = (git rev-parse 'HEAD:tools/sqlclient-probe/SqlClientProbe/packages.lock.json').Trim()
+          if ($blob -ne '785fe6214b7c2f570340030a2c93c2e66bfece85') { throw 'Unexpected NuGet lock blob' }
+          $lock = Get-Content tools/sqlclient-probe/SqlClientProbe/packages.lock.json -Raw | ConvertFrom-Json
+          $deps = $lock.dependencies.'net10.0-windows7.0'
+          if ($deps.'Microsoft.Data.SqlClient'.resolved -ne '8.0.0' -or $deps.'Microsoft.Bcl.Cryptography'.resolved -ne '10.0.16') { throw 'Unexpected provider/crypto version' }
+          "Owner-authorized probe packaging only; candidate $env:TARGET_SHA. No Dashboard build, tests, app execution or database connection." >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Download and verify official Windows SDK
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'dotnet-sdk.zip'
+          $root = Join-Path $env:RUNNER_TEMP 'dotnet-pinned'
+          $url = "https://builds.dotnet.microsoft.com/dotnet/Sdk/$env:SDK_VERSION/dotnet-sdk-$env:SDK_VERSION-win-x64.zip"
+          & curl.exe --fail --location --retry 2 --output $zip $url
+          if ($LASTEXITCODE -ne 0) { throw 'SDK download failed' }
+          if ((Get-FileHash $zip -Algorithm SHA512).Hash.ToLowerInvariant() -ne $env:SDK_SHA512) { throw 'SDK SHA512 mismatch' }
+          New-Item -ItemType Directory -Path $root | Out-Null
+          & tar.exe -xf $zip -C $root
+          if ($LASTEXITCODE -ne 0) { throw 'SDK extraction failed' }
+          if (-not (Test-Path (Join-Path $root 'dotnet.exe'))) { throw 'SDK executable missing' }
+          "DOTNET_ROOT=$root" >> $env:GITHUB_ENV
+          $root >> $env:GITHUB_PATH
+
+      - name: Restore pinned probe dependencies
+        working-directory: tools/sqlclient-probe/SqlClientProbe
+        env:
+          WarningsAsErrors: 'NU1903;NU1904'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dotnet = Join-Path $env:DOTNET_ROOT 'dotnet.exe'
+          if ((& $dotnet --version).Trim() -ne $env:SDK_VERSION) { throw 'SDK version mismatch' }
+          $lockHash = (Get-FileHash packages.lock.json -Algorithm SHA256).Hash
+          $restoreLog = Join-Path $env:RUNNER_TEMP 'probe-restore.log'
+          & $dotnet restore SqlClientProbe.csproj --locked-mode --runtime win-x64 "-p:RuntimeFrameworkVersion=$env:RUNTIME_VERSION" "-p:NuGetAudit=true" 2>&1 | Tee-Object -FilePath $restoreLog
+          $restoreExit = $LASTEXITCODE
+          if ($restoreExit -ne 0) { throw 'Locked restore failed' }
+          if (Select-String -LiteralPath $restoreLog -Pattern '\bNU190[34]\b' -Quiet) { throw 'High or critical NuGet vulnerability reported' }
+          if ((Get-FileHash packages.lock.json -Algorithm SHA256).Hash -ne $lockHash) { throw 'Lock modified by restore' }
+
+      - name: Publish standalone Windows executable
+        working-directory: tools/sqlclient-probe/SqlClientProbe
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dotnet = Join-Path $env:DOTNET_ROOT 'dotnet.exe'
+          $out = Join-Path $env:RUNNER_TEMP 'SqlClientProbe-win-x64'
+          & $dotnet publish SqlClientProbe.csproj --configuration Release --runtime win-x64 --self-contained true --no-restore "-p:RuntimeFrameworkVersion=$env:RUNTIME_VERSION" --output $out
+          if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed' }
+          "PROBE_OUT=$out" >> $env:GITHUB_ENV
+
+      - name: Verify packaged files without executing application
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = $env:PROBE_OUT
+          foreach ($name in @('SqlClientProbe.exe','SqlClientProbe.dll','SqlClientProbe.deps.json','SqlClientProbe.runtimeconfig.json','coreclr.dll','hostfxr.dll','hostpolicy.dll','System.Windows.Forms.dll','Microsoft.Data.SqlClient.dll','THIRD-PARTY-NOTICES.md','Microsoft.Data.SqlClient.SNI.LICENSE.txt','DOTNET-LICENSE.txt','DOTNET-THIRD-PARTY-NOTICES.txt')) {
+            if (-not (Test-Path (Join-Path $out $name) -PathType Leaf)) { throw "Missing payload: $name" }
+          }
+          if (-not (Get-ChildItem $out -Recurse -File -Filter 'Microsoft.Data.SqlClient.SNI.dll')) { throw 'Native SQL client SNI missing' }
+          $deps = Get-Content (Join-Path $out 'SqlClientProbe.deps.json') -Raw | ConvertFrom-Json
+          $libraries = $deps.libraries.PSObject.Properties.Name
+          foreach ($name in @('Microsoft.Data.SqlClient/8.0.0','Microsoft.Bcl.Cryptography/10.0.16')) {
+            if ($libraries -notcontains $name) { throw "Unexpected published dependency: $name" }
+          }
+          # Semantic runtime versions come from the resolved runtime-pack identities,
+          # not the native Windows DLL ProductVersion (which uses build numbering).
+          $runtime = $env:RUNTIME_VERSION
+          $assets = Get-Content tools/sqlclient-probe/SqlClientProbe/obj/project.assets.json -Raw | ConvertFrom-Json
+          $roots = @($assets.packageFolders.PSObject.Properties.Name)
+          $roots += (Join-Path $env:DOTNET_ROOT 'packs')
+          foreach ($pack in @(
+            @{ Id = 'Microsoft.NETCore.App.Runtime.win-x64'; Relative = 'runtimes/win-x64/native/coreclr.dll'; File = 'coreclr.dll' },
+            @{ Id = 'Microsoft.WindowsDesktop.App.Runtime.win-x64'; Relative = 'runtimes/win-x64/lib/net10.0/System.Windows.Forms.dll'; File = 'System.Windows.Forms.dll' }
+          )) {
+            $identity = "runtimepack.$($pack.Id)/$runtime"
+            if ($libraries -notcontains $identity) { throw "Missing pinned runtime pack in published deps: $identity" }
+            $published = (Get-FileHash (Join-Path $out $pack.File) -Algorithm SHA256).Hash
+            $matched = $false
+            foreach ($root in $roots) {
+              $candidate = Join-Path $root "$($pack.Id.ToLowerInvariant())/$runtime/$($pack.Relative)"
+              if ((Test-Path $candidate -PathType Leaf) -and ((Get-FileHash $candidate -Algorithm SHA256).Hash -eq $published)) { $matched = $true; break }
+            }
+            if (-not $matched) { throw "Published runtime binary does not match restored pinned pack: $($pack.File)" }
+            Write-Host "Verified $identity and $($pack.File) SHA256 $published"
+          }
+          $nativeVersion = (Get-Item (Join-Path $out 'coreclr.dll')).VersionInfo.ProductVersion
+          Write-Host "Native product version (informational): $nativeVersion"
+          @('Internal unsigned Windows x64 diagnostic prototype.', 'Extract the complete ZIP into one folder. Launch SqlClientProbe.exe.', 'No separate .NET installation required by the self-contained package.', 'Use synthetic credentials and endpoints only until separately authorized.', 'Optional encryption is restricted to synthetic loopback endpoints.', 'No application execution or connection was performed during packaging.', "Source: $env:TARGET_SHA") | Set-Content -Encoding utf8 (Join-Path $out 'START-HERE.txt')
+          Get-ChildItem $out -File -Recurse | ForEach-Object {
+            "$($_.FullName.Substring($out.Length + 1)) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash)"
+          } | Set-Content -Encoding utf8 (Join-Path $out 'PAYLOAD-SHA256.txt')
+          "Published Windows x64 self-contained probe. Runtime: $runtime. No tests or SQL connection executed." >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload complete portable program
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        with:
+          name: SqlClientProbe-win-x64-cfb994d001f0b86e86b3475b8dea2ecf777785d1
+          path: ${{ env.PROBE_OUT }}
+          if-no-files-found: error
+          retention-days: 30
