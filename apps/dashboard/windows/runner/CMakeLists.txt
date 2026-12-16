@@ -24,9 +24,14 @@ if(NOT EXISTS "${SQL_BRIDGE_CSC}" OR NOT SQL_BRIDGE_JSON_ASSEMBLY)
 endif()
 set(SQL_BRIDGE_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/dashboard_sqlserver_bridge.exe")
 add_custom_command(OUTPUT "${SQL_BRIDGE_OUTPUT}"
-  COMMAND "${SQL_BRIDGE_CSC}" /nologo /target:winexe /platform:x64 /optimize+
-    "/reference:${SQL_BRIDGE_JSON_ASSEMBLY}" /reference:System.Data.dll
-    "/out:${SQL_BRIDGE_OUTPUT}" "${CMAKE_CURRENT_SOURCE_DIR}/sqlserver_bridge.cs"
-  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/sqlserver_bridge.cs" VERBATIM)
+  COMMAND "${CMAKE_COMMAND}"
+    "-DBRIDGE_CSC=${SQL_BRIDGE_CSC}"
+    "-DBRIDGE_JSON_ASSEMBLY=${SQL_BRIDGE_JSON_ASSEMBLY}"
+    "-DBRIDGE_OUTPUT=${SQL_BRIDGE_OUTPUT}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/compile_sqlserver_bridge.cmake"
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/sqlserver_bridge.cs"
+          "${CMAKE_CURRENT_SOURCE_DIR}/compile_sqlserver_bridge.cmake"
+  VERBATIM)
 add_custom_target(dashboard_sqlserver_bridge ALL DEPENDS "${SQL_BRIDGE_OUTPUT}")
 add_dependencies(${BINARY_NAME} dashboard_sqlserver_bridge)
