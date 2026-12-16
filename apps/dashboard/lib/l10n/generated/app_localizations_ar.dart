@@ -286,11 +286,11 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get sqlServerSetupHeading => 'الاتصال بـ Microsoft SQL Server';
   @override
-  String get sqlServerConnectionBody => 'تُحفظ إعدادات الاتصال على هذا الجهاز. تُخزَّن كلمات المرور في مخزن بيانات اعتماد النظام. لا يمكن تعطيل التحقق من شهادة TLS. استخدم حساب قاعدة بيانات للقراءة فقط.';
+  String get sqlServerConnectionBody => 'تُحفظ إعدادات الاتصال وكلمات المرور في مخازن الجهاز المحلية الآمنة. استخدم حساباً للقراءة فقط.';
   @override
   String get sqlServerAdvancedSettings => 'إعدادات الأمان المتقدمة';
   @override
-  String get sqlServerTlsRequired => 'التشفير والتحقق من سلسلة الشهادة وهوية الخادم مطلوبون دائماً ولا يمكن تعطيلهم.';
+  String get sqlServerTlsRequired => 'التشفير إلزامي دائماً. التحقق من الشهادة مفعّل افتراضياً.';
   @override
   String get sqlServerCertificateHostName => 'اسم المضيف المتوقع في الشهادة (اختياري)';
   @override
@@ -410,4 +410,32 @@ class AppLocalizationsAr extends AppLocalizations {
   String get sqlServerTableLoadFailed => 'فشل اكتشاف الجداول أو أنه غير متاح.';
   @override
   String get sqlServerPreviewLoadFailed => 'تعذر تحميل معاينة الجدول المحدودة.';
+  @override
+  String get sqlServerCompatibilityMode => 'الوثوق بشهادة الخادم (وضع التوافق)';
+  @override
+  String get sqlServerCompatibilitySubtitle => 'لخادم معروف ذي شهادة غير موثوقة فقط. يبقى التشفير مفعّلاً.';
+  @override
+  String get sqlServerCompatibilityTitle => 'الاتصال دون التحقق من هوية الخادم؟';
+  @override
+  String get sqlServerCompatibilityWarning => 'الاتصال مشفر لكن هوية الخادم غير مؤكدة. قد يتلقى خادم منتحل بيانات الاعتماد أو البيانات. استخدمه فقط لوجهة موثوقة صراحة، وفضّل شهادة موثقة.';
+  @override
+  String get sqlServerCompatibilityConfirm => 'قبول المخاطر والاتصال';
+  @override
+  String get sqlServerCompatibilityConnected => 'تم الاتصال بالتشفير؛ لم يتم التحقق من هوية الخادم.';
+  @override
+  String get sqlServerInitialDatabase => 'قاعدة البداية (افتراضياً master)';
+  @override
+  String get sqlServerAvailableDatabases => 'قواعد البيانات المتاحة';
+  @override
+  String get sqlServerChooseDatabases => 'اختيار قواعد البيانات';
+  @override
+  String get sqlServerApplyDatabases => 'تطبيق الاختيار';
+  @override
+  String get sqlServerActiveDatabase => 'استعراض قاعدة مختارة';
+  @override
+  String get sqlServerRefreshDatabases => 'تحديث قواعد البيانات';
+  @override
+  String get sqlServerCatalogLoadFailed => 'فشل اكتشاف قواعد البيانات. [DB-CATALOG]';
+  @override
+  String get sqlServerCatalogLimitExceeded => 'تجاوز الجرد الحد المدعوم؛ لم يُقبل جرد جزئي. [DB-CATALOG-LIMIT]';
 }

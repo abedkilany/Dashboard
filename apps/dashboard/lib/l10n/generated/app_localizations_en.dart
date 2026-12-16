@@ -288,11 +288,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sqlServerSetupHeading => 'Connect to Microsoft SQL Server';
   @override
-  String get sqlServerConnectionBody => 'Connection settings are saved on this device. Passwords use the platform credential store. TLS certificate validation cannot be disabled. Use a read-only database account.';
+  String get sqlServerConnectionBody => 'Connection settings are saved on this device. Passwords use the platform credential store. Use a read-only database account.';
   @override
   String get sqlServerAdvancedSettings => 'Advanced security settings';
   @override
-  String get sqlServerTlsRequired => 'Encryption, certificate chain validation and server identity checks are required. These settings cannot be disabled.';
+  String get sqlServerTlsRequired => 'Encryption is always required. Certificate validation is enabled by default.';
   @override
   String get sqlServerCertificateHostName => 'Expected certificate host name (optional)';
   @override
@@ -412,4 +412,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sqlServerTableLoadFailed => 'Table discovery failed or is unavailable.';
   @override
   String get sqlServerPreviewLoadFailed => 'The bounded table preview could not be loaded.';
+  @override
+  String get sqlServerCompatibilityMode => 'Trust server certificate (compatibility mode)';
+  @override
+  String get sqlServerCompatibilitySubtitle => 'Only for a known server with an untrusted certificate. Encryption remains on.';
+  @override
+  String get sqlServerCompatibilityTitle => 'Connect without verifying server identity?';
+  @override
+  String get sqlServerCompatibilityWarning => 'The connection is encrypted, but the server identity will not be verified. An impersonated server could receive your credentials or data. Use only for an explicitly trusted endpoint; prefer a validated certificate.';
+  @override
+  String get sqlServerCompatibilityConfirm => 'Accept risk and connect';
+  @override
+  String get sqlServerCompatibilityConnected => 'Connected with encryption; server identity is NOT verified.';
+  @override
+  String get sqlServerInitialDatabase => 'Initial database (default: master)';
+  @override
+  String get sqlServerAvailableDatabases => 'Available databases';
+  @override
+  String get sqlServerChooseDatabases => 'Choose databases';
+  @override
+  String get sqlServerApplyDatabases => 'Apply selection';
+  @override
+  String get sqlServerActiveDatabase => 'Browse selected database';
+  @override
+  String get sqlServerRefreshDatabases => 'Refresh databases';
+  @override
+  String get sqlServerCatalogLoadFailed => 'Database discovery failed. [DB-CATALOG]';
+  @override
+  String get sqlServerCatalogLimitExceeded => 'Catalog exceeds the supported discovery limit. No partial inventory was accepted. [DB-CATALOG-LIMIT]';
 }

@@ -1,43 +1,81 @@
 {
   "@@locale": "en",
   "appTitle": "Dashboard",
-  "@@appTitle": { "description": "Application name shown in the window title and app bar." },
+  "@@appTitle": {
+    "description": "Application name shown in the window title and app bar."
+  },
   "welcomeHeading": "Your analytics workspace",
-  "@@welcomeHeading": { "description": "Primary heading on the initial dashboard shell." },
+  "@@welcomeHeading": {
+    "description": "Primary heading on the initial dashboard shell."
+  },
   "welcomeBody": "Connect a data source to begin exploring your organization’s metrics.",
-  "@@welcomeBody": { "description": "Introductory guidance on the initial dashboard shell." },
+  "@@welcomeBody": {
+    "description": "Introductory guidance on the initial dashboard shell."
+  },
   "sampleCardLabel": "Sample records",
-  "@@sampleCardLabel": { "description": "Accessible label for the synthetic sample count." },
+  "@@sampleCardLabel": {
+    "description": "Accessible label for the synthetic sample count."
+  },
   "visualizationTypeKpi": "Key performance indicator",
-  "@@visualizationTypeKpi": { "description": "Accessible type name for a KPI visualization." },
+  "@@visualizationTypeKpi": {
+    "description": "Accessible type name for a KPI visualization."
+  },
   "visualizationTypeChart": "Chart",
-  "@@visualizationTypeChart": { "description": "Accessible type name for a chart visualization." },
+  "@@visualizationTypeChart": {
+    "description": "Accessible type name for a chart visualization."
+  },
   "visualizationTypeTable": "Table",
-  "@@visualizationTypeTable": { "description": "Accessible type name for a table visualization." },
+  "@@visualizationTypeTable": {
+    "description": "Accessible type name for a table visualization."
+  },
   "visualizationStatusComplete": "Complete",
-  "@@visualizationStatusComplete": { "description": "Accessible status for a complete visualization result." },
+  "@@visualizationStatusComplete": {
+    "description": "Accessible status for a complete visualization result."
+  },
   "visualizationStatusPartial": "Partial results",
-  "@@visualizationStatusPartial": { "description": "Accessible status for a partial visualization result." },
+  "@@visualizationStatusPartial": {
+    "description": "Accessible status for a partial visualization result."
+  },
   "visualizationStatusUnavailable": "Data unavailable",
-  "@@visualizationStatusUnavailable": { "description": "Accessible status when no visualization result is available." },
+  "@@visualizationStatusUnavailable": {
+    "description": "Accessible status when no visualization result is available."
+  },
   "visualizationStateValue": "Available",
-  "@@visualizationStateValue": { "description": "Accessible state label for a valid KPI value." },
+  "@@visualizationStateValue": {
+    "description": "Accessible state label for a valid KPI value."
+  },
   "visualizationStateMissing": "Missing",
-  "@@visualizationStateMissing": { "description": "Accessible state label for a missing value." },
+  "@@visualizationStateMissing": {
+    "description": "Accessible state label for a missing value."
+  },
   "visualizationStateNull": "No value",
-  "@@visualizationStateNull": { "description": "Accessible state label for a null value." },
+  "@@visualizationStateNull": {
+    "description": "Accessible state label for a null value."
+  },
   "visualizationStateInvalid": "Invalid value",
-  "@@visualizationStateInvalid": { "description": "Accessible state label for an invalid value." },
+  "@@visualizationStateInvalid": {
+    "description": "Accessible state label for an invalid value."
+  },
   "visualizationStateStale": "Stale",
-  "@@visualizationStateStale": { "description": "Accessible state label for a stale value." },
+  "@@visualizationStateStale": {
+    "description": "Accessible state label for a stale value."
+  },
   "visualizationStateUnavailable": "Unavailable",
-  "@@visualizationStateUnavailable": { "description": "Accessible state label for an unavailable value." },
+  "@@visualizationStateUnavailable": {
+    "description": "Accessible state label for an unavailable value."
+  },
   "visualizationStateUnsupported": "Unsupported",
-  "@@visualizationStateUnsupported": { "description": "Accessible state label for an unsupported value." },
+  "@@visualizationStateUnsupported": {
+    "description": "Accessible state label for an unsupported value."
+  },
   "dashboardAccessibilityFocusHint": "Press Tab to focus this visualization. Its contents remain available to screen readers.",
-  "@@dashboardAccessibilityFocusHint": { "description": "Keyboard and screen reader guidance for a dashboard visualization." },
+  "@@dashboardAccessibilityFocusHint": {
+    "description": "Keyboard and screen reader guidance for a dashboard visualization."
+  },
   "dashboardUnknownLabel": "Dashboard visualization",
-  "@@dashboardUnknownLabel": { "description": "Safe generic label when a visualization message key is unknown." },
+  "@@dashboardUnknownLabel": {
+    "description": "Safe generic label when a visualization message key is unknown."
+  },
   "dashboardSampleNotice": "Synthetic sample data. No live source is connected.",
   "dashboardFilterHeading": "Filter this dashboard",
   "dashboardRegion": "Region",
@@ -122,9 +160,9 @@
   "localSyntheticTotalsHeading": "Synthetic totals by region",
   "localRetry": "Retry",
   "sqlServerSetupHeading": "Connect to Microsoft SQL Server",
-  "sqlServerConnectionBody": "Connection settings are saved on this device. Passwords use the platform credential store. TLS certificate validation cannot be disabled. Use a read-only database account.",
+  "sqlServerConnectionBody": "Connection settings are saved on this device. Passwords use the platform credential store. Use a read-only database account.",
   "sqlServerAdvancedSettings": "Advanced security settings",
-  "sqlServerTlsRequired": "Encryption, certificate chain validation and server identity checks are required. These settings cannot be disabled.",
+  "sqlServerTlsRequired": "Encryption is always required. Certificate validation is enabled by default.",
   "sqlServerCertificateHostName": "Expected certificate host name (optional)",
   "sqlServerConnectTimeout": "Connection timeout (seconds)",
   "sqlServerTimeoutRange": "Enter a timeout from 1 to 60 seconds.",
@@ -175,5 +213,19 @@
   "sqlServerProfileSaveFailed": "SQL Server verification succeeded, but the local connection profile could not be saved. [DB-SAVE]",
   "sqlServerPasswordNeeded": "Enter a password or select a saved connection with stored credentials.",
   "sqlServerTableLoadFailed": "Table discovery failed or is unavailable.",
-  "sqlServerPreviewLoadFailed": "The bounded table preview could not be loaded."
+  "sqlServerPreviewLoadFailed": "The bounded table preview could not be loaded.",
+  "sqlServerCompatibilityMode": "Trust server certificate (compatibility mode)",
+  "sqlServerCompatibilitySubtitle": "Only for a known server with an untrusted certificate. Encryption remains on.",
+  "sqlServerCompatibilityTitle": "Connect without verifying server identity?",
+  "sqlServerCompatibilityWarning": "The connection is encrypted, but the server identity will not be verified. An impersonated server could receive your credentials or data. Use only for an explicitly trusted endpoint; prefer a validated certificate.",
+  "sqlServerCompatibilityConfirm": "Accept risk and connect",
+  "sqlServerCompatibilityConnected": "Connected with encryption; server identity is NOT verified.",
+  "sqlServerInitialDatabase": "Initial database (default: master)",
+  "sqlServerAvailableDatabases": "Available databases",
+  "sqlServerChooseDatabases": "Choose databases",
+  "sqlServerApplyDatabases": "Apply selection",
+  "sqlServerActiveDatabase": "Browse selected database",
+  "sqlServerRefreshDatabases": "Refresh databases",
+  "sqlServerCatalogLoadFailed": "Database discovery failed. [DB-CATALOG]",
+  "sqlServerCatalogLimitExceeded": "Catalog exceeds the supported discovery limit. No partial inventory was accepted. [DB-CATALOG-LIMIT]"
 }

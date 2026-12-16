@@ -279,6 +279,38 @@ void main() {
   });
 
   group('SQL Server connector query boundary', () {
+    test('compatibility consent changes credential binding and policy', () async {
+      final secure = _profile();
+      const compatibility = SqlServerConnectionProfile(id: 'profile-1', name: 'Example', host: 'sql.example.test', database: 'reporting', username: 'dashboard_reader', trustServerCertificate: true);
+      expect(compatibility.securityFingerprint, isNot(secure.securityFingerprint));
+      SqlServerConnectionPolicy? opened;
+      final connector = SqlServerConnector(
+        credentialVault: _FakeCredentialVault({'profile-1': 'secret'}),
+        sessionFactory: ({required profile, required password, required policy, required connectionTimeout, required queryTimeout}) async {
+          opened = policy;
+          return _FakeSqlServerSession();
+        },
+      );
+      await connector.testConnection(compatibility);
+      expect(opened?.encrypt, isTrue);
+      expect(opened?.trustServerCertificate, isTrue);
+    });
+
+    test('catalog override does not change saved profile credential binding', () async {
+      final session = _FakeSqlServerSession();
+      SqlServerConnectionPolicy? opened;
+      final connector = SqlServerConnector(
+        credentialVault: _FakeCredentialVault({'profile-1': 'secret'}),
+        sessionFactory: ({required profile, required password, required policy, required connectionTimeout, required queryTimeout}) async {
+          expect(profile.database, 'reporting');
+          opened = policy;
+          return session;
+        },
+      );
+      await connector.discoverTables(_profile(), catalog: 'other_database');
+      expect(opened?.catalog, 'other_database');
+    });
+
     test('uses TLS validation and emits only bounded SELECT statements',
         () async {
       final session = _FakeSqlServerSession();
@@ -416,11 +448,11 @@ void main() {
 
       expect(
         session.calls[0].parameters['rowLimit'],
-        SqlServerConnector.maximumTableResults,
+        SqlServerConnector.maximumTableResults + 1,
       );
       expect(
         session.calls[1].parameters['rowLimit'],
-        SqlServerConnector.maximumColumnResults,
+        SqlServerConnector.maximumColumnResults + 1,
       );
     });
   });

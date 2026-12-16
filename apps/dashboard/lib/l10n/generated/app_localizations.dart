@@ -491,6 +491,20 @@ abstract class AppLocalizations {
 
   String get sqlServerSetupHeading;
   String get sqlServerConnectionBody;
+  String get sqlServerCompatibilityMode;
+  String get sqlServerCompatibilitySubtitle;
+  String get sqlServerCompatibilityTitle;
+  String get sqlServerCompatibilityWarning;
+  String get sqlServerCompatibilityConfirm;
+  String get sqlServerCompatibilityConnected;
+  String get sqlServerInitialDatabase;
+  String get sqlServerAvailableDatabases;
+  String get sqlServerChooseDatabases;
+  String get sqlServerApplyDatabases;
+  String get sqlServerActiveDatabase;
+  String get sqlServerRefreshDatabases;
+  String get sqlServerCatalogLoadFailed;
+  String get sqlServerCatalogLimitExceeded;
   String get sqlServerAdvancedSettings;
   String get sqlServerTlsRequired;
   String get sqlServerCertificateHostName;

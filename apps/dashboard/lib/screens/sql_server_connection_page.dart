@@ -36,7 +36,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
   final _nameController = TextEditingController();
   final _hostController = TextEditingController();
   final _portController = TextEditingController(text: '1433');
-  final _databaseController = TextEditingController();
+  final _databaseController = TextEditingController(text: 'master');
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _certificateHostController = TextEditingController();
@@ -49,6 +49,10 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
   String? _trustCertificateId;
   String? _trustCertificateFingerprint;
   bool _trustConsentForCurrentBinding = false;
+  bool _trustServerCertificate = false;
+  List<String> _catalogs = const [];
+  List<String> _selectedCatalogs = const [];
+  String? _activeCatalog;
   List<SqlServerConnectionProfile> _profiles = const [];
   List<SqlServerTableReference> _tables = const [];
   List<SqlServerColumnReference> _columns = const [];
@@ -101,6 +105,9 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
     setState(() {
       _selectedProfileId = id;
       _activeProfile = null;
+      _catalogs = const [];
+      _selectedCatalogs = const [];
+      _activeCatalog = null;
       _tables = const [];
       _columns = const [];
       _previewRows = const [];
@@ -111,7 +118,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         _nameController.clear();
         _hostController.clear();
         _portController.text = '1433';
-        _databaseController.clear();
+        _databaseController.text = 'master';
         _usernameController.clear();
         _certificateHostController.clear();
         _timeoutController.text = '12';
@@ -125,6 +132,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         _timeoutController.text = profile.connectTimeoutSeconds.toString();
       }
       _passwordController.clear();
+      _trustServerCertificate = profile?.trustServerCertificate ?? false;
       _trustCertificateId = profile?.trustCertificateId;
       _trustCertificateFingerprint = profile?.trustCertificateFingerprint;
       _trustConsentForCurrentBinding = profile?.trustCertificateConfirmed ?? false;
@@ -187,6 +195,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       if (!mounted) return;
       setState(() {
         _trustedCertificate = metadata;
+        _trustServerCertificate = false;
         _trustCertificateId = metadata.id;
         _trustCertificateFingerprint = metadata.fingerprintSha256;
         _trustConsentForCurrentBinding = false;
@@ -242,7 +251,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       name: _nameController.text.trim(),
       host: _hostController.text.trim(),
       port: int.parse(_portController.text.trim()),
-      database: _databaseController.text.trim(),
+      database: _databaseController.text.trim().isEmpty ? 'master' : _databaseController.text.trim(),
       username: _usernameController.text.trim(),
       connectTimeoutSeconds: int.parse(_timeoutController.text.trim()),
       certificateHostName: _certificateHostController.text.trim().isEmpty
@@ -251,6 +260,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       trustCertificateId: _trustCertificateId,
       trustCertificateFingerprint: _trustCertificateFingerprint,
       trustCertificateConfirmed: _trustConsentForCurrentBinding,
+      trustServerCertificate: _trustServerCertificate,
     );
     final validationError = profile.validationErrorCode();
     if (validationError != null) {
@@ -277,6 +287,20 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
     if (newPassword.isEmpty && (!bindingCurrent || needsConsent)) {
       setState(() => _selectedStatus = 'passwordNeeded');
       return;
+    }
+    if (profile.trustServerCertificate && (!bindingCurrent || original?.trustServerCertificate != true)) {
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(strings.sqlServerCompatibilityTitle),
+          content: Text('${strings.sqlServerCompatibilityWarning}\n\n${profile.host}:${profile.port}'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(strings.localCancel)),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(strings.sqlServerCompatibilityConfirm)),
+          ],
+        ),
+      );
+      if (approved != true || !mounted) return;
     }
     if (needsConsent) {
       final metadata = _trustedCertificate;
@@ -331,6 +355,9 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       _busy = true;
       _selectedStatus = null;
       _activeProfile = null;
+      _catalogs = const [];
+      _selectedCatalogs = const [];
+      _activeCatalog = null;
       _tables = const [];
       _columns = const [];
       _selectedTable = null;
@@ -366,9 +393,9 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         _selectedProfileId = profile.id;
         _trustConsentForCurrentBinding = profile.trustCertificateConfirmed;
         _activeProfile = profile;
-        _selectedStatus = 'connected';
+        _selectedStatus = profile.trustServerCertificate ? 'connectedUnverified' : 'connected';
       });
-      await _discoverTables(profile);
+      await _discoverDatabases(profile);
     } catch (error) {
       if (changedPassword && !profileCommitted) {
         try {
@@ -404,7 +431,93 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
     }
   }
 
+  Future<void> _discoverDatabases(SqlServerConnectionProfile profile) async {
+    try {
+      final catalogs = await widget.connector.discoverDatabases(profile);
+      final saved = await widget.database.loadSelectedCatalogs(profile.id);
+      if (!mounted) return;
+      final selected = catalogs.where(saved.contains).toList();
+      if (selected.isEmpty && profile.database.toLowerCase() != 'master' &&
+          catalogs.contains(profile.database)) {
+        selected.add(profile.database);
+      }
+      setState(() {
+        _catalogs = catalogs;
+        _selectedCatalogs = selected;
+        _activeCatalog = selected.isEmpty ? null : selected.first;
+        _tables = const [];
+        _columns = const [];
+        _selectedTable = null;
+        _selectedColumns.clear();
+        _previewRows = const [];
+      });
+      if (_activeCatalog != null) await _discoverTables(profile);
+    } catch (error) {
+      if (mounted) setState(() => _selectedStatus = error is SqlServerConnectorException
+          ? _safeConnectionStatus(error.code) : 'catalogLoadFailed');
+    }
+  }
+
+  Future<void> _selectCatalogs(SqlServerConnectionProfile profile) async {
+    if (_busy) return;
+    final strings = AppLocalizations.of(context);
+    final selected = _selectedCatalogs.toSet();
+    final result = await showDialog<List<String>>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: Text(strings.sqlServerChooseDatabases),
+          content: SizedBox(
+            width: 480,
+            height: 420,
+            child: ListView.builder(
+              itemCount: _catalogs.length,
+              itemBuilder: (context, index) {
+                final catalog = _catalogs[index];
+                return CheckboxListTile(
+                  dense: true,
+                  title: Text(catalog),
+                  value: selected.contains(catalog),
+                  onChanged: (checked) => update(() {
+                    if (checked == true) {
+                      selected.add(catalog);
+                    } else {
+                      selected.remove(catalog);
+                    }
+                  }),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(strings.localCancel)),
+            FilledButton(
+              onPressed: selected.isEmpty ? null : () => Navigator.pop(context, _catalogs.where(selected.contains).toList()),
+              child: Text(strings.sqlServerApplyDatabases),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    await _runDiscovery(() async {
+      try {
+        await widget.database.saveSelectedCatalogs(profile.id, result);
+        if (!mounted) return;
+        setState(() {
+          _selectedCatalogs = result;
+          if (!result.contains(_activeCatalog)) _activeCatalog = result.first;
+        });
+        await _discoverTables(profile);
+      } catch (_) {
+        if (mounted) setState(() => _selectedStatus = 'profileSaveFailed');
+      }
+    });
+  }
+
   Future<void> _discoverTables(SqlServerConnectionProfile profile) async {
+    final catalog = _activeCatalog;
+    if (!mounted || catalog == null) return;
     setState(() {
       _tables = const [];
       _selectedTable = null;
@@ -413,7 +526,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       _previewRows = const [];
     });
     try {
-      final tables = await widget.connector.discoverTables(profile);
+      final tables = await widget.connector.discoverTables(profile, catalog: catalog);
       if (!mounted) return;
       setState(() {
         _tables = tables;
@@ -424,8 +537,9 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       });
       final table = _selectedTable;
       if (table != null) await _discoverColumns(profile, table);
-    } catch (_) {
-      if (mounted) setState(() => _selectedStatus = 'tableLoadFailed');
+    } catch (error) {
+      if (mounted) setState(() => _selectedStatus = error is SqlServerConnectorException
+          ? _safeConnectionStatus(error.code) : 'tableLoadFailed');
     }
   }
 
@@ -441,7 +555,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
       _previewRows = const [];
     });
     try {
-      final columns = await widget.connector.discoverColumns(profile, table);
+      final columns = await widget.connector.discoverColumns(profile, table, catalog: _activeCatalog);
       if (!mounted) return;
       setState(() {
         _selectedTable = table;
@@ -471,6 +585,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         table: table,
         columns: _selectedColumns.toList(growable: false),
         rowLimit: 100,
+        catalog: _activeCatalog,
       );
       if (mounted) {
         setState(() {
@@ -535,6 +650,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
 
   String _safeConnectionStatus(String code) => switch (code) {
         'credentialMissing' => 'passwordNeeded',
+        'catalogLimitExceeded' => 'catalogLimitExceeded',
         'networkFailed' => 'networkFailed',
         'connectionTimeout' => 'connectionTimeout',
         'tlsFailed' => 'tlsFailed',
@@ -568,6 +684,9 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
         'credentialUnavailable' => strings.sqlServerCredentialUnavailable,
         'profileSaveFailed' => strings.sqlServerProfileSaveFailed,
         'connected' => strings.sqlServerTestPassed,
+        'connectedUnverified' => strings.sqlServerCompatibilityConnected,
+        'catalogLoadFailed' => strings.sqlServerCatalogLoadFailed,
+        'catalogLimitExceeded' => strings.sqlServerCatalogLimitExceeded,
         'connectionFailed' => strings.sqlServerTestFailed,
         'passwordNeeded' => strings.sqlServerPasswordNeeded,
         'tableLoadFailed' => strings.sqlServerTableLoadFailed,
@@ -642,10 +761,6 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
                         },
                       ),
                       _textField(
-                        _databaseController,
-                        strings.sqlServerDatabase,
-                      ),
-                      _textField(
                         _usernameController,
                         strings.sqlServerUsername,
                         textDirection: TextDirection.ltr,
@@ -660,12 +775,35 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
                             ? strings.sqlServerPasswordNeeded
                             : null,
                       ),
+                      if (defaultTargetPlatform == TargetPlatform.windows)
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(strings.sqlServerCompatibilityMode),
+                          subtitle: Text(strings.sqlServerCompatibilitySubtitle),
+                          value: _trustServerCertificate,
+                          onChanged: _busy ? null : (checked) => setState(() {
+                            _trustServerCertificate = checked == true;
+                            _activeProfile = null;
+                            _catalogs = const [];
+                            _selectedCatalogs = const [];
+                            _activeCatalog = null;
+                            if (_trustServerCertificate) {
+                              _trustCertificateId = null;
+                              _trustCertificateFingerprint = null;
+                              _trustedCertificate = null;
+                              _trustConsentForCurrentBinding = false;
+                              _certificateHostController.clear();
+                            }
+                          }),
+                        ),
                       ExpansionTile(
                         initiallyExpanded: _advancedSettingsExpanded,
                         onExpansionChanged: (expanded) =>
                             _advancedSettingsExpanded = expanded,
                         title: Text(strings.sqlServerAdvancedSettings),
                         children: [
+                          _textField(_databaseController, strings.sqlServerInitialDatabase,
+                              validator: (value) => null),
                           Align(
                             alignment: AlignmentDirectional.centerStart,
                             child: Padding(
@@ -689,7 +827,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
                           Align(
                             alignment: AlignmentDirectional.centerStart,
                             child: OutlinedButton.icon(
-                              onPressed: _busy || defaultTargetPlatform != TargetPlatform.windows ? null : _importCertificate,
+                              onPressed: _busy || _trustServerCertificate || defaultTargetPlatform != TargetPlatform.windows ? null : _importCertificate,
                               icon: const Icon(Icons.file_open_outlined),
                               label: Text(strings.sqlServerImportCertificate),
                             ),
@@ -707,7 +845,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
                               '${_trustedCertificate!.subject}\nSHA-256: ${_trustedCertificate!.fingerprintSha256}\n${_trustedCertificate!.notBefore} – ${_trustedCertificate!.notAfter}',
                               textDirection: TextDirection.ltr,
                             ),
-                          _textField(
+                          if (!_trustServerCertificate) _textField(
                             _certificateHostController,
                             strings.sqlServerCertificateHostName,
                             textDirection: TextDirection.ltr,
@@ -772,12 +910,48 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
                 ],
                 if (activeProfile != null) ...[
                   const Divider(height: 32),
+                  if (activeProfile.trustServerCertificate)
+                    Text(strings.sqlServerCompatibilityConnected, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                  Text('${strings.sqlServerAvailableDatabases}: ${_catalogs.length}',
+                      style: Theme.of(context).textTheme.titleMedium),
+                  Wrap(spacing: 12, runSpacing: 8, children: [
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : () => _runDiscovery(() => _discoverDatabases(activeProfile)),
+                      icon: const Icon(Icons.refresh),
+                      label: Text(strings.sqlServerRefreshDatabases),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _busy || _catalogs.isEmpty ? null : () => _selectCatalogs(activeProfile),
+                      icon: const Icon(Icons.checklist),
+                      label: Text(strings.sqlServerChooseDatabases),
+                    ),
+                  ]),
+                  if (_selectedCatalogs.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Wrap(spacing: 6, runSpacing: 4, children: [
+                      for (final catalog in _selectedCatalogs) Chip(label: Text(catalog)),
+                    ]),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey('catalog-$_activeCatalog'),
+                      initialValue: _activeCatalog,
+                      isExpanded: true,
+                      decoration: InputDecoration(labelText: strings.sqlServerActiveDatabase),
+                      items: [for (final catalog in _selectedCatalogs) DropdownMenuItem(value: catalog, child: Text(catalog))],
+                      onChanged: _busy ? null : (catalog) {
+                        if (catalog == null) return;
+                        setState(() => _activeCatalog = catalog);
+                        _runDiscovery(() => _discoverTables(activeProfile));
+                      },
+                    ),
+                  ],
+                  if (_activeCatalog != null) ...[
+                  const SizedBox(height: 12),
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: OutlinedButton.icon(
                       onPressed: _busy ? null : () => _runDiscovery(() => _discoverTables(activeProfile)),
                       icon: const Icon(Icons.manage_search_outlined),
-                      label: Text(strings.sqlServerDiscoverTables),
+                      label: Text('${strings.sqlServerDiscoverTables} (${_tables.length})'),
                     ),
                   ),
                   if (_tables.isEmpty)
@@ -790,6 +964,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
                     DropdownButtonFormField<SqlServerTableReference>(
                       key: ValueKey(_selectedTable),
                       initialValue: _selectedTable,
+                      isExpanded: true,
                       decoration: InputDecoration(
                         labelText: strings.sqlServerSelectTable,
                       ),
@@ -855,6 +1030,7 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
                           textDirection: TextDirection.ltr,
                         ),
                     ],
+                  ],
                   ],
                 ],
               ],
