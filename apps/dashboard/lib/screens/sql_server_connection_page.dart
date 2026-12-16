@@ -565,8 +565,9 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
           ..addAll(columns.take(8).map((column) => column.name));
         _previewRows = const [];
       });
-    } catch (_) {
-      if (mounted) setState(() => _selectedStatus = 'tableLoadFailed');
+    } catch (error) {
+      if (mounted) setState(() => _selectedStatus = error is SqlServerConnectorException
+          ? _safeConnectionStatus(error.code) : 'tableLoadFailed');
     }
   }
 
@@ -593,8 +594,9 @@ class _SqlServerConnectionPageState extends State<SqlServerConnectionPage> {
           _selectedStatus = 'previewLoaded';
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _selectedStatus = 'previewLoadFailed');
+    } catch (error) {
+      if (mounted) setState(() => _selectedStatus = error is SqlServerConnectorException
+          ? _safeConnectionStatus(error.code) : 'previewLoadFailed');
     } finally {
       if (mounted) setState(() => _busy = false);
     }

@@ -33,6 +33,7 @@ void main() {
       username: 'dashboard_reader',
     );
     await firstOpen.saveSqlServerProfile(profile);
+    await firstOpen.saveSelectedCatalogs(profile.id, ['Analytics', 'Archive']);
     expect(await firstOpen.hasCurrentSqlServerSecurityBinding(profile), isTrue);
     await firstOpen.close();
 
@@ -45,6 +46,8 @@ void main() {
     expect(profiles, hasLength(1));
     expect(profiles.single.host, 'db.example.test');
     expect(profiles.single.username, 'dashboard_reader');
+    expect(await reopened.loadSelectedCatalogs(profile.id), ['Analytics', 'Archive']);
+    expect(profiles.single.trustServerCertificate, isFalse);
     expect(await reopened.hasCurrentSqlServerSecurityBinding(profiles.single), isTrue);
     await reopened.close();
     await directory.delete(recursive: true);

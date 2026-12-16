@@ -82,13 +82,13 @@ void main() {
     expect(find.textContaining('SHA-256:'), findsOneWidget);
     await tester.tap(find.text('Trust for this connection'));
     await tester.pumpAndSettle();
-    expect(connectionAttempts, 1);
+    expect(connectionAttempts, 4);
     expect((await database.loadSqlServerProfiles()).single.trustCertificateConfirmed, isTrue);
 
     await tester.enterText(find.widgetWithText(TextFormField, 'Server host'), 'other.example.test');
     await tester.tap(find.text('Test and save connection'));
     await tester.pumpAndSettle();
-    expect(connectionAttempts, 1);
+    expect(connectionAttempts, 4);
     expect(find.textContaining('Enter a password'), findsOneWidget);
   }, skip: !Platform.isWindows);
 
@@ -152,9 +152,8 @@ void main() {
       await tester.enterText(textFields.at(0), 'Test source');
       await tester.enterText(textFields.at(1), 'sql.example.test');
       await tester.enterText(textFields.at(2), '1433');
-      await tester.enterText(textFields.at(3), 'Analytics');
-      await tester.enterText(textFields.at(4), 'dashboard_reader');
-      await tester.enterText(textFields.at(5), 'synthetic-test-password');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Username'), 'dashboard_reader');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Password'), 'synthetic-test-password');
       tester.testTextInput.hide();
       await tester.pump();
       await tester.tap(find.text('Test and save connection'));
@@ -163,7 +162,16 @@ void main() {
       final profiles = await database.loadSqlServerProfiles();
       expect(profiles, hasLength(1));
       final profile = profiles.single;
+      expect(profile.database, 'master');
       expect(profile.host, 'sql.example.test');
+      await tester.ensureVisible(find.text('Choose databases'));
+      await tester.tap(find.text('Choose databases'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Analytics').last);
+      await tester.tap(find.text('Other').last);
+      await tester.tap(find.text('Apply selection'));
+      await tester.pumpAndSettle();
+      expect(await database.loadSelectedCatalogs(profile.id), ['Analytics', 'Other']);
       expect(await vault.readPassword(profileId: profile.id, securityFingerprint: profile.securityFingerprint),
           'synthetic-test-password');
 
@@ -179,7 +187,7 @@ void main() {
         find.widgetWithText(TextFormField, 'Connection timeout (seconds)'),
         '25',
       );
-      await tester.enterText(textFields.at(5), 'synthetic-test-password');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Password'), 'synthetic-test-password');
       tester.testTextInput.hide();
       await tester.pump();
       await tester.tap(find.text('Test and save connection'));
@@ -201,7 +209,7 @@ void main() {
       expect(await vault.readPassword(profileId: profile.id, securityFingerprint: advancedProfile.securityFingerprint), 'synthetic-test-password');
       await tester.enterText(textFields.at(1), 'sql.example.test');
       rejectConnection = true;
-      await tester.enterText(textFields.at(5), 'replacement-password');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Password'), 'replacement-password');
       await tester.tap(find.text('Test and save connection'));
       await tester.pumpAndSettle();
       expect(find.text('Secure connection failed. Check the server TLS certificate, trusted certificate authority and matching server name. [DB-TLS]'),
@@ -305,6 +313,9 @@ class _FakeSqlServerSession implements SqlServerSession {
       return const [
         {'dashboard_connection_ok': 1},
       ];
+    }
+    if (sql.contains('sys.databases')) {
+      return const [{'name': 'Analytics'}, {'name': 'Other'}];
     }
     if (sql.contains('INFORMATION_SCHEMA.TABLES')) {
       return const [

@@ -115,7 +115,7 @@ class SqlServerConnector {
   final Duration _queryTimeout;
   final SqlServerSessionFactory _sessionFactory;
 
-  /// Opens a TLS-validated connection and runs a constant read-only probe.
+  /// Opens an encrypted connection under the selected certificate policy and runs a constant read-only probe.
   Future<void> testConnection(SqlServerConnectionProfile profile) async {
     await _withConnection<void>(profile, (connection) async {
       final rows = await connection.query(
@@ -368,6 +368,9 @@ class SqlServerConnector {
     // Windows standard path uses the same in-box System.Data.SqlClient provider
     // proven by the owner's PowerShell trial. The existing custom-CA path is
     // retained only when explicitly configured; never silently downgrade.
+    if (policy.trustServerCertificate && !Platform.isWindows) {
+      throw const SqlServerConnectorException('nativeTlsUnavailable');
+    }
     if (Platform.isWindows && policy.trustedCertificateFile == null &&
         policy.hostNameInCertificate == null) {
       return _WindowsSqlServerSession(profile, password, policy, connectionTimeout);

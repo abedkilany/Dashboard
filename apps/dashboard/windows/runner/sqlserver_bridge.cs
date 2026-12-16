@@ -127,6 +127,7 @@ internal static class DashboardSqlServerBridge {
                                     // Avoid materializing large LOBs from preview rows.
                                     object value;
                                     if (reader.IsDBNull(i)) value = null;
+                                    else if (!preview && reader.GetFieldType(i) == typeof(string)) value = reader.GetString(i);
                                     else if (reader.GetFieldType(i) == typeof(byte[])) {
                                         long length = reader.GetBytes(i, 0, null, 0, 0);
                                         value = "<binary " + length + " bytes>";
