@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:path/path.dart' as p;
 import 'dart:io';
 
 import 'package:mssql_driver_with_native_tls/mssql_driver_with_native_tls.dart';
@@ -52,8 +54,8 @@ typedef SqlServerSessionFactory = Future<SqlServerSession> Function({
   required Duration queryTimeout,
 });
 
-/// Fixed connector security options. App callers cannot disable TLS or
-/// certificate validation through a saved profile.
+/// TLS encryption is always required. Explicit profile consent can enable
+/// server-certificate compatibility mode without automatic downgrade.
 class SqlServerConnectionPolicy {
   const SqlServerConnectionPolicy({
     this.encrypt = true,
@@ -61,6 +63,7 @@ class SqlServerConnectionPolicy {
     this.readOnlyIntent = true,
     this.hostNameInCertificate,
     this.trustedCertificateFile,
+    this.catalog,
   });
 
   final bool encrypt;
@@ -77,6 +80,7 @@ class SqlServerConnectionPolicy {
   /// Optional PEM CA file for native OpenSSL verification. The driver uses
   /// this in place of OpenSSL default trust paths when supplied.
   final String? trustedCertificateFile;
+  final String? catalog;
 }
 
 /// SQL Server connector limited to metadata discovery and bounded table reads.
@@ -99,8 +103,8 @@ class SqlServerConnector {
         _queryTimeout = queryTimeout,
         _sessionFactory = sessionFactory ?? _openMssqlSession;
 
-  static const int maximumTableResults = 500;
-  static const int maximumColumnResults = 256;
+  static const int maximumTableResults = 10000;
+  static const int maximumColumnResults = 1024;
   static const int maximumPreviewRows = 100;
   static const int maximumPreviewColumns = 16;
   static const connectionPolicy = SqlServerConnectionPolicy();
@@ -125,9 +129,23 @@ class SqlServerConnector {
     });
   }
 
-  /// Lists at most [maximumTableResults] base tables from INFORMATION_SCHEMA.
+  /// Enumerates visible, online databases accessible by this SQL login.
+  Future<List<String>> discoverDatabases(SqlServerConnectionProfile profile) =>
+      _withConnection(profile, (connection) async {
+        final rows = await connection.query(
+          'SELECT TOP (@rowLimit) name FROM sys.databases WHERE state = 0 AND HAS_DBACCESS(name) = 1 ORDER BY name',
+          parameters: const <String, Object?>{'rowLimit': maximumTableResults + 1},
+          timeout: _queryTimeout,
+        );
+        if (rows.length > maximumTableResults) {
+          throw const SqlServerConnectorException('catalogLimitExceeded');
+        }
+        return List<String>.unmodifiable(rows.map((row) => row['name'] as String));
+      }, catalog: 'master');
+
+  /// Enumerates base tables. Explicitly fails rather than silently truncating.
   Future<List<SqlServerTableReference>> discoverTables(
-    SqlServerConnectionProfile profile,
+    SqlServerConnectionProfile profile, {String? catalog}
   ) =>
       _withConnection(profile, (connection) async {
         final rows = await connection.query(
@@ -137,10 +155,13 @@ class SqlServerConnector {
           'ORDER BY TABLE_SCHEMA, TABLE_NAME',
           parameters: const <String, Object?>{
             'tableType': 'BASE TABLE',
-            'rowLimit': maximumTableResults,
+            'rowLimit': maximumTableResults + 1,
           },
           timeout: _queryTimeout,
         );
+        if (rows.length > maximumTableResults) {
+          throw const SqlServerConnectorException('catalogLimitExceeded');
+        }
         return List<SqlServerTableReference>.unmodifiable(
           rows.map(
             (row) => SqlServerTableReference(
@@ -149,12 +170,12 @@ class SqlServerConnector {
             ),
           ),
         );
-      });
+      }, catalog: catalog);
 
-  /// Lists at most [maximumColumnResults] columns using parameterized metadata.
+  /// Lists columns using parameterized metadata.
   Future<List<SqlServerColumnReference>> discoverColumns(
     SqlServerConnectionProfile profile,
-    SqlServerTableReference table,
+    SqlServerTableReference table, {String? catalog}
   ) =>
       _withConnection(profile, (connection) async {
         final rows = await connection.query(
@@ -165,10 +186,13 @@ class SqlServerConnector {
           parameters: <String, Object?>{
             'schema': table.schema,
             'table': table.name,
-            'rowLimit': maximumColumnResults,
+            'rowLimit': maximumColumnResults + 1,
           },
           timeout: _queryTimeout,
         );
+        if (rows.length > maximumColumnResults) {
+          throw const SqlServerConnectorException('catalogLimitExceeded');
+        }
         return List<SqlServerColumnReference>.unmodifiable(
           rows.map(
             (row) => SqlServerColumnReference(
@@ -177,7 +201,7 @@ class SqlServerConnector {
             ),
           ),
         );
-      });
+      }, catalog: catalog);
 
   /// Reads a small preview from a selected table and column list.
   ///
@@ -189,6 +213,7 @@ class SqlServerConnector {
     required SqlServerTableReference table,
     required List<String> columns,
     int rowLimit = 100,
+    String? catalog,
   }) {
     if (rowLimit < 1 || rowLimit > maximumPreviewRows) {
       throw const SqlServerConnectorException('rowLimitInvalid');
@@ -212,16 +237,20 @@ class SqlServerConnector {
       return List<Map<String, Object?>>.unmodifiable(
         rows.map((row) => Map<String, Object?>.unmodifiable(row)),
       );
-    });
+    }, catalog: catalog);
   }
 
   Future<T> _withConnection<T>(
     SqlServerConnectionProfile profile,
-    Future<T> Function(SqlServerSession connection) operation,
-  ) async {
+    Future<T> Function(SqlServerSession connection) operation, {
+    String? catalog,
+  }) async {
     final validationCode = profile.validationErrorCode();
     if (validationCode != null) {
       throw SqlServerConnectorException(validationCode);
+    }
+    if (catalog != null && (catalog.isEmpty || catalog.length > 128)) {
+      throw const SqlServerConnectorException('databaseInvalid');
     }
     String? trustedCertificateFile;
     final trustCertificateId = profile.trustCertificateId;
@@ -263,6 +292,8 @@ class SqlServerConnector {
         profile: profile,
         password: password,
         policy: SqlServerConnectionPolicy(
+          catalog: catalog,
+          trustServerCertificate: profile.trustServerCertificate,
           hostNameInCertificate: profile.certificateHostName?.trim(),
           trustedCertificateFile: trustedCertificateFile,
         ),
@@ -270,6 +301,8 @@ class SqlServerConnector {
             Duration(seconds: profile.connectTimeoutSeconds),
         queryTimeout: _queryTimeout,
       );
+    } on SqlServerConnectorException {
+      rethrow;
     } catch (error) {
       throw SqlServerConnectorException(_failureCode(error, opening: true));
     }
@@ -332,12 +365,19 @@ class SqlServerConnector {
     required Duration connectionTimeout,
     required Duration queryTimeout,
   }) async {
+    // Windows standard path uses the same in-box System.Data.SqlClient provider
+    // proven by the owner's PowerShell trial. The existing custom-CA path is
+    // retained only when explicitly configured; never silently downgrade.
+    if (Platform.isWindows && policy.trustedCertificateFile == null &&
+        policy.hostNameInCertificate == null) {
+      return _WindowsSqlServerSession(profile, password, policy, connectionTimeout);
+    }
     final connection = await MssqlConnection.connect(
       host: profile.host.trim(),
       port: profile.port,
       user: profile.username,
       password: password,
-      database: profile.database,
+      database: policy.catalog ?? profile.database,
       encrypt: policy.encrypt,
       trustServerCertificate: policy.trustServerCertificate,
       trustedCertificateFile: policy.trustedCertificateFile,
@@ -388,4 +428,75 @@ class _MssqlSqlServerSession implements SqlServerSession {
 
   @override
   Future<void> close() => _connection.close();
+}
+
+ 
+/// One bounded, private redirected-pipe invocation per query. The helper
+/// closes its connection on every invocation. No secret in argv, environment,
+/// temporary files, logs or connection-string persistence.
+class _WindowsSqlServerSession implements SqlServerSession {
+  _WindowsSqlServerSession(this.profile, this.password, this.policy, this.connectTimeout);
+  final SqlServerConnectionProfile profile;
+  final String password;
+  final SqlServerConnectionPolicy policy;
+  final Duration connectTimeout;
+
+  @override
+  Future<List<Map<String, Object?>>> query(
+    String sql, {
+    required Map<String, Object?> parameters,
+    required Duration timeout,
+  }) async {
+    final executable = p.join(p.dirname(Platform.resolvedExecutable), 'dashboard_sqlserver_bridge.exe');
+    if (!await File(executable).exists()) {
+      throw const SqlServerConnectorException('nativeTlsUnavailable');
+    }
+    Process? child;
+    try {
+      final proc = await Process.start(executable, const [], runInShell: false);
+      child = proc;
+      final output = proc.stdout.transform(utf8.decoder).join();
+      final errors = proc.stderr.drain<void>();
+      final result = Future.wait<dynamic>([output, errors, proc.exitCode]);
+      proc.stdin.add(utf8.encode(jsonEncode({
+        'host': profile.host.trim(),
+        'port': profile.port,
+        'database': policy.catalog ?? profile.database,
+        'username': profile.username,
+        'password': password,
+        'trustServerCertificate': policy.trustServerCertificate,
+        'connectTimeout': connectTimeout.inSeconds,
+        'queryTimeout': timeout.inSeconds,
+        'sql': sql,
+        'parameters': parameters,
+      })));
+      await proc.stdin.close();
+      final parts = await result.timeout(connectTimeout + timeout + const Duration(seconds: 5));
+      if (parts[2] != 0) {
+        throw const SqlServerConnectorException('nativeTlsUnavailable');
+      }
+      final message = jsonDecode(parts[0] as String) as Map<String, dynamic>;
+      if (message['ok'] != true) {
+        final code = message['code'];
+        const allowed = {'tlsFailed', 'networkFailed', 'connectionTimeout',
+          'queryTimeout', 'loginRejected', 'databaseUnavailable', 'permissionDenied',
+          'connectionFailed', 'queryFailed', 'catalogLimitExceeded'};
+        throw SqlServerConnectorException(allowed.contains(code) ? code as String : 'queryFailed');
+      }
+      return List<Map<String, Object?>>.unmodifiable(
+        (message['rows'] as List).map((row) => Map<String, Object?>.unmodifiable(row as Map)),
+      );
+    } on TimeoutException {
+      throw const SqlServerConnectorException('queryTimeout');
+    } on SqlServerConnectorException {
+      rethrow;
+    } catch (_) {
+      throw const SqlServerConnectorException('nativeTlsUnavailable');
+    } finally {
+      child?.kill();
+    }
+  }
+
+  @override
+  Future<void> close() async {}
 }

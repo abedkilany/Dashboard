@@ -17,6 +17,7 @@ class SqlServerConnectionProfile {
     this.trustCertificateId,
     this.trustCertificateFingerprint,
     this.trustCertificateConfirmed = false,
+    this.trustServerCertificate = false,
   });
 
   final String id;
@@ -30,6 +31,8 @@ class SqlServerConnectionProfile {
   final String? trustCertificateId;
   final String? trustCertificateFingerprint;
   final bool trustCertificateConfirmed;
+  /// Explicitly approved compatibility mode: encrypted but server identity unverified.
+  final bool trustServerCertificate;
 
   /// Stable non-secret binding used to invalidate credentials/consent after a
   /// connection or TLS policy change. It is stored beside the profile only.
@@ -39,7 +42,7 @@ class SqlServerConnectionProfile {
       port.toString(),
       database, // Preserve exact bytes, including case and whitespace.
       username, // Preserve exact bytes for case-sensitive installations.
-      'tls-required-v1',
+      trustServerCertificate ? 'tls-unverified-v1' : 'tls-required-v1',
       connectTimeoutSeconds.toString(),
       certificateHostName?.trim().toLowerCase() ?? '',
       trustCertificateId ?? '',
@@ -71,6 +74,9 @@ class SqlServerConnectionProfile {
     }
     if (connectTimeoutSeconds < 1 || connectTimeoutSeconds > 60) {
       return 'connectTimeoutInvalid';
+    }
+    if (trustServerCertificate && (trustCertificateId != null || certificateHostName != null)) {
+      return 'certificateTrustModeConflict';
     }
     final certificateHostNameValue = certificateHostName?.trim();
     if (certificateHostNameValue != null &&

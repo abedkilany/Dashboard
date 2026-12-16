@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -16,7 +17,7 @@ class LocalDashboardDatabase {
 
   static const databaseFileName = 'dashboard_v2.sqlite3';
   static const defaultWorkspaceName = '';
-  static const _schemaVersion = 4;
+  static const _schemaVersion = 5;
 
   final Database _database;
 
@@ -85,6 +86,10 @@ class LocalDashboardDatabase {
           if (oldVersion < 4) {
             await database.execute('ALTER TABLE sqlserver_profiles ADD COLUMN trust_certificate_fingerprint TEXT');
             await database.execute('UPDATE sqlserver_profiles SET trust_certificate_confirmed = 0, security_fingerprint = \'\'');
+          }
+          if (oldVersion < 5) {
+            await database.execute('ALTER TABLE sqlserver_profiles ADD COLUMN trust_server_certificate INTEGER NOT NULL DEFAULT 0');
+            await database.execute("ALTER TABLE sqlserver_profiles ADD COLUMN selected_catalogs TEXT NOT NULL DEFAULT '[]'");
           }
         },
       ),
@@ -155,6 +160,9 @@ class LocalDashboardDatabase {
     if (validationError != null) {
       throw ArgumentError.value(profile, 'profile', validationError);
     }
+    final old = await _database.query('sqlserver_profiles', columns: ['security_fingerprint', 'selected_catalogs'], where: 'id = ?', whereArgs: [profile.id], limit: 1);
+    final selected = old.isNotEmpty && old.single['security_fingerprint'] == profile.securityFingerprint
+        ? old.single['selected_catalogs'] as String? ?? '[]' : '[]';
     await _database.insert(
       'sqlserver_profiles',
       {
@@ -170,6 +178,8 @@ class LocalDashboardDatabase {
         'trust_certificate_fingerprint': profile.trustCertificateFingerprint?.toLowerCase(),
         'trust_certificate_confirmed': profile.trustCertificateConfirmed ? 1 : 0,
         'security_fingerprint': profile.securityFingerprint,
+        'trust_server_certificate': profile.trustServerCertificate ? 1 : 0,
+        'selected_catalogs': selected,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -182,7 +192,7 @@ class LocalDashboardDatabase {
     );
     return List<SqlServerConnectionProfile>.unmodifiable(
       rows.map((row) {
-        SqlServerConnectionProfile decode({required bool confirmed}) =>
+        SqlServerConnectionProfile decode({required bool confirmed, bool compatibility = false}) =>
             SqlServerConnectionProfile(
           id: row['id'] as String,
           name: row['name'] as String,
@@ -195,8 +205,12 @@ class LocalDashboardDatabase {
           trustCertificateId: row['trust_certificate_id'] as String?,
           trustCertificateFingerprint: row['trust_certificate_fingerprint'] as String?,
           trustCertificateConfirmed: confirmed,
+          trustServerCertificate: compatibility,
         );
-        final unconfirmed = decode(confirmed: false);
+        final candidate = decode(confirmed: false, compatibility: (row['trust_server_certificate'] as int? ?? 0) == 1);
+        final unconfirmed = candidate.trustServerCertificate &&
+            (candidate.validationErrorCode() != null || row['security_fingerprint'] != candidate.securityFingerprint)
+            ? decode(confirmed: false) : candidate;
         final validConsent =
             (row['trust_certificate_confirmed'] as int? ?? 0) == 1 &&
             unconfirmed.trustCertificateId != null &&
@@ -223,6 +237,17 @@ class LocalDashboardDatabase {
         rows.single['security_fingerprint'] == profile.securityFingerprint;
   }
 
+  Future<List<String>> loadSelectedCatalogs(String profileId) async {
+    final rows = await _database.query('sqlserver_profiles', columns: ['selected_catalogs'], where: 'id = ?', whereArgs: [profileId], limit: 1);
+    if (rows.isEmpty) return const [];
+    final values = jsonDecode(rows.single['selected_catalogs'] as String);
+    return List<String>.unmodifiable((values as List).whereType<String>());
+  }
+
+  Future<void> saveSelectedCatalogs(String profileId, List<String> catalogs) async {
+    await _database.update('sqlserver_profiles', {'selected_catalogs': jsonEncode(catalogs.toSet().toList())}, where: 'id = ?', whereArgs: [profileId]);
+  }
+
   Future<void> deleteSqlServerProfile(String profileId) => _database.delete(
         'sqlserver_profiles',
         where: 'id = ?',
@@ -243,7 +268,9 @@ class LocalDashboardDatabase {
           trust_certificate_id TEXT,
           trust_certificate_fingerprint TEXT,
           trust_certificate_confirmed INTEGER NOT NULL DEFAULT 0,
-          security_fingerprint TEXT NOT NULL DEFAULT ''
+          security_fingerprint TEXT NOT NULL DEFAULT '',
+          trust_server_certificate INTEGER NOT NULL DEFAULT 0,
+          selected_catalogs TEXT NOT NULL DEFAULT '[]'
         )
       ''');
 
